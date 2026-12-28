@@ -1055,7 +1055,20 @@ class Agent(private val svc: AgentService) {
         val producer = launch(Dispatchers.IO) {
             val splitter = LineSplitter()
             try {
-                p.stream(Turn(task.id, Prompt.systemPrompt(prefs.provider, prefs.languageMode, prefs.yoloMode), Prompt.turn(task, obs, n, appNote, contextMemoryBlock()), obs.image, thinking = useThinking)) { chunk ->
+                p.stream(Turn(
+                    task.id,
+                    Prompt.systemPrompt(
+                        provider = prefs.provider,
+                        languageMode = prefs.languageMode,
+                        yoloMode = prefs.yoloMode,
+                        responseStyle = prefs.responseStyle,
+                        responseLength = prefs.responseLength,
+                        voiceSpeedPercent = (prefs.voiceSpeed * 100f).toInt()
+                    ),
+                    Prompt.turn(task, obs, n, appNote, contextMemoryBlock()),
+                    obs.image,
+                    thinking = useThinking
+                )) { chunk ->
                     if (tFirstText == 0L) tFirstText = SystemClock.uptimeMillis()
                     splitter.feed(chunk).forEach { lines.trySend(it) }
                 }
