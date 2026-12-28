@@ -39,7 +39,12 @@ class TtsEngine(private val context: Context, private val prefs: Prefs) {
     private var activeTrack: AudioTrack? = null
 
     @Volatile var speaking = false
-        private set
+        private set(value) {
+            field = value
+            main.post { onSpeakingChanged?.invoke(value) }
+        }
+    @Volatile var onSpeakingChanged: ((Boolean) -> Unit)? = null
+    @Volatile var onAudioLevelChanged: ((Float) -> Unit)? = null
     private var onDone: (() -> Unit)? = null
 
     init { initSystemTts() }
@@ -52,15 +57,42 @@ class TtsEngine(private val context: Context, private val prefs: Prefs) {
         activeEnginePkg = pkg
         val listener = TextToSpeech.OnInitListener { status ->
             sysReady = status == TextToSpeech.SUCCESS
-            if (sysReady) sysTts?.setSpeechRate(1.08f)
+            if (sysReady) sysTts?.setSpeechRate(prefs.voiceSpeed)
         }
         sysTts = if (pkg.isNotEmpty()) TextToSpeech(context, listener, pkg) else TextToSpeech(context, listener)
         sysTts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(id: String?) {}
-            override fun onDone(id: String?) { finish() }
+            override fun onAudioAvailable(id: String?, audio: ByteArray?) {
+                if (audio != null && audio.size >= 2) {
+                    val level = pcmLevel(audio, 0, audio.size)
+                    onAudioLevelChanged?.let { callback -> main.post { callback(level) } }
+                }
+            }
+            override fun onDone(id: String?) {
+                onAudioLevelChanged?.let { callback -> main.post { callback(0f) } }
+                finish()
+            }
             @Deprecated("Deprecated in Java") override fun onError(id: String?) { finish() }
             override fun onStop(id: String?, interrupted: Boolean) { finish() }
         })
+    }
+
+    fun applyVoiceSettings() {
+        main.post { if (sysReady) runCatching { sysTts?.setSpeechRate(prefs.voiceSpeed) } }
+    }
+
+    private fun pcmLevel(data: ByteArray, offset: Int, length: Int): Float {
+        var sum = 0.0
+        var count = 0
+        var i = offset
+        val end = (offset + length).coerceAtMost(data.size - 1)
+        while (i < end) {
+            val sample = ((data[i + 1].toInt() shl 8) or (data[i].toInt() and 0xff)).toShort().toInt()
+            sum += sample.toDouble() * sample.toDouble()
+            count++
+            i += 2
+        }
+        return if (count == 0) 0f else (kotlin.math.sqrt(sum / count) / 32768.0).toFloat().coerceIn(0f, 1f)
     }
 
     /** Lists all installed Android TTS engines (including Sherpa-ONNX offline Jordanian Arabic if installed). */
