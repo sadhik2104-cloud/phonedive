@@ -688,6 +688,8 @@ class Overlay(private val svc: AgentService) {
         }
 
         fun flyTo(x: Float, y: Float, press: Boolean) {
+            // Keep the accessibility action, but never draw or animate a visual cursor.
+            return
             animator?.cancel()
             removeCallbacks(fadeCursor)
             val hadPos = cx >= 0f
@@ -907,50 +909,7 @@ class Overlay(private val svc: AgentService) {
                 again = true
             }
 
-            if (cx >= 0 && cursorAlpha > 0f) {
-                if (now - lastMove > CURSOR_IDLE_MS) cursorAlpha = (cursorAlpha - 0.05f).coerceAtLeast(0f)
-                val flipX = if (cx + cursorW > width - dp(4f)) -1f else 1f
-                val bottomDive = if (cy + cursorH > height - dp(4f)) -75f else 0f
-                val a = (255 * cursorAlpha).toInt()
-                val bmp = cursorBitmap
-                canvas.save()
-                canvas.translate(cx, cy)
-                if (bmp != null) {
-                    canvas.scale(flipX * cursorScale, cursorScale)
-                    canvas.rotate(bottomDive + cursorTilt * flipX)
-                    cursorShadowPaint.alpha = a
-                    canvas.drawCircle(cursorW * 0.46f, cursorH * 0.56f, cursorW * 0.42f, cursorShadowPaint)
-                    cursorDest.set(
-                        -cursorW * CURSOR_TIP_X,
-                        -cursorH * CURSOR_TIP_Y,
-                        cursorW * (1f - CURSOR_TIP_X),
-                        cursorH * (1f - CURSOR_TIP_Y),
-                    )
-                    cursorPaint.alpha = a
-                    canvas.drawBitmap(bmp, null, cursorDest, cursorPaint)
-                } else {
-                    val flipY = if (cy + dp(36f) > height) -1f else 1f
-                    canvas.scale(flipX * cursorScale, flipY * cursorScale)
-                    val ptr = Path().apply {
-                        moveTo(0f, 0f)
-                        lineTo(0f, dp(24f))
-                        lineTo(dp(6.5f), dp(18.5f))
-                        lineTo(dp(11.5f), dp(27f))
-                        lineTo(dp(15.5f), dp(25f))
-                        lineTo(dp(10.5f), dp(16.5f))
-                        lineTo(dp(18.5f), dp(16.5f))
-                        close()
-                    }
-                    stroke.color = Color.argb(a, 15, 23, 42); stroke.strokeWidth = dp(3.5f)
-                    canvas.drawPath(ptr, stroke)
-                    fill.color = Color.argb(a, 59, 130, 246)
-                    canvas.drawPath(ptr, fill)
-                    stroke.color = Color.argb(a, 255, 255, 255); stroke.strokeWidth = dp(1.6f)
-                    canvas.drawPath(ptr, stroke)
-                }
-                canvas.restore()
-                if (now - lastMove > CURSOR_IDLE_MS && cursorAlpha > 0f) again = true
-            }
+            // Visual cursor disabled; Android accessibility actions still execute normally.
 
             // 7. Live Transcript / Status Bubble
             val b = bubbleText
