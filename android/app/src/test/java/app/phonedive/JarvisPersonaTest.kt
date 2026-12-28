@@ -1,0 +1,42 @@
+package app.phonedive
+
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class JarvisPersonaTest {
+    @Test
+    fun everyBuiltInAndroidTurnProfileUsesTheSameJarvisIdentity() {
+        for (profile in ModelPromptProfile.entries) {
+            val prompt = ModelPrompts.systemPrompt(profile, languageMode = "en")
+            assertTrue("$profile missing JARVIS identity", prompt.contains(JarvisPersona.NAME))
+            assertTrue("$profile missing verifier mode", prompt.contains("VERIFIER"))
+            assertTrue("$profile missing recovery mode", prompt.contains("RECOVERY ENGINEER"))
+            assertTrue("$profile missing command safety contract", prompt.contains("command"))
+        }
+    }
+
+    @Test
+    fun skydiveLiveInstructionsAlsoUseTheJarvisIdentity() {
+        val prompt = SkydiveInstructions.build(1080, 2400, languageMode = "en")
+        assertTrue(prompt.contains(JarvisPersona.NAME))
+        assertTrue(prompt.contains("SECURITY SENTINEL"))
+        assertTrue(prompt.contains("JARVIS END-TO-END COMPLETION STANDARD"))
+    }
+
+    @Test
+    fun completionContractRequiresPlanningRecoveryAndFinalEvidence() {
+        val contract = JarvisPersona.executionContract()
+        assertTrue(contract.contains("short ordered checklist"))
+        assertTrue(contract.contains("materially different safe method"))
+        assertTrue(contract.contains("final self-audit"))
+        assertTrue(contract.contains("Never describe a partial result as complete"))
+    }
+
+    @Test
+    fun specialistModesAreOneModelNotTenIndependentServices() {
+        val rules = JarvisPersona.systemRules("en")
+        assertTrue(rules.contains("not ten independent AI agents"))
+        assertTrue(rules.contains("SECURITY SENTINEL"))
+        assertTrue(rules.contains("CONNECTOR STEWARD"))
+    }
+}

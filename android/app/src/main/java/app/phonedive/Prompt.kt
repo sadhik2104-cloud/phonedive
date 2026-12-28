@@ -92,6 +92,7 @@ object Prompt {
         append("- If an action fails, choose a materially different safe method. Do not repeat the same failed action; after two failures of the exact same action, stop and explain the blocker.\n")
         append("- If interrupted during an action, inspect the current screen before retrying. The previous action may already have taken effect; never repeat it blindly.\n")
         append("- Ask only for details or approval that genuinely block progress. Never bypass permission, password, payment, sending, deletion, or other safety checks.\n")
+        append(JarvisPersona.executionContract()).append('\n')
         if (task.added.isNotEmpty()) {
             append("User steered while working (newest wins):\n")
             task.added.forEach { append("- ").append(it).append('\n') }
