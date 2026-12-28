@@ -828,7 +828,7 @@ class Agent(private val svc: AgentService) {
                 if (openFirst != null) {
                     svc.overlay.state(AgentState.ACTING)
                     val cmd = Grammar.parse("open ${Observation.quote(openFirst)}")!!
-                    val out = svc.executor.run(cmd, svc.screen.tree())
+                    val out = svc.executor.runFast(cmd) ?: svc.executor.run(cmd, svc.screen.tree())
                     task.log += "${cmd.raw} -> ${out.note}"
                     if (out.ok) task.trace += MacroStep(pkg = "", verb = "open", text = openFirst)
                     prefetch?.cancel(); prefetch = null
