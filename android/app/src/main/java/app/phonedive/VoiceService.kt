@@ -23,6 +23,7 @@ class VoiceService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_END) {
+            PhoneDiveVoiceInteractionService.instance?.pauseNovaListener()
             AgentService.instance?.endSession("notification")
             stopSelf()
             return START_NOT_STICKY
