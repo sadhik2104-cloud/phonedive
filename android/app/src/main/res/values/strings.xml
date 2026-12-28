@@ -1,7 +1,7 @@
 <resources>
     <string name="app_name">SADHIK JARVIS</string>
     <string name="service_name">SADHIK JARVIS Controls</string>
-    <string name="service_description">Lets PhoneDive read the screen, capture app windows, and tap, drag, scroll and type when you ask. Nothing runs until you trigger PhoneDive.</string>
+    <string name="service_description">Lets SADHIK JARVIS read the screen, capture app windows, and tap, drag, scroll and type when you ask. Nothing runs until you trigger it.</string>
     <string name="notif_service_name">JARVIS Phone Brain</string>
     <string name="text_action_label">Ask JARVIS</string>
 
