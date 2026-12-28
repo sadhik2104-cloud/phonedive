@@ -1183,7 +1183,7 @@ class MainActivity : Activity() {
                 addView(aiChoice("skydive", "ChatGPT", getString(R.string.setup_ai_chatgpt_about)) {
                     signInForSetup(R.string.skydive_opening, "skydive") { skydiveAuth.signIn(this@MainActivity) }
                 }, lp(bottom = 8))
-                addView(aiChoice("gemini_live", "Google Gemini", getString(R.string.setup_ai_gemini_about), getString(R.string.setup_ai_free)) {
+                addView(aiChoice("gemini_flash", "Google Gemini Flash", getString(R.string.setup_ai_gemini_about), getString(R.string.setup_ai_free)) {
                     showKeyEntry = !showKeyEntry
                     refresh()
                 }, lp(bottom = 8))
@@ -1229,7 +1229,7 @@ class MainActivity : Activity() {
                 return@launch
             }
             prefs.geminiKey = key
-            if (!prefs.hasActiveCredentials) prefs.provider = "gemini_live"
+            if (!prefs.hasActiveCredentials) prefs.provider = "gemini_flash"
             refresh()
         }
     }
