@@ -18,6 +18,17 @@ import javax.crypto.spec.GCMParameterSpec
 class Prefs(context: Context) {
     private val sp = context.getSharedPreferences("phonedive", Context.MODE_PRIVATE)
 
+    // One-time migration: make Hey Nova wake the first-run default for existing installs too.
+    init {
+        if (!sp.getBoolean("hey_nova_wake_migrated", false)) {
+            val previousMode = sp.getString("mic_mode", null)
+            if (previousMode == null || previousMode == "live") {
+                sp.edit().putString("mic_mode", "wake").apply()
+            }
+            sp.edit().putBoolean("hey_nova_wake_migrated", true).apply()
+        }
+    }
+
     private fun str(name: String, default: String) = sp.getString(name, default) ?: default
     private fun put(name: String, value: String) = sp.edit().putString(name, value).apply()
     private fun bool(name: String, default: Boolean) = sp.getBoolean(name, default)
