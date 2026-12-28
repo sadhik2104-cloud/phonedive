@@ -3,18 +3,48 @@ package app.phonedive
 import android.content.Context
 
 /** One request and its execution history, dedup set, and learned macro trace. */
-class Task(val id: String, var text: String) {
+class Task(
+    val id: String,
+    var text: String,
+    initialLog: List<String> = emptyList(),
+    initialFailures: Map<String, Int> = emptyMap(),
+    initialPendingAction: String? = null,
+) {
     val added = ArrayList<String>()
-    val log = ArrayList<String>()
+    val log = ArrayList<String>().apply { addAll(initialLog.takeLast(24)) }
     val notes = ArrayList<String>()
     val attempted = HashSet<Pair<Int, String>>() // (screenFingerprint, rawCmd) loop breaker!
     val trace = ArrayList<MacroStep>()
+    val failureCounts = LinkedHashMap<String, Int>().apply { putAll(initialFailures) }
+    var pendingAction: String? = initialPendingAction
+    var mutationsSinceObservation = 0
+    var blockedReason: String? = null
     var approved = false
     var lookNext = false
     var stuck = 0
     var extraContext: String? = null
     var lastAgentMessage: String? = null
     var lastApp: String = ""
+
+    fun failureCount(cmd: Cmd): Int = failureCounts[actionKey(cmd)] ?: 0
+
+    fun recordFailure(cmd: Cmd): Int {
+        val key = actionKey(cmd)
+        return (failureCounts[key] ?: 0).plus(1).also { failureCounts[key] = it }
+    }
+
+    fun recordSuccess(cmd: Cmd) {
+        failureCounts.remove(actionKey(cmd))
+    }
+
+    private fun actionKey(cmd: Cmd): String = listOf(
+        cmd.verb.lowercase(),
+        cmd.ref?.toString().orEmpty(),
+        cmd.ref2?.toString().orEmpty(),
+        cmd.nums.joinToString(","),
+        Words.norm(cmd.text.orEmpty()),
+        Words.norm(cmd.word.orEmpty()),
+    ).joinToString("|")
 }
 
 object Prompt {
@@ -54,6 +84,14 @@ object Prompt {
         append("Elements (#id role \"label\" = \"value\" (x,y) [state]):\n")
         append(obs.describe())
         append("\nRequest: ").append(task.text).append('\n')
+        append("AUTONOMOUS EXECUTION CONTRACT (mandatory):\n")
+        append("- Continue across turns until the requested outcome is actually achieved, safely blocked, or the user stops you. Opening an app or performing one step is not completion.\n")
+        append("- After a screen-changing action, use the next fresh screen observation to verify the result before deciding the next step.\n")
+        append("- Never infer success from a command being accepted. Use visible/accessibility evidence from the current screen.\n")
+        append("- Emit done \"brief observable evidence\" only after the goal is verified. If evidence is missing, inspect again; do not guess or claim success.\n")
+        append("- If an action fails, choose a materially different safe method. Do not repeat the same failed action; after two failures of the exact same action, stop and explain the blocker.\n")
+        append("- If interrupted during an action, inspect the current screen before retrying. The previous action may already have taken effect; never repeat it blindly.\n")
+        append("- Ask only for details or approval that genuinely block progress. Never bypass permission, password, payment, sending, deletion, or other safety checks.\n")
         if (task.added.isNotEmpty()) {
             append("User steered while working (newest wins):\n")
             task.added.forEach { append("- ").append(it).append('\n') }

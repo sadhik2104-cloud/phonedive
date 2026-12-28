@@ -33,6 +33,11 @@ class Prefs(context: Context) {
         get() = sp.getString("provider", null) ?: if (!geminiKey.isNullOrBlank()) "gemini_live" else "deepseek"
         set(v) = put("provider", v)
 
+    /** Encrypted-at-rest checkpoint used to safely resume an interrupted autonomous task. */
+    var autonomousTaskSnapshot: String?
+        get() = getSecret("autonomous_task_snapshot")
+        set(v) = setSecret("autonomous_task_snapshot", v)
+
     /** Automatic backup failover for turn-based providers: "auto" | "off" | provider id. */
     var backupProvider: String
         get() = str("backup_provider", "off")
