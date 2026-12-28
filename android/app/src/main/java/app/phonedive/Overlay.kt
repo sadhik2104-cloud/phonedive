@@ -612,7 +612,11 @@ class Overlay(private val svc: AgentService) {
     val state get() = pending ?: pill.state
 
     fun detail(text: String?) = main.post { if (pending == null) pill.show(pill.state, text?.take(24)) }
-    fun level(rms: Float) = main.post { pill.target = ((rms + 2f) / 12f).coerceIn(0f, 1f); canvasView.invalidate() }
+    fun voiceActivity(speaking: Boolean) = main.post { pill.setVoiceSpeaking(speaking); canvasView.invalidate() }
+    fun level(rms: Float) = main.post {
+        pill.target = if (rms > 1f) ((rms + 2f) / 12f).coerceIn(0f, 1f) else rms.coerceIn(0f, 1f)
+        canvasView.invalidate()
+    }
     fun cursorTo(x: Float, y: Float, press: Boolean = false) = main.post { canvasView.flyTo(x, y, press) }
     fun ripple(x: Float, y: Float) = main.post { canvasView.ripple(x, y) }
     fun mark(x: Float, y: Float, label: String?) = main.post { canvasView.mark(x, y, label) }
@@ -995,6 +999,13 @@ class Overlay(private val svc: AgentService) {
         private var detail: String? = null
         var target = 0f
         private var level = 0f
+        private var voiceSpeaking = false
+        private val flowPath = Path()
+        private val flowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
         private var from = AgentState.IDLE
         private var fromText = ""
         private var fromW = 0f
@@ -1018,6 +1029,12 @@ class Overlay(private val svc: AgentService) {
             return d?.let { "$base · $it" } ?: base
         }
         private fun widthOf(text: String) = if (text.isEmpty()) dp(PILL_H) else dp(PILL_H) + dp(8f) + label.measureText(text) + dp(16f)
+
+        fun setVoiceSpeaking(value: Boolean) {
+            if (voiceSpeaking == value) return
+            voiceSpeaking = value
+            canvasView.postInvalidateOnAnimation()
+        }
 
         fun show(st: AgentState, d: String?) {
             val newText = textOf(st, d)
@@ -1067,6 +1084,34 @@ class Overlay(private val svc: AgentService) {
             canvas.drawCircle(cx, cy, h / 2 - dp(5f), paint)
             if (es < 1f && from != state) drawIcon(canvas, from, cx, cy, ((1f - es) * 255).toInt())
             drawIcon(canvas, state, cx, cy, if (from == state) 255 else (es * 255).toInt())
+
+            // Three flowing sound ribbons live inside the pill. Their amplitude follows the
+            // actual mic / TTS PCM level; the selected state gives the waves their accent.
+            val voiceActive = voiceSpeaking ||
+                state == AgentState.LISTENING || state == AgentState.FOLLOW_UP ||
+                state == AgentState.HEARING || state == AgentState.FINISHING
+            if (voiceActive && capW > h + dp(4f)) {
+                val waveLeft = left + dp(12f)
+                val waveRight = cx - dp(15f)
+                val waveWidth = (waveRight - waveLeft).coerceAtLeast(dp(8f))
+                val now = SystemClock.uptimeMillis()
+                val amplitude = dp(2.5f + level * 8.5f)
+                for (layer in 0..2) {
+                    flowPath.reset()
+                    for (step in 0..32) {
+                        val t = step / 32f
+                        val envelope = 0.18f + 0.82f * kotlin.math.sin(PI * t).toFloat().coerceAtLeast(0f)
+                        val x = waveLeft + waveWidth * t
+                        val phase = t * PI.toFloat() * 5.2f - now / (190f + layer * 35f) + layer * 1.25f
+                        val y = cy + kotlin.math.sin(phase) * amplitude * envelope * (0.70f + layer * 0.15f)
+                        if (step == 0) flowPath.moveTo(x, y) else flowPath.lineTo(x, y)
+                    }
+                    flowPaint.color = if (voiceSpeaking) 0xFF6EE7B7.toInt() else 0xFF93C5FD.toInt()
+                    flowPaint.alpha = (46 + level * 110f).toInt().coerceIn(35, 155) - layer * 12
+                    flowPaint.strokeWidth = dp(1.15f + level * 0.7f)
+                    canvas.drawPath(flowPath, flowPaint)
+                }
+            }
 
             if (capW > h + dp(4f)) {
                 val tx = w - h - dp(2f)
