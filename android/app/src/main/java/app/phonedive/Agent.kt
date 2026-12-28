@@ -201,7 +201,18 @@ class Agent(private val svc: AgentService) {
         svc.overlay.userText(text)
         if (!final) {
             // A task starts on the final text only. Partial text changes while the user speaks.
-            if (reply == null && !busy && nearField) earlyOpen(text)
+            if (reply == null && !busy && nearField) {
+                earlyOpen(text)
+                // Do not let a speculative screen capture compete with a command that can
+                // be handled locally (open app, Android shortcut, or instant control).
+                val isFastCommand = QuickCommandMatcher.match(text) != null ||
+                    Instant.match(text, lastScroll, svc.apps) != null ||
+                    (prefs.teleportEnabled && Teleport.matchInstant(text)?.completesTask == true)
+                if (isFastCommand) {
+                    prefetch?.cancel()
+                    prefetch = null
+                }
+            }
             return
         }
         earlyOpenName = null
@@ -686,13 +697,18 @@ class Agent(private val svc: AgentService) {
         taskJob = scope.launch {
             try {
                 val t0 = SystemClock.uptimeMillis()
-                val obs = svc.screen.tree()
+                // Most voice shortcuts need no screen data. Build the accessibility tree
+                // only on the first command that truly needs it, then reuse it for the batch.
+                var obs: Observation? = null
                 svc.overlay.state(AgentState.ACTING)
                 for (line in lines) {
                     val cmd = Grammar.parse(line) ?: continue
                     if (cmd.verb == "scroll") lastScroll = cmd.raw
                     if (cmd.verb == "clear") { svc.overlay.clearMarks(); continue }
-                    val out = svc.executor.run(cmd, obs)
+                    val out = svc.executor.runFast(cmd) ?: run {
+                        val currentObs = obs ?: svc.screen.tree().also { obs = it }
+                        svc.executor.run(cmd, currentObs)
+                    }
                     log("instant ${cmd.raw} -> ${out.note} in ${SystemClock.uptimeMillis() - t0} ms")
                     if (!out.ok) svc.overlay.agentText(out.note, 2500)
                 }
