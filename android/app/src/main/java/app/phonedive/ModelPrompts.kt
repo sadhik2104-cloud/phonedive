@@ -57,7 +57,7 @@ object ModelPrompts {
             - Use several connected objects for a useful assembly/concept. Include labels for important parts and a concise caption. The app opens an interactive full-screen 3D-style canvas that the user can rotate and zoom.
             - After emitting diagram, answer the user's question briefly and finish with done only after the diagram command succeeds. Do not invent dimensions or engineering tolerances; label conceptual geometry as illustrative.
         """.trimIndent()
-        return providerPrompt + "\\n\\n" + JarvisPersona.systemRules(normalized, responseStyle, responseLength, voiceSpeedPercent) + "\\n\\n" + researchAndVisualRules
+        return providerPrompt + "\n\n" + JarvisPersona.systemRules(normalized, responseStyle, responseLength, voiceSpeedPercent) + "\n\n" + researchAndVisualRules
     }
 
     fun systemPrompt(
