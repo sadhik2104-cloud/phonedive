@@ -337,11 +337,43 @@ class FileHubActivity : ComponentActivity() {
             return
         }
         try {
-            val input = contentResolver.openInputStream(sourceUri) ?: throw IOException("Source could not be read")
-            val output = contentResolver.openOutputStream(created.uri) ?: throw IOException("Destination could not be written")
-            input.use { from -> output.use { to -> from.copyTo(to) } }
-            if (source.delete()) showStatus("Moved " + originalName)
-            else showStatus("Copied to destination, but original could not be deleted. Check both folders.")
+            val sourceDigest = java.security.MessageDigest.getInstance("SHA-256")
+            val copiedBytes = contentResolver.openInputStream(sourceUri)?.use { input ->
+                contentResolver.openOutputStream(created.uri)?.use { output ->
+                    val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                    var count = 0L
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read < 0) break
+                        sourceDigest.update(buffer, 0, read)
+                        output.write(buffer, 0, read)
+                        count += read
+                    }
+                    output.flush()
+                    count
+                } ?: throw IOException("Destination could not be written")
+            } ?: throw IOException("Source could not be read")
+
+            // Re-open the destination and verify both byte count and content digest before deleting source.
+            val destinationDigest = java.security.MessageDigest.getInstance("SHA-256")
+            val verifiedBytes = contentResolver.openInputStream(created.uri)?.use { input ->
+                val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                var count = 0L
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read < 0) break
+                    destinationDigest.update(buffer, 0, read)
+                    count += read
+                }
+                count
+            } ?: throw IOException("Copied file could not be read back")
+
+            if (verifiedBytes != copiedBytes || !sourceDigest.digest().contentEquals(destinationDigest.digest())) {
+                throw IOException("Destination copy failed integrity verification")
+            }
+
+            if (source.delete()) showStatus("Moved " + originalName + " · SHA-256 verified")
+            else showStatus("Copy verified at destination, but original could not be deleted. Check both folders.")
             refresh()
         } catch (error: Exception) {
             runCatching { created.delete() }
