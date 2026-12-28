@@ -67,6 +67,21 @@ object VoiceLanguages {
         return presets.firstOrNull { it.code == code }?.bcp47 ?: code
     }
 
+    /**
+     * Selects a local Android TTS locale for the actual reply.
+     * An explicit user language always wins. In Auto mode, script detection avoids
+     * sending Tamil or Arabic text to an English synthesizer.
+     */
+    fun ttsLocaleForText(raw: String?, text: String, fallback: String = "en-US"): String {
+        val code = normalize(raw)
+        if (code != AUTO_CODE) return bcp47Locale(code, fallback)
+        return when {
+            text.any { it in '\u0B80'..'\u0BFF' } -> "ta-IN"
+            text.any { it in '\u0600'..'\u06FF' } -> "ar-JO"
+            else -> fallback
+        }
+    }
+
     /** Human-readable English name injected into system prompts (e.g. `"es"` -> `"Spanish"`, `"sv"` -> `"Swedish"`). */
     fun englishName(raw: String?): String {
         val code = normalize(raw)
