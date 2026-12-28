@@ -65,7 +65,7 @@ data class SkillMacro(
 
 /**
  * Local Skill Memory ("Do once -> instant forever") + "Teach by Showing" recorder + Per-App Notes.
- * Everything stays strictly on-device in filesDir.
+ * Personal memory, notes and macros are encrypted with Android Keystore; legacy private files migrate on load.
  */
 class Memory(context: Context, private val prefs: Prefs = Prefs(context)) {
     private val macrosFile = File(context.filesDir, "macros.json")
