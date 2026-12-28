@@ -806,7 +806,7 @@ class Executor(private val svc: AgentService) {
     private fun isExactContactHeader(label: String, target: String): Boolean {
         val actual = Words.norm(label)
         val expected = Words.norm(target)
-        return actual == expected || actual.startsWith("$expected,") || actual.startsWith("$expected ·")
+        return actual == expected || actual.startsWith("$expected ")
     }
     /**
      * Fast voice routes for JARVIS-native tools. Specific names avoid stealing the user's
