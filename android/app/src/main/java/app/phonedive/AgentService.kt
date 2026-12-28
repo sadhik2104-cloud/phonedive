@@ -552,10 +552,12 @@ class AgentService : AccessibilityService(), Voice.Listener {
     }
 
     override fun onAssistantSpeaking(speaking: Boolean) {
+        overlay.voiceActivity(speaking)
         MainActivity.updateVoiceActivity(voice.listening, speaking)
     }
 
     override fun onAssistantAudioLevel(level: Float) {
+        overlay.level(level)
         MainActivity.updateVoiceLevel(level)
     }
 
