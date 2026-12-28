@@ -121,6 +121,14 @@ class Prefs(context: Context) {
         set(v) = put("mic_mode", v)
     var followUpSeconds: Int get() = int("follow_up_sec", 20); set(v) = put("follow_up_sec", v.coerceIn(0, 60))
     var volumePtt: Boolean get() = bool("volume_ptt", true); set(v) = put("volume_ptt", v)
+    /** Natural spoken style and answer depth are applied to both live and turn-based AI prompts. */
+    var responseStyle: String get() = str("response_style", "natural"); set(v) = put("response_style", v)
+    var responseLength: String get() = str("response_length", "balanced"); set(v) = put("response_length", v)
+    /** Android TTS speed; live neural provider speech also receives pace instructions. */
+    var voiceSpeed: Float
+        get() = int("voice_speed_percent", 112).coerceIn(85, 130) / 100f
+        set(v) = put("voice_speed_percent", (v.coerceIn(0.85f, 1.30f) * 100f).toInt())
+    var voiceFlowEnabled: Boolean get() = bool("voice_flow_enabled", true); set(v) = put("voice_flow_enabled", v)
     var languages: String get() = str("languages", "en-US,ta-IN,ar-JO"); set(v) = put("languages", v)
     /** Strict spoken/audio-input & reply language mode: "en" (default, "auto" on an Arabic phone), or any preset/custom BCP-47 code. */
     var languageMode: String
