@@ -220,12 +220,31 @@ class TtsEngine(private val context: Context, private val prefs: Prefs) {
             .setTransferMode(AudioTrack.MODE_STATIC)
             .build()
         activeTrack = track
-        track.write(pcm, offset, len)
-        track.play()
-        // Wait for playback duration (~bytes / 48000 sec).
-        val ms = (len * 1000L) / (rate * 2L) + 120L
-        Thread.sleep(ms.coerceAtMost(30_000L))
-        runCatching { track.stop(); track.release() }
-        if (activeTrack === track) activeTrack = null
+        try {
+            track.write(pcm, offset, len)
+            track.play()
+            // Follow the actual PCM samples as the speaker plays them, so the avatar reacts to
+            // the spoken voice instead of running a decorative animation at a fixed speed.
+            var lastLevelAt = 0L
+            val totalFrames = len / 2L
+            val startedAt = SystemClock.uptimeMillis()
+            while (track.playState == AudioTrack.PLAYSTATE_PLAYING) {
+                val playedFrames = track.playbackHeadPosition.toLong() and 0xFFFFFFFFL
+                val sampleStart = (offset + playedFrames * 2L).toInt().coerceAtMost(pcm.size)
+                val now = SystemClock.uptimeMillis()
+                if (sampleStart < offset + len && now - lastLevelAt >= 36L) {
+                    val sampleCount = minOf(4096, offset + len - sampleStart)
+                    val level = pcmLevel(pcm, sampleStart, sampleCount)
+                    onAudioLevelChanged?.let { callback -> main.post { callback(level) } }
+                    lastLevelAt = now
+                }
+                if (playedFrames >= totalFrames || now - startedAt > 31_000L) break
+                Thread.sleep(24L)
+            }
+        } finally {
+            onAudioLevelChanged?.let { callback -> main.post { callback(0f) } }
+            runCatching { if (track.playState == AudioTrack.PLAYSTATE_PLAYING) track.stop(); track.release() }
+            if (activeTrack === track) activeTrack = null
+        }
     }
 }
