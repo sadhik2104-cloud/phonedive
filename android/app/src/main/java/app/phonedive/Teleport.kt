@@ -327,7 +327,7 @@ object Teleport {
             if (q.length >= 2 && !hasExtra) return TeleportMatch("navigate ${Observation.quote(q)}", true)
         }
         ytOpenRx.matchEntire(norm)?.let {
-            return TeleportMatch("yt", true)
+            return TeleportMatch("yt_home", true)
         }
         ytPlayRx.matchEntire(norm)?.let { m ->
             val q = m.groupValues.drop(1).firstOrNull { it.isNotBlank() }?.trim().orEmpty()
