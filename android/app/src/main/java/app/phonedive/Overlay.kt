@@ -1125,7 +1125,7 @@ class Overlay(private val svc: AgentService) {
         }
 
         /** Fallback reactor, and the moving orbital halo around the avatar in WAKE mode. */
-        private fun drawReactor(canvas: Canvas, cx: Float, cy: Float, alpha: Int, animated: Boolean) {
+        private fun drawReactor(canvas: Canvas, cx: Float, cy: Float, alpha: Int, animated: Boolean, centerDot: Boolean = true) {
             val now = SystemClock.uptimeMillis()
             val pulse = if (animated) 0.84f + 0.16f * sin(now / 460.0).toFloat() else 1f
             val outer = dp(11.8f)
@@ -1148,10 +1148,12 @@ class Overlay(private val svc: AgentService) {
             canvas.restore()
             ring.strokeWidth = dp(2.4f)
             ring.alpha = 255
-            paint.color = 0xFFECFDF5.toInt()
-            paint.alpha = (alpha * pulse).toInt().coerceIn(0, 255)
-            canvas.drawCircle(cx, cy, dp(2.1f) * pulse, paint)
-            paint.alpha = 255
+            if (centerDot) {
+                paint.color = 0xFFECFDF5.toInt()
+                paint.alpha = (alpha * pulse).toInt().coerceIn(0, 255)
+                canvas.drawCircle(cx, cy, dp(2.1f) * pulse, paint)
+                paint.alpha = 255
+            }
         }
 
         private fun drawStatusDot(canvas: Canvas, cx: Float, cy: Float, color: Int, alpha: Int, pulse: Float = 1f) {
@@ -1171,8 +1173,8 @@ class Overlay(private val svc: AgentService) {
             drawAvatar(canvas, cx, cy, alpha)
             val now = SystemClock.uptimeMillis()
             when (st) {
-                AgentState.WAKE -> drawReactor(canvas, cx, cy, alpha, animated = true)
-                AgentState.IDLE -> drawReactor(canvas, cx, cy, alpha, animated = false)
+                AgentState.WAKE -> drawReactor(canvas, cx, cy, alpha, animated = true, centerDot = false)
+                AgentState.IDLE -> Unit
                 AgentState.LISTENING, AgentState.FOLLOW_UP, AgentState.HEARING -> {
                     val pulse = if (st == AgentState.HEARING) 0.72f + 0.28f * level else 0.9f
                     drawStatusDot(canvas, cx, cy, 0xFF60A5FA.toInt(), alpha, pulse)
