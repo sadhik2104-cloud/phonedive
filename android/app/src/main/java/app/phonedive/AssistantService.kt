@@ -57,7 +57,7 @@ class PhoneDiveVoiceInteractionService : VoiceInteractionService() {
                 lastInvocationAt = SystemClock.elapsedRealtime()
                 L.i(TAG, "Hey Nova phrase recognized; showing assistant session")
                 pendingWakeCommand = command
-                stopNovaListener()
+                pauseNovaListener()
                 showSession(Bundle(), VoiceInteractionSession.SHOW_WITH_ASSIST)
                 scheduleRetry(2_000L)
             } else {
