@@ -65,7 +65,7 @@ class AgentService : AccessibilityService(), Voice.Listener {
             // Android remains responsible for the visible foreground-service notification.
             // Screen-dependent actions still pause while the device is locked.
             if (projectionStream.isActive) projectionStream.stop()
-            L.i(TAG, "display off: keeping Hey Sky voice standby active")
+            L.i(TAG, "display off: keeping Hey Nova voice standby active")
         }
     }
     private var sessionId = 0L
@@ -395,14 +395,15 @@ class AgentService : AccessibilityService(), Voice.Listener {
                 overlay.state(AgentState.IDLE)
                 if (listenNow) overlay.showCommandBar()
             }
+            prefs.micMode == "wake" -> {
+                // Wake mode always arms the Hey Nova recognizer, even when Start was tapped.
+                voice.stop()
+                armWakeIfEnabled()
+            }
             listenNow -> {
                 wake.stop()
                 voice.start(oneShot = true)
                 overlay.state(AgentState.LISTENING)
-            }
-            prefs.micMode == "wake" -> {
-                voice.stop()
-                armWakeIfEnabled()
             }
             else -> {
                 wake.stop()
