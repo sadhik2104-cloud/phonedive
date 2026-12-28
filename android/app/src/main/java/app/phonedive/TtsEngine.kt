@@ -23,7 +23,7 @@ import org.json.JSONObject
 import java.util.Locale
 
 /**
- * Natural Arabic & English Voice Output Engine:
+ * Natural multilingual Voice Output Engine:
  * - "off": Quiet text-card mode (like Skydive's silent execution).
  * - "gemini_tts": Studio-quality `gemini-3.8-flash-tts` (Free AI Studio tier, native Arabic + English PCM).
  * - "system": Android TextToSpeech, with support for selecting an installed offline neural engine
@@ -128,13 +128,9 @@ class TtsEngine(private val context: Context, private val prefs: Prefs) {
         initSystemTts()
         val eng = sysTts
         if (eng == null || !sysReady) { finish(); return }
-        eng.language = if (prefs.languageMode != VoiceLanguages.AUTO_CODE) {
-            Locale.forLanguageTag(VoiceLanguages.bcp47Locale(prefs.languageMode))
-        } else if (Words.hasArabic(text)) {
-            Locale.forLanguageTag("ar-JO")
-        } else {
-            Locale.US
-        }
+        eng.language = Locale.forLanguageTag(
+            VoiceLanguages.ttsLocaleForText(prefs.languageMode, text)
+        )
         eng.speak(text, TextToSpeech.QUEUE_FLUSH, null, "u" + System.nanoTime())
     }
 
