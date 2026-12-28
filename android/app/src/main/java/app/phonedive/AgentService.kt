@@ -536,8 +536,8 @@ class AgentService : AccessibilityService(), Voice.Listener {
         if (prefs.micMode == "wake" && wakeAsrActive && !agent.busy && !agent.waiting) {
             if (!final) return
             val command = WakePhrase.extractCommand(text) ?: return
-            L.i(TAG, "Hey Sky recognized; starting SADHIK JARVIS")
-            overlay.userText("Hey Sky")
+            L.i(TAG, "Hey Nova recognized; starting SADHIK JARVIS")
+            overlay.userText("Hey Nova")
             onWakeWordDetected(command)
             return
         }
