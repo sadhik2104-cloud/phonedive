@@ -13,7 +13,9 @@ object Updates {
     /** The newest version, such as "1.2.0", or null without an answer. Read the final URL because OkHttp follows GitHub redirects automatically. */
     suspend fun latest(): String? = withContext(Dispatchers.IO) {
         runCatching {
-            Http.auth.newCall(Request.Builder().url(LATEST_URL).head().build()).execute().use { response ->\n                if (!response.isSuccessful) null else versionIn(response.request.url.toString())\n            }
+            Http.auth.newCall(Request.Builder().url(LATEST_URL).head().build()).execute().use { response ->
+                if (!response.isSuccessful) null else versionIn(response.request.url.toString())
+            }
         }.getOrNull()
     }
 
