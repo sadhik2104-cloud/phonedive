@@ -3,6 +3,9 @@ package app.phonedive
 import android.net.Uri
 import android.util.Xml
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import okhttp3.Request
 import org.xmlpull.v1.XmlPullParser
@@ -29,7 +32,7 @@ object WebResearch {
     private const val MAX_RESULTS = 7
 
     private val freshTerms = Regex(
-        """(?i)\b(latest|recent|current|today|tonight|now|this week|this month|breaking|newest|updated|news|headline|release|version|price|rate|weather|forecast|election|president|prime minister|chief executive|ceo|regulation|rule|law|stock|share price|score|result|schedule|event|trend)\b|இன்றைய|சமீபத்திய|தற்போதைய|இப்போதைய|இப்போது|செய்தி|விலை|வானிலை"""
+        """(?i)\b(latest|recent|current|today|yesterday|last night|this morning|tonight|now|this week|this month|breaking|newest|updated|news|headline|release|version|price|rate|weather|forecast|election|president|prime minister|chief executive|ceo|regulation|rule|law|stock|share price|score|result|schedule|event|trend|trending|what happened|who won)\b|இன்றைய|நேற்று|நேற்றிரவு|சமீபத்திய|தற்போதைய|இப்போதைய|இப்போது|செய்தி|விலை|வானிலை"""
     )
     private val explicitSearchTerms = Regex(
         """(?i)\b(search the web|search online|look it up|browse the internet|check online|web search|google it|find sources|source links)\b|இணையத்தில் தேடு|வெப்பில் தேடு|ஆன்லைனில் தேடு"""
@@ -69,17 +72,13 @@ object WebResearch {
             "$clean when:1d"
         } else "$clean when:7d"
         val urls = if (news) {
-            listOf(googleNewsUrl(queryForNews), bingRssUrl(clean))
+            listOf(googleNewsUrl(queryForNews), bingRssUrl(queryForNews))
         } else {
             listOf(bingRssUrl(clean), googleNewsUrl("$clean when:30d"))
         }
 
-        val all = ArrayList<WebResearchItem>()
-        for (url in urls) {
-            val xml = fetchFeed(url) ?: continue
-            all += parseRss(xml)
-            if (all.size >= MAX_RESULTS) break
-        }
+        val feeds = coroutineScope { urls.map { url -> async { fetchFeed(url) } }.awaitAll() }
+        val all = feeds.filterNotNull().flatMap(::parseRss).take(MAX_RESULTS * 2).toMutableList()
         val items = all.distinctBy { it.url.ifBlank { it.title } }
             .filter { it.title.isNotBlank() && it.url.startsWith("http") }
             .take(MAX_RESULTS)
