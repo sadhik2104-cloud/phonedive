@@ -618,9 +618,9 @@ class Agent(private val svc: AgentService) {
         val text = Words.norm(raw)
         if (text.isBlank()) return false
         // A question requesting a device action is not an answer-only question.
-        val action = Regex("^(open|launch|play|pause|stop|send|message|type|tap|click|search|find|install|download|set|create|delete|call|navigate|افتح|شغل|وقف|ابعت|ارسل|اكتب|ابحث)\\b")
+        val action = Regex("^(?:(?:can you|could you|would you|please|how to)\\s+)?(open|launch|play|pause|stop|send|message|type|tap|click|search|find|install|download|set|create|delete|call|navigate|افتح|شغل|وقف|ابعت|ارسل|اكتب|ابحث)\\b")
         if (action.containsMatchIn(text)) return false
-        return Regex("^(what is|what are|who is|who was|why|how does|how do|how can|how to|when|where|explain|define|tell me about|compare|என்ன|யார்|ஏன்|எப்படி|எதற்கு|விளக்கு|சொல்லு)\\b")
+        return Regex("^(what|who|why|how|when|where|is|are|am|can|could|do|does|did|will|would|should|have|has|explain|define|tell me about|compare|enna|eppadi|epdi|yen|yaar|eppo|evlo|என்ன|யார்|ஏன்|எப்படி|எதற்கு|விளக்கு|சொல்லு)\\b")
             .containsMatchIn(text)
     }
 
