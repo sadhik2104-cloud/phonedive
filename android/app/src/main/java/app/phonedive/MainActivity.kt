@@ -1357,8 +1357,8 @@ class MainActivity : Activity() {
         }
         suggestionRow.addView(suggestion(getString(R.string.starter_read_screen), R.drawable.ic_chat))
         suggestionRow.addView(suggestion(getString(R.string.starter_timer), R.drawable.ic_calculate))
-        suggestionRow.addView(suggestion(getString(R.string.starter_open_camera), R.drawable.ic_mic))
-        suggestionRow.addView(suggestion(getString(R.string.starter_find_file), R.drawable.ic_settings))
+        suggestionRow.addView(suggestion(getString(R.string.starter_open_camera), R.drawable.ic_camera))
+        suggestionRow.addView(suggestion(getString(R.string.starter_find_file), R.drawable.ic_folder))
     }
 
     private fun suggestion(prompt: String, icon: Int, onSent: () -> Unit = {}) = chip(prompt, icon, menu = false) {
