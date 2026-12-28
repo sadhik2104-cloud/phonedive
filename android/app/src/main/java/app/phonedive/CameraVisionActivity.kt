@@ -1,10 +1,14 @@
 package app.phonedive
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.net.Uri
 import android.os.Bundle
+import android.provider.Settings
 import android.view.Gravity
+import android.view.Surface
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.activity.ComponentActivity
@@ -24,15 +28,20 @@ import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Private, on-device camera recognition. Frames are never persisted or uploaded.
- * Processing runs only while this visible Activity owns the camera.
+ * Private, on-device object detection. Frames are processed in memory only and are never
+ * persisted or uploaded by this screen. The camera runs only while this Activity is visible.
  */
 class CameraVisionActivity : ComponentActivity() {
     private lateinit var preview: PreviewView
     private lateinit var status: TextView
     private lateinit var results: TextView
     private lateinit var cameraExecutor: ExecutorService
+    private lateinit var retryButton: TextView
+    private lateinit var lensButton: TextView
     private var cameraProvider: ProcessCameraProvider? = null
+    private var analysisUseCase: ImageAnalysis? = null
+    private var currentLensFront = false
+    private var detectorClosed = false
     private val processing = AtomicBoolean(false)
     private val detector by lazy {
         val options = ObjectDetectorOptions.Builder()
@@ -43,10 +52,8 @@ class CameraVisionActivity : ComponentActivity() {
     }
 
     private val permissionRequest = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) bindCamera() else {
-            status.text = "Camera permission is required for live object recognition."
-            results.text = "No camera frames are captured until you grant permission."
-        }
+        if (granted) bindCamera()
+        else showPermissionHelp()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -54,18 +61,17 @@ class CameraVisionActivity : ComponentActivity() {
         applyLightEdgeToEdge(this)
         cameraExecutor = Executors.newSingleThreadExecutor()
         buildUi()
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
-            bindCamera()
-        } else {
-            permissionRequest.launch(Manifest.permission.CAMERA)
-        }
+        if (hasCameraPermission()) bindCamera() else permissionRequest.launch(Manifest.permission.CAMERA)
     }
+
+    private fun hasCameraPermission(): Boolean =
+        ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
 
     private fun buildUi() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(18.dp(), 34.dp(), 18.dp(), 20.dp())
+            setPadding(18.dp(), 28.dp(), 18.dp(), 18.dp())
             setBackgroundColor(DivePalette.SKY_SHEET)
         }
         root.addView(TextView(this).apply {
@@ -76,7 +82,7 @@ class CameraVisionActivity : ComponentActivity() {
             gravity = Gravity.CENTER
         }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = 8.dp() })
         status = TextView(this).apply {
-            text = "Starting on-device vision…"
+            text = "Checking camera permission…"
             textSize = 13f
             setTextColor(DivePalette.SKY_CYAN)
             gravity = Gravity.CENTER
@@ -86,56 +92,132 @@ class CameraVisionActivity : ComponentActivity() {
             scaleType = PreviewView.ScaleType.FILL_CENTER
             implementationMode = PreviewView.ImplementationMode.COMPATIBLE
         }
-        root.addView(preview, LinearLayout.LayoutParams(-1, 0, 1f))
+        root.addView(preview, LinearLayout.LayoutParams(-1, 0, 1f).apply {
+            bottomMargin = 8.dp()
+        })
         results = TextView(this).apply {
             text = "Point the camera at everyday objects. Detected labels will appear here."
             textSize = 14f
             setTextColor(DivePalette.INK)
             gravity = Gravity.CENTER
-            setPadding(10.dp(), 14.dp(), 10.dp(), 14.dp())
+            setPadding(10.dp(), 12.dp(), 10.dp(), 12.dp())
             maxLines = 5
         }
         root.addView(results, LinearLayout.LayoutParams(-1, -2))
+        val actionRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+        retryButton = actionButton("RETRY") { retryCamera() }
+        actionRow.addView(retryButton, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = 5.dp() })
+        lensButton = actionButton("SWITCH CAMERA") { switchLens() }
+        actionRow.addView(lensButton, LinearLayout.LayoutParams(0, -2, 1f).apply { marginHorizontal(5.dp()) })
+        actionRow.addView(actionButton("PERMISSIONS") { openAppSettings() }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = 5.dp() })
+        root.addView(actionRow, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 6.dp() })
         root.addView(TextView(this).apply {
-            text = "ON-DEVICE DETECTION · NO FRAMES SAVED OR UPLOADED"
+            text = "ON-DEVICE OBJECT LABELS · NO FRAMES SAVED OR UPLOADED"
             textSize = 10f
             setTextColor(DivePalette.DETAIL)
             gravity = Gravity.CENTER
-        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 4.dp() })
-        root.addView(TextView(this).apply {
-            text = "CLOSE"
-            textSize = 14f
-            setTextColor(Color.WHITE)
-            gravity = Gravity.CENTER
-            setPadding(22.dp(), 12.dp(), 22.dp(), 12.dp())
-            background = diveGradientPill(resources.displayMetrics.density, DivePalette.SKY_START, DivePalette.SKY_DEEP)
-            setOnClickListener { finish() }
-        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 12.dp() })
+        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 8.dp() })
+        root.addView(actionButton("CLOSE") { finish() }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 10.dp() })
         setContentView(root)
+    }
+
+    private fun actionButton(label: String, click: () -> Unit) = TextView(this).apply {
+        text = label
+        textSize = 12f
+        setTypeface(typeface, android.graphics.Typeface.BOLD)
+        setTextColor(Color.WHITE)
+        gravity = Gravity.CENTER
+        setPadding(10.dp(), 13.dp(), 10.dp(), 13.dp())
+        background = diveGradientPill(resources.displayMetrics.density, DivePalette.SKY_START, DivePalette.SKY_DEEP)
+        setOnClickListener { click() }
+    }
+
+    private fun showPermissionHelp() {
+        status.text = "Camera permission is turned off."
+        results.text = "Allow Camera access in Android App Settings, then tap RETRY."
+        retryButton.text = "GRANT CAMERA"
+        retryButton.setOnClickListener {
+            if (shouldShowRequestPermissionRationale(Manifest.permission.CAMERA)) {
+                permissionRequest.launch(Manifest.permission.CAMERA)
+            } else {
+                openAppSettings()
+            }
+        }
+    }
+
+    private fun retryCamera() {
+        if (!hasCameraPermission()) {
+            if (shouldShowRequestPermissionRationale(Manifest.permission.CAMERA)) {
+                permissionRequest.launch(Manifest.permission.CAMERA)
+            } else showPermissionHelp()
+            return
+        }
+        bindCamera()
+    }
+
+    private fun switchLens() {
+        currentLensFront = !currentLensFront
+        bindCamera()
     }
 
     private fun bindCamera() {
         if (isFinishing || isDestroyed) return
-        status.text = "Connecting to the camera…"
-        val future = ProcessCameraProvider.getInstance(this)
+        if (!hasCameraPermission()) {
+            showPermissionHelp()
+            return
+        }
+        status.text = "Connecting to camera…"
+        results.text = "Waiting for the live preview."
+        retryButton.text = "RETRY"
+        val future = try {
+            ProcessCameraProvider.getInstance(this)
+        } catch (error: Exception) {
+            showCameraError(error)
+            return
+        }
         future.addListener({
+            if (isFinishing || isDestroyed) return@addListener
             try {
                 val provider = future.get()
                 cameraProvider = provider
-                val previewUseCase = Preview.Builder().build().also {
-                    it.setSurfaceProvider(preview.surfaceProvider)
+                val preferred = if (currentLensFront) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
+                val alternate = if (currentLensFront) CameraSelector.DEFAULT_BACK_CAMERA else CameraSelector.DEFAULT_FRONT_CAMERA
+                val selector = when {
+                    runCatching { provider.hasCamera(preferred) }.getOrDefault(false) -> preferred
+                    runCatching { provider.hasCamera(alternate) }.getOrDefault(false) -> {
+                        currentLensFront = !currentLensFront
+                        alternate
+                    }
+                    else -> throw IllegalStateException("No available front or back camera was found.")
                 }
+                val previewUseCase = Preview.Builder()
+                    .setTargetRotation(preview.display?.rotation ?: Surface.ROTATION_0)
+                    .build()
+                    .also { it.setSurfaceProvider(preview.surfaceProvider) }
                 val analysis = ImageAnalysis.Builder()
                     .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                    .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_YUV_420_888)
                     .build()
                 analysis.setAnalyzer(cameraExecutor) { imageProxy -> analyseFrame(imageProxy) }
                 provider.unbindAll()
-                provider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, previewUseCase, analysis)
-                status.text = "LIVE · Offline object detection"
+                provider.bindToLifecycle(this, selector, previewUseCase, analysis)
+                analysisUseCase = analysis
+                lensButton.text = if (currentLensFront) "USE BACK CAMERA" else "USE FRONT CAMERA"
+                status.text = "LIVE · On-device object detection"
+                results.text = "Camera is connected. Move an object into view."
             } catch (error: Exception) {
-                status.text = "Camera unavailable: " + (error.message ?: error.javaClass.simpleName)
+                showCameraError(error)
             }
         }, ContextCompat.getMainExecutor(this))
+    }
+
+    private fun showCameraError(error: Throwable) {
+        val detail = error.message?.takeIf { it.isNotBlank() } ?: error.javaClass.simpleName
+        status.text = "Camera could not start."
+        results.text = "$detail\nCheck that another app is not using the camera, then tap RETRY."
     }
 
     private fun analyseFrame(proxy: androidx.camera.core.ImageProxy) {
@@ -144,38 +226,49 @@ class CameraVisionActivity : ComponentActivity() {
             proxy.close()
             return
         }
-        detector.process(InputImage.fromMediaImage(mediaImage, proxy.imageInfo.rotationDegrees))
-            .addOnSuccessListener { detected ->
-                val lines = detected.map { item ->
-                    val best = item.labels.maxByOrNull { it.confidence }
-                    if (best == null) "Object detected"
-                    else String.format(Locale.US, "%s · %.0f%%", best.text, best.confidence * 100f)
-                }.distinct().take(6)
-                runOnUiThread {
-                    if (!isFinishing && !isDestroyed) {
-                        results.text = if (lines.isEmpty()) {
-                            "No recognisable object in this frame. Move closer or improve lighting."
-                        } else {
-                            "I can see:\n" + lines.joinToString("\n")
+        try {
+            detector.process(InputImage.fromMediaImage(mediaImage, proxy.imageInfo.rotationDegrees))
+                .addOnSuccessListener { detected ->
+                    val lines = detected.map { item ->
+                        val best = item.labels.maxByOrNull { it.confidence }
+                        if (best == null) "Object detected"
+                        else String.format(Locale.US, "%s · %.0f%%", best.text, best.confidence * 100f)
+                    }.distinct().take(6)
+                    runOnUiThread {
+                        if (!isFinishing && !isDestroyed) {
+                            results.text = if (lines.isEmpty()) {
+                                "No object label detected. Move closer or improve lighting."
+                            } else {
+                                "I can see:\n" + lines.joinToString("\n")
+                            }
                         }
                     }
                 }
-            }
-            .addOnFailureListener { error ->
-                runOnUiThread {
-                    if (!isFinishing && !isDestroyed) status.text = "Vision error: " + (error.message ?: "unknown")
+                .addOnFailureListener { error ->
+                    runOnUiThread {
+                        if (!isFinishing && !isDestroyed) status.text = "Object detection error: " + (error.message ?: "unknown")
+                    }
                 }
-            }
-            .addOnCompleteListener {
-                processing.set(false)
-                proxy.close()
-            }
+                .addOnCompleteListener {
+                    processing.set(false)
+                    proxy.close()
+                }
+        } catch (error: Exception) {
+            processing.set(false)
+            proxy.close()
+            runOnUiThread { if (!isFinishing && !isDestroyed) showCameraError(error) }
+        }
+    }
+
+    private fun openAppSettings() {
+        startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
     }
 
     override fun onDestroy() {
+        runCatching { analysisUseCase?.clearAnalyzer() }
         runCatching { cameraProvider?.unbindAll() }
         if (::cameraExecutor.isInitialized) cameraExecutor.shutdown()
-        runCatching { detector.close() }
+        if (!detectorClosed) runCatching { detector.close() }.also { detectorClosed = true }
         super.onDestroy()
     }
 
