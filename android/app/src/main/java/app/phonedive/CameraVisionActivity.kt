@@ -111,7 +111,7 @@ class CameraVisionActivity : ComponentActivity() {
         retryButton = actionButton("RETRY") { retryCamera() }
         actionRow.addView(retryButton, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = 5.dp() })
         lensButton = actionButton("SWITCH CAMERA") { switchLens() }
-        actionRow.addView(lensButton, LinearLayout.LayoutParams(0, -2, 1f).apply { marginHorizontal(5.dp()) })
+        actionRow.addView(lensButton, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = 5.dp(); marginEnd = 5.dp() })
         actionRow.addView(actionButton("PERMISSIONS") { openAppSettings() }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = 5.dp() })
         root.addView(actionRow, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 6.dp() })
         root.addView(TextView(this).apply {
