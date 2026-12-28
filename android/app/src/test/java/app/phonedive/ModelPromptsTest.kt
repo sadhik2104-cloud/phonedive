@@ -113,6 +113,12 @@ class ModelPromptsTest {
         assertFalse(AdaptiveThinking.shouldThink("auto", turnNumber = 1, stuckCount = 0, elementCount = 14, lastLog = null))
         assertFalse(AdaptiveThinking.shouldThink("auto", turnNumber = 4, stuckCount = 0, elementCount = 8, lastLog = """open "Almosafer" -> opened"""))
 
+        // Spreadsheet workflows stay fast even when the task spans many turns or the UI is sparse.
+        assertFalse(AdaptiveThinking.shouldThink("auto", turnNumber = 12, stuckCount = 0, elementCount = 2, lastLog = null, taskContext = "Excel workbook: format cells and calculate totals"))
+        assertFalse(AdaptiveThinking.shouldThink("auto", turnNumber = 5, stuckCount = 0, elementCount = 3, lastLog = "typed formula", taskContext = "Microsoft Excel worksheet"))
+        assertTrue(AdaptiveThinking.shouldThink("auto", turnNumber = 2, stuckCount = 1, elementCount = 12, lastLog = null, taskContext = "Excel workbook"))
+        assertTrue(AdaptiveThinking.shouldThink("auto", turnNumber = 2, stuckCount = 0, elementCount = 12, lastLog = "formula failed", taskContext = "Excel workbook"))
+
         // Escalations in auto mode
         assertTrue(AdaptiveThinking.shouldThink("auto", turnNumber = 2, stuckCount = 1, elementCount = 12, lastLog = null))
         assertTrue(AdaptiveThinking.shouldThink("auto", turnNumber = 8, stuckCount = 0, elementCount = 12, lastLog = null))

@@ -460,17 +460,23 @@ object AdaptiveThinking {
         stuckCount: Int,
         elementCount: Int,
         lastLog: String?,
+        taskContext: String? = null,
     ): Boolean = when (mode.trim().lowercase()) {
         "off" -> false
         "low", "on" -> true
-        else -> { // "auto" (Adaptive): keep healthy multi-step turns fast, engage reasoning only when stuck/sparse/deep
-            if (stuckCount > 0) true
+        else -> { // "auto": routine spreadsheet work stays fast; recover with reasoning only when evidence requires it.
+            val last = lastLog?.lowercase().orEmpty()
+            val failed = last.isNotEmpty() && failureHints.any { it in last }
+            val context = taskContext?.lowercase().orEmpty()
+            val spreadsheetTask = listOf(
+                "excel", "spreadsheet", "workbook", "worksheet", "google sheets",
+                "microsoft excel", "cells", "cell range", "pivot table"
+            ).any { it in context }
+            if (spreadsheetTask && stuckCount == 0 && !failed) false
+            else if (stuckCount > 0) true
             else if (turnNumber >= 8) true
             else if (elementCount < 6) true
-            else {
-                val last = lastLog?.lowercase().orEmpty()
-                last.isNotEmpty() && failureHints.any { it in last }
-            }
+            else failed
         }
     }
 

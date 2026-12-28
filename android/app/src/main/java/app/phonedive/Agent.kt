@@ -1045,6 +1045,7 @@ class Agent(private val svc: AgentService) {
             stuckCount = task.stuck,
             elementCount = obs.labelled,
             lastLog = task.log.lastOrNull(),
+            taskContext = "${task.text} ${obs.app} ${obs.pkg}",
         )
         val tLook = SystemClock.uptimeMillis()
         log("turn $n: looked in ${tLook - t0} ms (${obs.elements.size} elems, img=${obs.image != null}, som=${obs.somAnnotated}, thinking=$useThinking)")
