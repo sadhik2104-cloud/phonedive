@@ -41,7 +41,7 @@ class Prefs(context: Context) {
     // ---- Active AI Provider ----
     // "skydive" | "gemini_live" | "openai_realtime" | "openrouter" | "chatgpt" | "deepseek" | "gemini_flash" | "claude"
     var provider: String
-        get() = sp.getString("provider", null) ?: if (!geminiKey.isNullOrBlank()) "gemini_live" else "deepseek"
+        get() = sp.getString("provider", null) ?: "gemini_flash"
         set(v) = put("provider", v)
 
     /** Encrypted-at-rest checkpoint used to safely resume an interrupted autonomous task. */
