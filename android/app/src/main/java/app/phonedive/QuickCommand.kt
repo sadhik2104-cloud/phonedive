@@ -118,7 +118,7 @@ object QuickCommandMatcher {
         if (t.split(' ').size <= 7) {
             val stopVideo = Regex("^(?:please )?(?:stop|pause)(?: the)? (?:youtube )?video(?: please)?$").matches(t) ||
                 Regex("^(?:youtube )?video(?: va| ai)? (?:stop|pause) (?:pannu|panne|pannidu|pannunga|panunga|panniko)$").matches(t) ||
-                Regex("^(?:youtube )?(?:stop|pause)(?: video)?$")
+                Regex("^(?:youtube )?(?:stop|pause)(?: video)?$").matches(t)
             if (stopVideo) return QuickCommand.MediaPause
             val playVideo = Regex("^(?:please )?play(?: the)? (?:youtube )?video(?: please)?$").matches(t) ||
                 Regex("^(?:youtube )?video(?: va| ai)? (?:play|start) (?:pannu|panne|pannidu|pannunga|panunga)$").matches(t)
