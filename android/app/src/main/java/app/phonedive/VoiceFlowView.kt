@@ -38,7 +38,6 @@ class VoiceFlowView(context: Context) : View(context) {
 
     init {
         contentDescription = "JARVIS voice activity visualizer"
-        isAccessibilityDataSensitive = false
     }
 
     fun setVoiceActivity(isListening: Boolean, isSpeaking: Boolean) {
