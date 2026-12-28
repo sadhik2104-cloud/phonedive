@@ -557,7 +557,57 @@ class MainActivity : Activity() {
         noteCard.addView(saveNoteRow, lp(bottom = 8))
         notesContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         noteCard.addView(notesContainer)
-        advancedBody.addView(noteCard)
+        advancedBody.addView(noteCard, lp(bottom = 14))
+
+        // Durable JARVIS profile memory. The contents remain on-device until an AI request uses them.
+        val profileCard = card()
+        profileCard.addView(rowLabel("JARVIS PERSONAL MEMORY"), lp(bottom = 6))
+        profileCard.addView(
+            mutedText("Save stable preferences and background here. Stored on this phone; sent to the selected AI provider only as context when you ask JARVIS for help."),
+            lp(bottom = 8)
+        )
+        val profileField = cleanInput("Example: Reply in simple Tamil + English. Keep answers direct and explain technical steps.", memory.personalMemory()).apply {
+            isSingleLine = false
+            setHorizontallyScrolling(false)
+            minLines = 3
+            maxLines = 7
+            gravity = Gravity.TOP or Gravity.START
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or
+                android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE or
+                android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+        }
+        profileCard.addView(profileField, lp(bottom = 8))
+        val profileActions = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        profileActions.addView(
+            pillButton("Save memory", accentGreen) {
+                memory.setPersonalMemory(profileField.text?.toString().orEmpty())
+                AgentService.instance?.memory?.load()
+                Toast.makeText(this, "JARVIS memory saved on this phone", Toast.LENGTH_SHORT).show()
+                profileField.clearFocus()
+            },
+            LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(8f) }
+        )
+        profileActions.addView(
+            pillButton("Clear memory", accentRed) {
+                AlertDialog.Builder(this, dialogTheme)
+                    .setTitle("Clear JARVIS personal memory?")
+                    .setMessage("This permanently clears the saved profile from this phone.")
+                    .setNegativeButton("Cancel", null)
+                    .setPositiveButton("Clear") { _, _ ->
+                        memory.clearPersonalMemory()
+                        AgentService.instance?.memory?.load()
+                        profileField.setText("")
+                        Toast.makeText(this, "JARVIS memory cleared", Toast.LENGTH_SHORT).show()
+                    }
+                    .show()
+            },
+            LinearLayout.LayoutParams(0, -2, 1f)
+        )
+        profileCard.addView(profileActions)
+        advancedBody.addView(profileCard)
 
         settingsPage.addView(advancedBody)
         settingsPage.addView(setupLink(getString(R.string.update_check, BuildConfig.VERSION_NAME)) { checkForUpdate(asked = true) }, lp(top = 14))

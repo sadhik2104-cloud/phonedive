@@ -221,12 +221,12 @@ class Voice(private val context: Context, private val prefs: Prefs, private val 
         putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
         putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, onDevice)
         putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.packageName)
-        // Enable natural Arabic-English mixed speech detection in both Auto and Arabic modes
-        // so code-switched commands ("افتح YouTube وابحث عن Lo-fi") preserve English app/tech terms cleanly (Action #2).
-        if (mode == VoiceLanguages.AUTO_CODE || iso == "ar") {
+        // Support code-switched speech, especially Tamil + English app and technology names.
+        if (mode == VoiceLanguages.AUTO_CODE || iso == "ar" || iso == "ta") {
+            val secondaryLanguages = if (iso == "ta") listOf("en-US") else prefs.languageList + "en-US"
             val langs = ArrayList<String>().apply {
                 add(primaryLang)
-                for (l in prefs.languageList) if (none { it.equals(l, ignoreCase = true) }) add(l)
+                for (l in secondaryLanguages) if (none { it.equals(l, ignoreCase = true) }) add(l)
                 if (none { it.startsWith("en", ignoreCase = true) }) add("en-US")
             }
             putExtra("android.speech.extra.EXTRA_ADDITIONAL_LANGUAGES", langs.drop(1).toTypedArray())

@@ -29,6 +29,7 @@ object VoiceLanguages {
         VoiceLanguageOption("tr", "Türkçe", "Turkish", "tr-TR"),
         VoiceLanguageOption("ru", "Русский", "Russian", "ru-RU"),
         VoiceLanguageOption("hi", "हिन्दी", "Hindi", "hi-IN"),
+        VoiceLanguageOption("ta", "தமிழ்", "Tamil", "ta-IN"),
         VoiceLanguageOption("ur", "اردو", "Urdu", "ur-PK"),
         VoiceLanguageOption("zh", "中文", "Chinese", "zh-CN"),
         VoiceLanguageOption("ja", "日本語", "Japanese", "ja-JP"),
