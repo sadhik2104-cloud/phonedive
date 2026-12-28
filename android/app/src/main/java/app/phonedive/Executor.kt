@@ -735,8 +735,11 @@ class Executor(private val svc: AgentService) {
     }
 
     /** Opens only an exact, re-verified messaging contact. Message content is left as a draft. */
-    private suspend fun whatsapp(target: String, message: String): Outcome =
-        verifiedMessagingChat("WhatsApp", setOf("com.whatsapp", "com.whatsapp.w4b"), target, message)
+    private suspend fun whatsapp(target: String, message: String): Outcome {
+        val digits = target.filter { it.isDigit() }
+        if (digits.length >= 7) return Teleport.whatsappNumber(svc, digits, message)
+        return verifiedMessagingChat("WhatsApp", setOf("com.whatsapp", "com.whatsapp.w4b"), target, message)
+    }
 
     /** Telegram counterpart with the same exact-contact and draft-only safeguards as WhatsApp. */
     private suspend fun telegram(target: String, message: String): Outcome =
@@ -786,18 +789,18 @@ class Executor(private val svc: AgentService) {
         val contactRow = when (resolved) {
             is TargetResolution.Unique -> resolved.item
             is TargetResolution.Ambiguous -> {
-                val choices = resolved.matches.take(5).joinToString(", ") { "\"\${it.label}\"" }
+                val choices = resolved.matches.take(5).joinToString(", ") { "\"${it.label}\"" }
                 return Outcome(false, "More than one exact $appName contact matches \"$target\": $choices. No chat was opened.")
             }
             TargetResolution.NotFound ->
                 return Outcome(false, "No exact $appName result matched \"$target\". I did not open a similar-looking chat.")
         }
-        val tapOut = pointer(Cmd("tap", ref = contactRow.id, raw = "tap #\${contactRow.id}"), resultsObs)
+        val tapOut = pointer(Cmd("tap", ref = contactRow.id, raw = "tap #${contactRow.id}"), resultsObs)
         if (!tapOut.ok) return tapOut
         svc.awaitIdle(quietMs = 240, maxMs = 1500)
         val chatObs = svc.screen.tree(forceFresh = true)
         if (chatObs.pkg != expectedPackage) {
-            return Outcome(false, "$appName left the expected app after selecting \"\${contactRow.label}\". No message was typed.")
+            return Outcome(false, "$appName left the expected app after selecting \"${contactRow.label}\". No message was typed.")
         }
         val headerMatches = chatObs.elements.any { el ->
             !el.editable && isExactContactHeader(el.label, target)
@@ -807,7 +810,7 @@ class Executor(private val svc: AgentService) {
             return Outcome(false, "The opened $appName chat header could not be verified as \"$target\". I went back without typing or sending anything.")
         }
         if (message.isBlank()) {
-            return Outcome(true, "verified and opened the $appName chat with \"\${contactRow.label}\".")
+            return Outcome(true, "verified and opened the $appName chat with \"${contactRow.label}\".")
         }
         val messageFields = chatObs.elements.filter { el ->
             el.editable && "disabled" !in el.flags &&
@@ -819,11 +822,11 @@ class Executor(private val svc: AgentService) {
                 it.editable && "disabled" !in it.flags
             } else null
             ?: return Outcome(false, "Verified the $appName chat, but its message box was not uniquely identified. Nothing was typed.")
-        val typed = type(Cmd("type", ref = compose.id, text = message, raw = "type draft #\${compose.id}"), chatObs)
+        val typed = type(Cmd("type", ref = compose.id, text = message, raw = "type draft #${compose.id}"), chatObs)
         return if (typed.ok) {
-            Outcome(true, "verified the $appName chat with \"\${contactRow.label}\" and typed the message as a draft. It was not sent.")
+            Outcome(true, "verified the $appName chat with \"${contactRow.label}\" and typed the message as a draft. It was not sent.")
         } else {
-            Outcome(false, "Verified the $appName chat with \"\${contactRow.label}\", but the draft could not be typed: \${typed.note}")
+            Outcome(false, "Verified the $appName chat with \"${contactRow.label}\", but the draft could not be typed: ${typed.note}")
         }
     }
 
