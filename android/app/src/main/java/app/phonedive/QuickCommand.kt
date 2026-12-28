@@ -84,14 +84,16 @@ object QuickCommandMatcher {
         QuickCommand.MediaPause to setOf(
             "stop video", "stop the video", "pause video", "pause the video",
             "pause youtube", "pause the youtube video", "stop youtube", "stop playing video",
-            "video stop pannu", "video pause pannu", "youtube stop pannu",
-            "youtube pause pannu", "stop the youtube video",
+            "video stop pannu", "video stop panne", "video stop pannidu", "video stop pannunga",
+            "stop video pannu", "video pause pannu", "youtube stop pannu", "youtube pause pannu",
+            "stop the youtube video", "pause current video", "stop current video",
             "வீடியோ நிறுத்து", "வீடியோவை நிறுத்து", "யூடியூப் நிறுத்து", "வீடியோவை pause பண்ணு",
         ),
         QuickCommand.MediaPlay to setOf(
             "play video", "play the video", "resume video", "resume the video",
             "resume youtube", "continue video", "continue the video", "play youtube",
-            "video play pannu", "youtube play pannu", "video start pannu",
+            "video play pannu", "video play panne", "video play pannidu", "video play pannunga",
+            "youtube play pannu", "video start pannu",
             "வீடியோ பிளே பண்ணு", "வீடியோவை இயக்கு", "வீடியோவை தொடங்கு",
         ),
     )
