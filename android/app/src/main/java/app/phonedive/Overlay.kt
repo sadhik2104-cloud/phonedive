@@ -287,13 +287,29 @@ class Overlay(private val svc: AgentService) {
         val params = WindowManager.LayoutParams(
             (sw * 0.92f).toInt(), WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT,
         ).apply {
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
             y = if (placeAtTop) dp(72f).toInt() else (sh * 0.70f).toInt()
             softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN
             title = "PhoneDive answer"
+        }
+        // Keep the answer card from stealing focus from Excel or the app underneath.
+        // Only enable window focus when the user taps its follow-up field.
+        input.setOnClickListener {
+            params.flags = params.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()
+            runCatching { wm.updateViewLayout(box, params) }
+            input.requestFocus()
+            input.post { svc.getSystemService(android.view.inputmethod.InputMethodManager::class.java)
+                ?.showSoftInput(input, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT) }
+        }
+        input.setOnFocusChangeListener { _, hasFocus ->
+            if (!hasFocus && answerCard === box) main.post {
+                params.flags = params.flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                runCatching { wm.updateViewLayout(box, params) }
+            }
         }
 
         // Drag header to reposition anywhere vertically.
