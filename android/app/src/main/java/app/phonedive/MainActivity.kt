@@ -73,6 +73,7 @@ class MainActivity : Activity() {
     private lateinit var dock: LinearLayout
     private lateinit var suggestionRow: LinearLayout
     private lateinit var privacyLine: TextView
+    private var quickInputField: EditText? = null
     private var practiceStarted = false
     private lateinit var setupBanner: LinearLayout
     private lateinit var updateBox: LinearLayout
@@ -320,7 +321,41 @@ class MainActivity : Activity() {
             },
             LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(6f) }
         )
-        cockpitMain.addView(localToolsRow, lp(bottom = 14))
+        cockpitMain.addView(localToolsRow, lp(bottom = 8))
+
+        // Direct shortcuts for live research and Telegram, sized for one-handed phone use.
+        val onlineToolsRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+        onlineToolsRow.addView(
+            pillButton("WEB SEARCH", accentBlue) {
+                val field = quickInputField
+                if (field != null) {
+                    field.setText("Search the web for ")
+                    field.setSelection(field.text.length)
+                    field.requestFocus()
+                    field.post {
+                        val keyboard = getSystemService(INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager
+                        keyboard?.showSoftInput(field, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+                    }
+                }
+            },
+            LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(6f) }
+        )
+        onlineToolsRow.addView(
+            pillButton("TELEGRAM", accentGreen) {
+                val launch = packageManager.getLaunchIntentForPackage("org.telegram.messenger")
+                    ?: packageManager.getLaunchIntentForPackage("org.thunderdog.challegram")
+                if (launch == null) {
+                    Toast.makeText(this@MainActivity, "Telegram is not installed", Toast.LENGTH_SHORT).show()
+                } else {
+                    startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                }
+            },
+            LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(6f) }
+        )
+        cockpitMain.addView(onlineToolsRow, lp(bottom = 14))
 
         // Actionable Coded Session Fault Card (PD-60..PD-65)
         faultCardBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
@@ -367,6 +402,7 @@ class MainActivity : Activity() {
             background = null
             setPaddingRelative(0, dp(9f), dp(8f), dp(9f))
         }
+        quickInputField = quickInput
         val runBtn = iconView(R.drawable.ic_send, Color.WHITE).apply {
             contentDescription = getString(R.string.btn_run)
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES

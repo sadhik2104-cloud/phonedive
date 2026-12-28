@@ -22,22 +22,24 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicLong
 
 /**
- * Natural multilingual Voice Output Engine:
- * - "off": Quiet text-card mode (like Skydive's silent execution).
- * - "gemini_tts": Studio-quality `gemini-3.8-flash-tts` (Free AI Studio tier, native Arabic + English PCM).
- * - "system": Android TextToSpeech, with support for selecting an installed offline neural engine
- *   such as Sherpa-ONNX Jordanian Arabic (`vits-piper-ar_JO-kareem-medium`).
+ * Natural multilingual Voice Output Engine.
+ * Each playback owns a generation token, so callbacks from a stopped utterance cannot finish a
+ * newer answer. Long Gemini replies are synthesised and played in bounded, sentence-aware chunks.
  */
 class TtsEngine(private val context: Context, private val prefs: Prefs) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val main = Handler(Looper.getMainLooper())
+    private val generation = AtomicLong(0L)
     private var sysTts: TextToSpeech? = null
-    private var sysReady = false
+    @Volatile private var sysReady = false
     private var activeEnginePkg: String = ""
-    private var playJob: Job? = null
-    private var activeTrack: AudioTrack? = null
+    @Volatile private var playJob: Job? = null
+    @Volatile private var activeTrack: AudioTrack? = null
+    @Volatile private var activeSystemUtteranceId: String? = null
+    @Volatile private var activeSystemToken: Long = -1L
 
     @Volatile var speaking = false
         private set(value) {
@@ -48,33 +50,53 @@ class TtsEngine(private val context: Context, private val prefs: Prefs) {
     @Volatile var onAudioLevelChanged: ((Float) -> Unit)? = null
     private var onDone: (() -> Unit)? = null
 
+    private data class GeminiSpeechOutcome(
+        val completed: Boolean,
+        val fallbackText: String? = null,
+    )
+
     init { initSystemTts() }
 
     fun initSystemTts() {
         val pkg = prefs.ttsEnginePkg.trim()
         if (sysTts != null && pkg == activeEnginePkg) return
+        activeSystemUtteranceId = null
+        activeSystemToken = -1L
         runCatching { sysTts?.shutdown() }
         sysReady = false
         activeEnginePkg = pkg
         val listener = TextToSpeech.OnInitListener { status ->
             sysReady = status == TextToSpeech.SUCCESS
-            if (sysReady) sysTts?.setSpeechRate(prefs.voiceSpeed)
+            if (sysReady) runCatching { sysTts?.setSpeechRate(prefs.voiceSpeed) }
         }
         sysTts = if (pkg.isNotEmpty()) TextToSpeech(context, listener, pkg) else TextToSpeech(context, listener)
         sysTts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(id: String?) {}
+
             override fun onAudioAvailable(id: String?, audio: ByteArray?) {
-                if (audio != null && audio.size >= 2) {
-                    val level = pcmLevel(audio, 0, audio.size)
-                    onAudioLevelChanged?.let { callback -> main.post { callback(level) } }
-                }
+                if (id == null || id != activeSystemUtteranceId ||
+                    activeSystemToken != generation.get() || audio == null || audio.size < 2) return
+                val level = pcmLevel(audio, 0, audio.size)
+                onAudioLevelChanged?.let { callback -> main.post {
+                    if (id == activeSystemUtteranceId && activeSystemToken == generation.get()) callback(level)
+                } }
             }
-            override fun onDone(id: String?) {
+
+            private fun complete(id: String?) {
+                if (id == null || id != activeSystemUtteranceId) return
+                val token = activeSystemToken
+                if (token != generation.get()) return
+                activeSystemUtteranceId = null
+                activeSystemToken = -1L
                 onAudioLevelChanged?.let { callback -> main.post { callback(0f) } }
-                finish()
+                finish(token)
             }
-            @Deprecated("Deprecated in Java") override fun onError(id: String?) { finish() }
-            override fun onStop(id: String?, interrupted: Boolean) { finish() }
+
+            override fun onDone(id: String?) = complete(id)
+            @Deprecated("Deprecated in Java")
+            override fun onError(id: String?) = complete(id)
+            override fun onError(id: String?, errorCode: Int) = complete(id)
+            override fun onStop(id: String?, interrupted: Boolean) = complete(id)
         })
     }
 
@@ -96,11 +118,9 @@ class TtsEngine(private val context: Context, private val prefs: Prefs) {
         return if (count == 0) 0f else (kotlin.math.sqrt(sum / count) / 32768.0).toFloat().coerceIn(0f, 1f)
     }
 
-    /** Lists all installed Android TTS engines (including Sherpa-ONNX offline Jordanian Arabic if installed). */
     fun installedEngines(): List<Pair<String, String>> =
         runCatching { sysTts?.engines?.map { it.name to it.label }.orEmpty() }.getOrDefault(emptyList())
 
-    /** Speaks a brief offline system voice cue (0ms, no network) for safety confirmation prompts. */
     fun speakCue(text: String, after: (() -> Unit)? = null) {
         if (text.isBlank()) {
             after?.invoke()
@@ -108,9 +128,10 @@ class TtsEngine(private val context: Context, private val prefs: Prefs) {
         }
         main.post {
             stop()
+            val token = generation.incrementAndGet()
             speaking = true
             onDone = after
-            speakSystem(text)
+            speakSystem(text, token)
         }
     }
 
@@ -121,22 +142,38 @@ class TtsEngine(private val context: Context, private val prefs: Prefs) {
             return
         }
         stop()
+        val token = generation.incrementAndGet()
         speaking = true
         onDone = after
-        val useGemini = (mode == "gemini_tts" || (force && prefs.geminiKey != null)) && !prefs.geminiKey.isNullOrBlank()
+        val useGemini = (mode == "gemini_tts" || (force && prefs.geminiKey != null)) &&
+            !prefs.geminiKey.isNullOrBlank()
         if (useGemini) {
             playJob = scope.launch {
-                val ok = speakGemini(text)
-                if (!ok) main.post { speakSystem(text) } else finish()
+                val outcome = speakGemini(text, token)
+                if (!isCurrent(token)) return@launch
+                val fallback = outcome.fallbackText
+                if (fallback != null) {
+                    main.post { if (isCurrent(token)) speakSystem(fallback, token) }
+                } else if (outcome.completed) {
+                    finish(token)
+                }
             }
         } else {
-            main.post { speakSystem(text) }
+            main.post { if (isCurrent(token)) speakSystem(text, token) }
         }
     }
 
     fun stop() {
-        playJob?.cancel(); playJob = null
-        runCatching { activeTrack?.stop(); activeTrack?.release() }; activeTrack = null
+        // Invalidate first: delayed TTS callbacks and PCM loops must see the stop immediately.
+        generation.incrementAndGet()
+        activeSystemUtteranceId = null
+        activeSystemToken = -1L
+        val job = playJob
+        playJob = null
+        job?.cancel()
+        val track = activeTrack
+        activeTrack = null
+        runCatching { track?.pause(); track?.flush(); track?.stop(); track?.release() }
         runCatching { sysTts?.stop() }
         speaking = false
         onAudioLevelChanged?.let { callback -> main.post { callback(0f) } }
@@ -145,32 +182,72 @@ class TtsEngine(private val context: Context, private val prefs: Prefs) {
 
     fun release() {
         stop()
-        runCatching { sysTts?.shutdown() }; sysTts = null
+        runCatching { sysTts?.shutdown() }
+        sysTts = null
         scope.cancel()
     }
 
-    private fun finish() {
+    private fun isCurrent(token: Long): Boolean = speaking && generation.get() == token
+
+    private fun finish(token: Long) {
         main.post {
-            if (!speaking) return@post
+            if (!isCurrent(token)) return@post
             speaking = false
-            val cb = onDone; onDone = null
-            cb?.invoke()
+            activeSystemUtteranceId = null
+            activeSystemToken = -1L
+            val callback = onDone
+            onDone = null
+            callback?.invoke()
         }
     }
 
-    private fun speakSystem(text: String) {
+    private fun speakSystem(text: String, token: Long, attempt: Int = 0) {
+        if (!isCurrent(token)) return
         initSystemTts()
-        val eng = sysTts
-        if (eng == null || !sysReady) { finish(); return }
-        eng.language = Locale.forLanguageTag(
-            VoiceLanguages.ttsLocaleForText(prefs.languageMode, text)
-        )
-        eng.speak(text, TextToSpeech.QUEUE_FLUSH, null, "u" + System.nanoTime())
+        val engine = sysTts
+        if (engine == null || !sysReady) {
+            // TextToSpeech initialises asynchronously; retry instead of dropping a first answer.
+            if (attempt < 30) main.postDelayed({ speakSystem(text, token, attempt + 1) }, 100L)
+            else finish(token)
+            return
+        }
+
+        val utteranceId = "u\${token}_\${System.nanoTime()}"
+        activeSystemToken = token
+        activeSystemUtteranceId = utteranceId
+        val status = runCatching {
+            engine.language = Locale.forLanguageTag(
+                VoiceLanguages.ttsLocaleForText(prefs.languageMode, text)
+            )
+            engine.setSpeechRate(prefs.voiceSpeed)
+            engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
+        }.getOrDefault(TextToSpeech.ERROR)
+        if (status == TextToSpeech.ERROR && activeSystemUtteranceId == utteranceId) {
+            activeSystemUtteranceId = null
+            activeSystemToken = -1L
+            finish(token)
+        }
     }
 
-    /** Calls `gemini-3.8-flash-tts` over pooled OkHttp and plays raw 24kHz PCM directly on AudioTrack. */
-    private fun speakGemini(text: String): Boolean {
-        val key = prefs.geminiKey ?: return false
+    private fun speakGemini(text: String, token: Long): GeminiSpeechOutcome {
+        val key = prefs.geminiKey ?: return GeminiSpeechOutcome(false, text)
+        val chunks = SpeechTextChunks.split(text)
+        if (chunks.isEmpty()) return GeminiSpeechOutcome(true)
+        for (index in chunks.indices) {
+            if (!isCurrent(token)) return GeminiSpeechOutcome(false)
+            val pcm = requestGeminiPcm(chunks[index], key) ?: run {
+                if (!isCurrent(token)) return GeminiSpeechOutcome(false)
+                return GeminiSpeechOutcome(false, chunks.drop(index).joinToString(" "))
+            }
+            if (!playPcm24k(pcm, token)) {
+                if (!isCurrent(token)) return GeminiSpeechOutcome(false)
+                return GeminiSpeechOutcome(false, chunks.drop(index).joinToString(" "))
+            }
+        }
+        return GeminiSpeechOutcome(true)
+    }
+
+    private fun requestGeminiPcm(text: String, key: String): ByteArray? {
         val model = prefs.geminiTtsModel
         val url = "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$key"
         val body = JSONObject()
@@ -181,72 +258,132 @@ class TtsEngine(private val context: Context, private val prefs: Prefs) {
                     .put("voiceConfig", JSONObject()
                         .put("prebuiltVoiceConfig", JSONObject().put("voiceName", prefs.geminiVoice)))))
             .toString()
-
-        val req = Request.Builder()
+        val request = Request.Builder()
             .url(url)
             .post(body.toRequestBody("application/json; charset=utf-8".toMediaType()))
             .build()
 
         return runCatching {
-            Http.cloud.newCall(req).execute().use { res ->
-                if (!res.isSuccessful) return false
-                val raw = res.body?.string() ?: return false
+            Http.cloud.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) return null
+                val raw = response.body?.string() ?: return null
                 val parts = JSONObject(raw).getJSONArray("candidates").getJSONObject(0)
                     .getJSONObject("content").getJSONArray("parts")
-                val inline = parts.getJSONObject(0).getJSONObject("inlineData")
-                val pcm = Base64.decode(inline.getString("data"), Base64.DEFAULT)
-                playPcm24k(pcm)
-                true
+                var encoded: String? = null
+                for (i in 0 until parts.length()) {
+                    val inline = parts.optJSONObject(i)?.optJSONObject("inlineData")
+                    if (inline != null && inline.has("data")) {
+                        encoded = inline.optString("data")
+                        if (!encoded.isNullOrBlank()) break
+                    }
+                }
+                if (encoded.isNullOrBlank()) null else Base64.decode(encoded, Base64.DEFAULT)
             }
-        }.getOrDefault(false)
+        }.getOrNull()
     }
 
-    private fun playPcm24k(pcm: ByteArray) {
-        // Strip 44-byte WAV header if present.
+    private fun playPcm24k(pcm: ByteArray, token: Long): Boolean {
         val offset = if (pcm.size > 44 && pcm[0] == 'R'.code.toByte() && pcm[1] == 'I'.code.toByte()) 44 else 0
-        val len = pcm.size - offset
-        if (len <= 0) return
-        val rate = 24000
-        val minBuf = AudioTrack.getMinBufferSize(rate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)
-        val track = AudioTrack.Builder()
-            .setAudioAttributes(AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_MEDIA)
-                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                .build())
-            .setAudioFormat(AudioFormat.Builder()
-                .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                .setSampleRate(rate)
-                .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
-                .build())
-            .setBufferSizeInBytes(maxOf(minBuf, len))
-            .setTransferMode(AudioTrack.MODE_STATIC)
-            .build()
+        val length = pcm.size - offset
+        if (length <= 0 || !isCurrent(token)) return false
+        val sampleRate = 24000
+        val minBuffer = AudioTrack.getMinBufferSize(
+            sampleRate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT
+        )
+        if (minBuffer < 0) return false
+        val track = runCatching {
+            AudioTrack.Builder()
+                .setAudioAttributes(AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build())
+                .setAudioFormat(AudioFormat.Builder()
+                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                    .setSampleRate(sampleRate)
+                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                    .build())
+                .setBufferSizeInBytes(maxOf(minBuffer, length))
+                .setTransferMode(AudioTrack.MODE_STATIC)
+                .build()
+        }.getOrNull() ?: return false
+
         activeTrack = track
         try {
-            track.write(pcm, offset, len)
+            if (!isCurrent(token) || track.state != AudioTrack.STATE_INITIALIZED) return false
+            var written = 0
+            while (written < length && isCurrent(token)) {
+                val count = track.write(pcm, offset + written, length - written, AudioTrack.WRITE_BLOCKING)
+                if (count <= 0) return false
+                written += count
+            }
+            if (!isCurrent(token)) return false
             track.play()
-            // Follow the actual PCM samples as the speaker plays them, so the avatar reacts to
-            // the spoken voice instead of running a decorative animation at a fixed speed.
+            val totalFrames = length / 2L
+            val expectedMs = (totalFrames * 1000L / sampleRate).coerceAtLeast(1L)
+            val deadline = SystemClock.uptimeMillis() + expectedMs + maxOf(5_000L, expectedMs / 2L)
             var lastLevelAt = 0L
-            val totalFrames = len / 2L
-            val startedAt = SystemClock.uptimeMillis()
-            while (track.playState == AudioTrack.PLAYSTATE_PLAYING) {
+            while (isCurrent(token)) {
                 val playedFrames = track.playbackHeadPosition.toLong() and 0xFFFFFFFFL
-                val sampleStart = (offset + playedFrames * 2L).toInt().coerceAtMost(pcm.size)
+                if (playedFrames >= totalFrames) return true
+                if (track.playState == AudioTrack.PLAYSTATE_STOPPED) return false
                 val now = SystemClock.uptimeMillis()
-                if (sampleStart < offset + len && now - lastLevelAt >= 36L) {
-                    val sampleCount = minOf(4096, offset + len - sampleStart)
+                if (now > deadline) return false
+                val sampleStart = (offset + playedFrames * 2L).toInt().coerceAtMost(pcm.size)
+                if (sampleStart < offset + length && now - lastLevelAt >= 36L) {
+                    val sampleCount = minOf(4096, offset + length - sampleStart)
                     val level = pcmLevel(pcm, sampleStart, sampleCount)
-                    onAudioLevelChanged?.let { callback -> main.post { callback(level) } }
+                    onAudioLevelChanged?.let { callback -> main.post {
+                        if (isCurrent(token)) callback(level)
+                    } }
                     lastLevelAt = now
                 }
-                if (playedFrames >= totalFrames || now - startedAt > 31_000L) break
-                Thread.sleep(24L)
+                Thread.sleep(20L)
             }
+            return false
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+            return false
+        } catch (_: Throwable) {
+            return false
         } finally {
             onAudioLevelChanged?.let { callback -> main.post { callback(0f) } }
-            runCatching { if (track.playState == AudioTrack.PLAYSTATE_PLAYING) track.stop(); track.release() }
             if (activeTrack === track) activeTrack = null
+            runCatching { if (track.playState == AudioTrack.PLAYSTATE_PLAYING) track.stop(); track.release() }
         }
+    }
+}
+
+internal object SpeechTextChunks {
+    private val sentenceEnds = setOf('.', '?', '!', '。', '？', '！', '\n')
+
+    fun split(text: String, maxChars: Int = 360): List<String> {
+        require(maxChars >= 40) { "maxChars must be at least 40" }
+        val source = text.trim()
+        if (source.isEmpty()) return emptyList()
+        val out = ArrayList<String>()
+        var cursor = 0
+        while (cursor < source.length) {
+            var end = minOf(cursor + maxChars, source.length)
+            if (end < source.length) {
+                val minimumBreak = cursor + (maxChars * 2 / 3)
+                var sentenceBreak = -1
+                for (i in end - 1 downTo minimumBreak) {
+                    if (source[i] in sentenceEnds) { sentenceBreak = i + 1; break }
+                }
+                if (sentenceBreak > cursor) end = sentenceBreak
+                else {
+                    var wordBreak = -1
+                    for (i in end - 1 downTo minimumBreak) {
+                        if (source[i].isWhitespace()) { wordBreak = i; break }
+                    }
+                    if (wordBreak > cursor) end = wordBreak
+                }
+            }
+            val part = source.substring(cursor, end).trim()
+            if (part.isNotEmpty()) out += part
+            cursor = end
+            while (cursor < source.length && source[cursor].isWhitespace()) cursor++
+        }
+        return out
     }
 }

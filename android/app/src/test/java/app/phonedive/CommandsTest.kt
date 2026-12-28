@@ -57,6 +57,12 @@ class CommandsTest {
         val c16 = Grammar.parse("""whatsapp "+962791234567" "مرحبا كيفك"""")
         assertNotNull(c16); assertEquals("whatsapp", c16!!.verb); assertEquals("+962791234567", c16.text); assertEquals("مرحبا كيفك", c16.word)
 
+        val telegram = Grammar.parse("""telegram "Sadiq Basha" "Hello there"""")
+        assertNotNull(telegram); assertEquals("telegram", telegram!!.verb)
+        assertEquals("Sadiq Basha", telegram.text); assertEquals("Hello there", telegram.word)
+        assertEquals(true, telegram.mutating)
+        assertEquals(true, "telegram" in Cmd.SCREEN_CHANGING)
+
         val c17 = Grammar.parse("""mail "omar@example.com" "Demo" "Ready now"""")
         assertNotNull(c17); assertEquals("mail", c17!!.verb); assertEquals("omar@example.com", c17.text); assertEquals("Demo", c17.word); assertEquals("Ready now", c17.extra)
 

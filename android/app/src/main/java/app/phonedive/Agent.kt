@@ -1130,7 +1130,7 @@ class Agent(private val svc: AgentService) {
             "screen-ல் தேவையான பகுதியைப் பார்க்கிறேன்." to "I'm moving to the relevant part of the screen."
         "maps", "navigate" ->
             "இப்போ வழியைத் திறக்கிறேன்." to "I'm opening the route."
-        "sms", "mail", "whatsapp", "call" ->
+        "sms", "mail", "whatsapp", "telegram", "call" ->
             "அடுத்த communication step-ஐச் செய்கிறேன்." to "I'm handling the next communication step."
         else ->
             "அடுத்த படியைச் செய்கிறேன்." to "I'm performing the next step."
@@ -1557,6 +1557,7 @@ class Agent(private val svc: AgentService) {
             "yt" -> res.getString(R.string.step_youtube)
             "playstore" -> res.getString(R.string.step_store)
             "whatsapp" -> res.getString(R.string.step_whatsapp)
+            "telegram" -> "Telegram"
             "sms" -> res.getString(R.string.step_sms)
             "mail" -> res.getString(R.string.step_email)
             "call" -> res.getString(R.string.step_call)
