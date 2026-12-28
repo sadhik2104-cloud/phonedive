@@ -105,6 +105,18 @@ class CommandsTest {
     }
 
     @Test
+    fun parsesNativeThreeDimensionalDiagramCommand() {
+        val payload = """{"title":"Motor assembly","objects":[{"type":"box","label":"Housing"}]}"""
+        val commandLine = "diagram \"" + payload.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+        val cmd = Grammar.parse(commandLine)
+        assertNotNull(cmd)
+        assertEquals("diagram", cmd!!.verb)
+        assertEquals(payload, cmd.text)
+        assertEquals(true, cmd.mutating)
+        assertEquals(true, "diagram" in Cmd.SCREEN_CHANGING)
+    }
+
+    @Test
     fun rejectsProseSentencesAndTrailingGarbage() {
         assertNull(Grammar.parse("open WhatsApp and send hi"))
         assertNull(Grammar.parse("""open "WhatsApp" and say hello"""))
