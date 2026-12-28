@@ -29,6 +29,7 @@ import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.widget.Button
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -676,7 +677,7 @@ class MainActivity : Activity() {
         }
         val frame = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = skyDrawable
+            setBackgroundColor(Color.TRANSPARENT)
             addView(pageScroll, LinearLayout.LayoutParams(-1, 0, 1f))
             addView(dock, LinearLayout.LayoutParams(-1, -2))
         }
@@ -687,7 +688,19 @@ class MainActivity : Activity() {
             v.setPadding(0, bars.top, 0, maxOf(bars.bottom, keyboard))
             insets
         }
-        setContentView(frame)
+        val shell = FrameLayout(this).apply {
+            setBackgroundColor(Color.WHITE)
+            // NOVA AETHRA floats slowly behind every screen, including the command dock.
+            addView(NovaBackgroundView(this@MainActivity),
+                FrameLayout.LayoutParams(-1, -1))
+            addView(View(this@MainActivity).apply {
+                isClickable = false
+                isFocusable = false
+                setBackgroundColor(0x72FFFFFF)
+            }, FrameLayout.LayoutParams(-1, -1))
+            addView(frame, FrameLayout.LayoutParams(-1, -1))
+        }
+        setContentView(shell)
         setSettingsVisible(showingSettings, sync = false)
     }
 
