@@ -12,6 +12,12 @@ import org.xmlpull.v1.XmlPullParser
 import java.io.StringReader
 import java.net.URI
 import java.text.SimpleDateFormat
+import java.time.Instant
+import java.time.LocalDateTime
+import java.time.OffsetDateTime
+import java.time.ZoneOffset
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
@@ -23,6 +29,7 @@ data class WebResearchItem(
     val url: String,
     val publisher: String,
     val publishedAt: String,
+    val publishedEpochMillis: Long? = null,
 )
 
 object WebResearch {
@@ -78,10 +85,11 @@ object WebResearch {
         }
 
         val feeds = coroutineScope { urls.map { url -> async { fetchFeed(url) } }.awaitAll() }
-        val all = feeds.filterNotNull().flatMap(::parseRss).take(MAX_RESULTS * 2).toMutableList()
-        val items = all.distinctBy { it.url.ifBlank { it.title } }
-            .filter { it.title.isNotBlank() && it.url.startsWith("http") }
-            .take(MAX_RESULTS)
+        val all = feeds.filterNotNull().flatMap(::parseRss)
+        val items = newestFirst(
+            all.distinctBy { it.url.ifBlank { it.title } }
+                .filter { it.title.isNotBlank() && it.url.startsWith("http") }
+        ).take(MAX_RESULTS)
 
         val result = if (items.isEmpty()) {
             "WEB RESEARCH STATUS: Live search was attempted for '$clean', but no usable web results were returned. Do not invent recent facts or claim that a live search succeeded. Answer only with stable knowledge and clearly state that current verification was unavailable."
@@ -177,6 +185,7 @@ object WebResearch {
                                     url = cleanUrl,
                                     publisher = source.trim().ifBlank { host(cleanUrl) },
                                     publishedAt = normalizeDate(pubDate),
+                                    publishedEpochMillis = parsePublishedEpoch(pubDate),
                                 )
                             }
                             inItem = false
@@ -199,19 +208,32 @@ object WebResearch {
         .replace(Regex("""\s+"""), " ")
         .trim()
 
+    internal fun newestFirst(items: List<WebResearchItem>): List<WebResearchItem> =
+        items.sortedWith(
+            compareByDescending<WebResearchItem> { it.publishedEpochMillis ?: Long.MIN_VALUE }
+                .thenBy { it.title }
+        )
+
+    /** Parses RFC-822/RFC-1123 and ISO-8601 feed timestamps without treating a trailing Z as local time. */
+    internal fun parsePublishedEpoch(raw: String): Long? {
+        val value = raw.trim()
+        if (value.isBlank()) return null
+        val instant = runCatching { Instant.parse(value) }.getOrNull()
+            ?: runCatching { OffsetDateTime.parse(value).toInstant() }.getOrNull()
+            ?: runCatching { ZonedDateTime.parse(value, DateTimeFormatter.RFC_1123_DATE_TIME).toInstant() }.getOrNull()
+            ?: runCatching {
+                LocalDateTime.parse(
+                    value,
+                    DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss", Locale.US)
+                ).toInstant(ZoneOffset.UTC)
+            }.getOrNull()
+        return instant?.toEpochMilli()
+    }
+
     private fun normalizeDate(raw: String): String {
         if (raw.isBlank()) return ""
-        val patterns = listOf(
-            "EEE, dd MMM yyyy HH:mm:ss Z",
-            "EEE, d MMM yyyy HH:mm:ss Z",
-            "yyyy-MM-dd'T'HH:mm:ssXXX",
-            "yyyy-MM-dd'T'HH:mm:ss'Z'",
-        )
-        for (pattern in patterns) {
-            val parsed = runCatching { SimpleDateFormat(pattern, Locale.US).parse(raw) }.getOrNull()
-            if (parsed != null) return SimpleDateFormat("dd MMM yyyy, HH:mm z", Locale.US).format(parsed)
-        }
-        return raw.take(60)
+        val epoch = parsePublishedEpoch(raw) ?: return raw.take(60)
+        return SimpleDateFormat("dd MMM yyyy, HH:mm z", Locale.US).format(Date(epoch))
     }
 
     private fun host(url: String): String = runCatching { URI(url).host.orEmpty().removePrefix("www.") }
