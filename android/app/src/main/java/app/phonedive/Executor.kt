@@ -627,9 +627,14 @@ class Executor(private val svc: AgentService) {
         val tapRes = pointer(Cmd("tap", ref = searchBtn.id, raw = "tap #${searchBtn.id}"), obs)
         if (!tapRes.ok) return tapRes
         svc.awaitIdle(quietMs = 180, maxMs = 1000)
-        val fresh = svc.screen.tree()
-        val field = fresh.elements.firstOrNull { it.editable }
-            ?: return Outcome(false, "tapped \"${searchBtn.label}\" but no search input opened yet")
+        val fresh = svc.screen.tree(forceFresh = true)
+        val field = if (fresh.pkg in setOf("com.whatsapp", "com.whatsapp.w4b")) {
+            fresh.elements.singleOrNull {
+                it.editable && (isSearchLabel(it.label) || it.viewId.contains("search", true))
+            }
+        } else {
+            fresh.elements.firstOrNull { it.editable }
+        } ?: return Outcome(false, "tapped \"${searchBtn.label}\" but a verified search input did not open. No text was entered.")
         return type(Cmd("type_enter", ref = field.id, text = query, raw = "type_enter \"$query\" #${field.id}"), fresh)
     }
 
