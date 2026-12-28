@@ -11,6 +11,7 @@ class WebResearchTest {
     fun currentAndNewsQuestionsTriggerLiveSearch() {
         assertTrue(WebResearch.shouldSearch("What are the latest news about AI today?"))
         assertTrue(WebResearch.shouldSearch("Who is the current CEO of Microsoft?"))
+        assertTrue(WebResearch.shouldSearch("What changed in the new law in India?"))
         assertTrue(WebResearch.shouldSearch("Recent news in India"))
         assertTrue(WebResearch.shouldSearch("Search the web for Android 16 release notes"))
     }
