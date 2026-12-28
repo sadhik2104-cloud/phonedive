@@ -156,6 +156,7 @@ class MainActivity : Activity() {
         chatGptAuth = ChatGptAuth(prefs)
         skydiveAuth = SkydiveAuth(prefs)
         showingSettings = savedInstanceState?.getBoolean(STATE_SHOWING_SETTINGS, false) ?: false
+        pendingRequest = intent?.getStringExtra(EXTRA_WAKE_COMMAND)?.takeIf { it.isNotBlank() }
 
         val isRtl = Strings.isRtl(prefs.appLanguage)
         window.decorView.layoutDirection = if (isRtl) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
@@ -907,6 +908,18 @@ class MainActivity : Activity() {
             startActivity(direct)
         } catch (_: Exception) {
             try { startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) } catch (_: Exception) {}
+        }
+    }
+
+    override fun onNewIntent(intent: Intent?) {
+        super.onNewIntent(intent)
+        if (intent == null) return
+        setIntent(intent)
+        val command = intent.getStringExtra(EXTRA_WAKE_COMMAND)?.takeIf { it.isNotBlank() } ?: return
+        pendingRequest = command
+        AgentService.instance?.let { svc ->
+            if (!svc.sessionOn) svc.startSession(listenNow = prefs.micMode != "type")
+            deliverPending(svc)
         }
     }
 
@@ -2821,5 +2834,6 @@ class MainActivity : Activity() {
         const val REQ_MEDIA_PROJECTION = 103
         const val REQ_CAMERA = 104
         const val STATE_SHOWING_SETTINGS = "showing_settings"
+        const val EXTRA_WAKE_COMMAND = "wake_command"
     }
 }
