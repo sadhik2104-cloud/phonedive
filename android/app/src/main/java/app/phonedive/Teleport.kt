@@ -265,10 +265,14 @@ object Teleport {
     private val ytPlayRx = Regex(
         """^(?:play|watch|find)\s+(.+?)\s+(?:on|in)\s+youtube$|""" +
             """^(?:open|launch)\s+youtube\s+(?:and\s+)?(?:play|watch)\s+(.+)$|""" +
-            """^(?:youtube)\s+(?:and\s+)?(?:play|watch)\s+(.+)$"""
+            """^(?:youtube)\s+(?:and\s+)?(?:play|watch)\s+(.+)$|""" +
+            """^youtube\s+la\s+(.+?)\s+play\s+pannu$|""" +
+            """^(.+?)\s+youtube\s+la\s+play\s+pannu$"""
     )
     private val ytOpenRx = Regex(
         """^(?:open|launch|start)\s+youtube(?:\s+(?:and\s+)?(?:play|watch)(?:\s+(?:a|the))?\s+video)?$|""" +
+            """^youtube\s+open\s+(?:pannu|pannunga|panunga)$|""" +
+            """^youtube\s+la\s+video\s+play\s+(?:pannu|pannunga|panunga)$|""" +
             """^(?:open|launch)\s+(?:يوتيوب|اليوتيوب)(?:\s+(?:وشغل|شغّل)\s+(?:الفيديو|فيديو))?$"""
     )
     private val ytRx = Regex(
