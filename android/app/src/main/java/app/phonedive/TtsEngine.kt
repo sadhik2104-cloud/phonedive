@@ -245,7 +245,7 @@ class TtsEngine(private val context: Context, private val prefs: Prefs) {
             return
         }
 
-        val utteranceId = "u\${token}_\${System.nanoTime()}"
+        val utteranceId = "u${token}_${System.nanoTime()}"
         activeSystemToken = token
         activeSystemUtteranceId = utteranceId
         val status = runCatching {
