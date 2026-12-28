@@ -40,6 +40,7 @@ class TtsEngine(private val context: Context, private val prefs: Prefs) {
     @Volatile private var activeTrack: AudioTrack? = null
     @Volatile private var activeSystemUtteranceId: String? = null
     @Volatile private var activeSystemToken: Long = -1L
+    private val pendingSystemChunks = java.util.concurrent.ConcurrentLinkedQueue<String>()
 
     @Volatile var speaking = false
         private set(value) {
@@ -82,21 +83,29 @@ class TtsEngine(private val context: Context, private val prefs: Prefs) {
                 } }
             }
 
-            private fun complete(id: String?) {
-                if (id == null || id != activeSystemUtteranceId) return
-                val token = activeSystemToken
-                if (token != generation.get()) return
-                activeSystemUtteranceId = null
-                activeSystemToken = -1L
-                onAudioLevelChanged?.let { callback -> main.post { callback(0f) } }
-                finish(token)
+            private fun complete(id: String?, continueQueue: Boolean) {
+                if (id == null) return
+                main.post {
+                    if (id != activeSystemUtteranceId) return@post
+                    val token = activeSystemToken
+                    if (token != generation.get()) return@post
+                    activeSystemUtteranceId = null
+                    activeSystemToken = -1L
+                    onAudioLevelChanged?.let { callback -> callback(0f) }
+                    if (continueQueue && isCurrent(token)) {
+                        speakNextSystemChunk(token)
+                    } else {
+                        pendingSystemChunks.clear()
+                        finish(token)
+                    }
+                }
             }
 
-            override fun onDone(id: String?) = complete(id)
+            override fun onDone(id: String?) = complete(id, continueQueue = true)
             @Deprecated("Deprecated in Java")
-            override fun onError(id: String?) = complete(id)
-            override fun onError(id: String?, errorCode: Int) = complete(id)
-            override fun onStop(id: String?, interrupted: Boolean) = complete(id)
+            override fun onError(id: String?) = complete(id, continueQueue = false)
+            override fun onError(id: String?, errorCode: Int) = complete(id, continueQueue = false)
+            override fun onStop(id: String?, interrupted: Boolean) = complete(id, continueQueue = false)
         })
     }
 
@@ -168,6 +177,7 @@ class TtsEngine(private val context: Context, private val prefs: Prefs) {
         generation.incrementAndGet()
         activeSystemUtteranceId = null
         activeSystemToken = -1L
+        pendingSystemChunks.clear()
         val job = playJob
         playJob = null
         job?.cancel()
@@ -195,6 +205,7 @@ class TtsEngine(private val context: Context, private val prefs: Prefs) {
             speaking = false
             activeSystemUtteranceId = null
             activeSystemToken = -1L
+            pendingSystemChunks.clear()
             val callback = onDone
             onDone = null
             callback?.invoke()
@@ -206,32 +217,54 @@ class TtsEngine(private val context: Context, private val prefs: Prefs) {
         initSystemTts()
         val engine = sysTts
         if (engine == null || !sysReady) {
-            // TextToSpeech initialises asynchronously; retry instead of dropping a first answer.
+            // Android TTS initialises asynchronously; retry instead of dropping a first answer.
             if (attempt < 30) main.postDelayed({ speakSystem(text, token, attempt + 1) }, 100L)
             else finish(token)
             return
         }
 
-        val utteranceId = "u${token}_${System.nanoTime()}"
+        pendingSystemChunks.clear()
+        pendingSystemChunks.addAll(
+            SpeechTextChunks.split(text, maxChars = minOf(360, TextToSpeech.getMaxSpeechInputLength()))
+        )
+        speakNextSystemChunk(token)
+    }
+
+    /** Speaks one bounded chunk at a time; only the final callback ends the answer. */
+    private fun speakNextSystemChunk(token: Long) {
+        if (!isCurrent(token)) return
+        val engine = sysTts
+        if (engine == null || !sysReady) {
+            pendingSystemChunks.clear()
+            finish(token)
+            return
+        }
+        val chunk = pendingSystemChunks.poll()
+        if (chunk.isNullOrBlank()) {
+            finish(token)
+            return
+        }
+
+        val utteranceId = "u\${token}_\${System.nanoTime()}"
         activeSystemToken = token
         activeSystemUtteranceId = utteranceId
         val status = runCatching {
             engine.language = Locale.forLanguageTag(
-                VoiceLanguages.ttsLocaleForText(prefs.languageMode, text)
+                VoiceLanguages.ttsLocaleForText(prefs.languageMode, chunk)
             )
             engine.setSpeechRate(prefs.voiceSpeed)
-            engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
+            engine.speak(chunk, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
         }.getOrDefault(TextToSpeech.ERROR)
         if (status == TextToSpeech.ERROR && activeSystemUtteranceId == utteranceId) {
             activeSystemUtteranceId = null
             activeSystemToken = -1L
+            pendingSystemChunks.clear()
             finish(token)
         }
     }
-
     private fun speakGemini(text: String, token: Long): GeminiSpeechOutcome {
         val key = prefs.geminiKey ?: return GeminiSpeechOutcome(false, text)
-        val chunks = SpeechTextChunks.split(text)
+        val chunks = SpeechTextChunks.split(text, maxChars = 220)
         if (chunks.isEmpty()) return GeminiSpeechOutcome(true)
         for (index in chunks.indices) {
             if (!isCurrent(token)) return GeminiSpeechOutcome(false)
