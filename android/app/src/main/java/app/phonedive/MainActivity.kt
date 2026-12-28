@@ -1229,7 +1229,8 @@ class MainActivity : Activity() {
                 return@launch
             }
             prefs.geminiKey = key
-            if (!prefs.hasActiveCredentials) prefs.provider = "gemini_flash"
+            // The user explicitly chose the free Gemini setup card; activate the Flash task planner.
+            prefs.provider = "gemini_flash"
             refresh()
         }
     }
