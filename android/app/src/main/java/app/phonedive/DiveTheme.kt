@@ -67,7 +67,7 @@ object DivePalette {
     }
 }
 
-/** Configures transparent sunlit edge-to-edge bars with dark status/navigation glyphs. */
+/** Configures dark JARVIS edge-to-edge bars with light status/navigation glyphs. */
 fun applyLightEdgeToEdge(activity: Activity) {
     val w = activity.window ?: return
     // Ensure PhoneWindow installs its DecorView before accessing insetsController (avoids NPE before setContentView).
