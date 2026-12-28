@@ -60,6 +60,21 @@ class Agent(private val svc: AgentService) {
     private var pausedTaskText: String? = null
     private var lastTaskSummary: String = ""
     private val conversation = ConversationMemory()
+    private val taskJournal by lazy { TaskJournal(prefs) }
+
+    init {
+        val saved = taskJournal.markRunningAsInterrupted()
+        if (saved != null && TaskJournal.isResumable(saved.status)) {
+            pausedTaskText = saved.request
+            lastTaskSummary = saved.summary.ifBlank { "Saved ${saved.status} task: ${saved.request}" }
+        }
+    }
+
+    /** Personal profile + recent conversation, shared consistently by live and turn-based providers. */
+    private fun contextMemoryBlock(): String = listOf(
+        svc.memory.personalPromptBlock(),
+        conversation.promptBlock(),
+    ).filter { it.isNotBlank() }.joinToString("\n\n")
 
     val busy get() = taskRunning && taskJob?.isActive == true
     val waiting get() = reply != null
@@ -140,7 +155,7 @@ class Agent(private val svc: AgentService) {
                 onRms = onRmsCb,
                 onMicSleep = onMicSleepCb,
                 onError = onErrCb,
-                conversationContext = { conversation.promptBlock() },
+                conversationContext = { contextMemoryBlock() },
                 onTurnRecorded = conversation::record,
             ).also { it.start() }
             return true
@@ -165,7 +180,7 @@ class Agent(private val svc: AgentService) {
             onRms = onRmsCb,
             onMicSleep = onMicSleepCb,
             onError = onErrCb,
-            conversationContext = { conversation.promptBlock() },
+            conversationContext = { contextMemoryBlock() },
             onTurnRecorded = conversation::record,
         ).also { it.start() }
         return true
@@ -201,7 +216,18 @@ class Agent(private val svc: AgentService) {
         svc.overlay.userText(text)
         if (!final) {
             // A task starts on the final text only. Partial text changes while the user speaks.
-            if (reply == null && !busy && nearField) earlyOpen(text)
+            if (reply == null && !busy && nearField) {
+                earlyOpen(text)
+                // Do not let a speculative screen capture compete with a command that can
+                // be handled locally (open app, Android shortcut, or instant control).
+                val isFastCommand = QuickCommandMatcher.match(text) != null ||
+                    Instant.match(text, lastScroll, svc.apps) != null ||
+                    (prefs.teleportEnabled && Teleport.matchInstant(text)?.completesTask == true)
+                if (isFastCommand) {
+                    prefetch?.cancel()
+                    prefetch = null
+                }
+            }
             return
         }
         earlyOpenName = null
@@ -455,8 +481,16 @@ class Agent(private val svc: AgentService) {
         reply?.complete(if (yes) "yes" else "no")
     }
 
-    fun stopTask(spoken: Boolean) {
+    fun stopTask(spoken: Boolean, checkpointStatus: String = "cancelled") {
         val wasBusy = busy || reply != null
+        current?.let {
+            val note = if (checkpointStatus == "interrupted") {
+                "Service stopped. Say resume after JARVIS reconnects to continue safely."
+            } else {
+                "Stopped by the user."
+            }
+            taskJournal.finish(it, checkpointStatus, note)
+        }
         clearQueue()
         taskRunning = false
         reply?.cancel(); reply = null
@@ -479,7 +513,7 @@ class Agent(private val svc: AgentService) {
 
     fun shutdown() {
         stopLive()
-        stopTask(false)
+        stopTask(false, checkpointStatus = "interrupted")
         scope.cancel()
     }
 
@@ -522,10 +556,12 @@ class Agent(private val svc: AgentService) {
                 return true
             }
             QuickCommand.Resume -> {
-                val resumeText = pausedTaskText ?: return false
+                val saved = taskJournal.resumable()
+                val resumeText = pausedTaskText ?: saved?.request ?: return false
+                val checkpoint = saved?.takeIf { it.request == resumeText }
                 pausedTaskText = null
                 log("quick resume: $resumeText")
-                startTask(resumeText, null)
+                startTask(resumeText, null, checkpoint)
                 return true
             }
             QuickCommand.Quiet -> {
@@ -566,6 +602,7 @@ class Agent(private val svc: AgentService) {
         if (active != null) {
             pausedTaskText = active.text
             lastTaskSummary = active.log.lastOrNull() ?: active.text
+            taskJournal.finish(active, "paused", "Paused by the user. Say resume to continue.")
         }
         taskRunning = false
         reply?.cancel(); reply = null
@@ -601,6 +638,10 @@ class Agent(private val svc: AgentService) {
                 else uiRes.getString(R.string.quick_status_starting_fmt, active.text.take(60))
             }
             pausedTaskText != null -> uiRes.getString(R.string.quick_status_paused_fmt, pausedTaskText!!.take(60))
+            taskJournal.resumable() != null -> {
+                val saved = taskJournal.resumable()!!
+                "Saved task (${saved.status}): ${saved.request.take(64)}. Say resume to continue."
+            }
             lastTaskSummary.isNotBlank() -> uiRes.getString(R.string.quick_status_last_fmt, lastTaskSummary.take(80))
             else -> uiRes.getString(R.string.quick_status_idle)
         }
@@ -686,13 +727,18 @@ class Agent(private val svc: AgentService) {
         taskJob = scope.launch {
             try {
                 val t0 = SystemClock.uptimeMillis()
-                val obs = svc.screen.tree()
+                // Most voice shortcuts need no screen data. Build the accessibility tree
+                // only on the first command that truly needs it, then reuse it for the batch.
+                var obs: Observation? = null
                 svc.overlay.state(AgentState.ACTING)
                 for (line in lines) {
                     val cmd = Grammar.parse(line) ?: continue
                     if (cmd.verb == "scroll") lastScroll = cmd.raw
                     if (cmd.verb == "clear") { svc.overlay.clearMarks(); continue }
-                    val out = svc.executor.run(cmd, obs)
+                    val out = svc.executor.runFast(cmd) ?: run {
+                        val currentObs = obs ?: svc.screen.tree().also { obs = it }
+                        svc.executor.run(cmd, currentObs)
+                    }
                     log("instant ${cmd.raw} -> ${out.note} in ${SystemClock.uptimeMillis() - t0} ms")
                     if (!out.ok) svc.overlay.agentText(out.note, 2500)
                 }
@@ -784,7 +830,7 @@ class Agent(private val svc: AgentService) {
 
     // ---- Streaming Multi-Action Task Loop ----
 
-    private fun startTask(text: String, openFirst: String? = null) {
+    private fun startTask(text: String, openFirst: String? = null, resume: TaskCheckpoint? = null) {
         val p = makePlanner() ?: run {
             val hint = when (prefs.provider) {
                 "chatgpt" -> uiRes.getString(R.string.err_signin_chatgpt)
@@ -798,8 +844,18 @@ class Agent(private val svc: AgentService) {
         }
         taskJob?.cancel()
         planner = p
-        val task = Task(UUID.randomUUID().toString(), text)
+        val task = Task(
+            id = resume?.id ?: UUID.randomUUID().toString(),
+            text = text,
+            initialLog = resume?.history.orEmpty(),
+            initialFailures = resume?.failures.orEmpty(),
+            initialPendingAction = resume?.pendingAction,
+        )
+        if (resume?.pendingAction != null) {
+            task.log += "RECOVERY WARNING: the app stopped during action \"${resume.pendingAction}\". Its result is uncertain. Inspect the current screen before deciding whether to retry; do not repeat it blindly."
+        }
         current = task
+        taskJournal.begin(task)
         taskRunning = true
         log("task ${task.id.take(8)} via ${p.name}: $text")
         taskJob = scope.launch {
@@ -812,9 +868,18 @@ class Agent(private val svc: AgentService) {
                 if (openFirst != null) {
                     svc.overlay.state(AgentState.ACTING)
                     val cmd = Grammar.parse("open ${Observation.quote(openFirst)}")!!
-                    val out = svc.executor.run(cmd, svc.screen.tree())
+                    task.pendingAction = cmd.raw
+                    taskJournal.checkpoint(task, "executing_initial_open")
+                    val out = svc.executor.runFast(cmd) ?: svc.executor.run(cmd, svc.screen.tree())
+                    task.pendingAction = null
                     task.log += "${cmd.raw} -> ${out.note}"
-                    if (out.ok) task.trace += MacroStep(pkg = "", verb = "open", text = openFirst)
+                    if (out.ok) {
+                        task.trace += MacroStep(pkg = "", verb = "open", text = openFirst)
+                        task.mutationsSinceObservation++
+                    } else {
+                        task.recordFailure(cmd)
+                    }
+                    taskJournal.checkpoint(task, if (out.ok) "verification_required" else "recovering")
                     prefetch?.cancel(); prefetch = null
                     val pkg = out.note.removePrefix("opened ").takeIf { out.ok }
                     val until = SystemClock.uptimeMillis() + 2400
@@ -857,6 +922,8 @@ class Agent(private val svc: AgentService) {
             } catch (e: Exception) {
                 log("task failed: ${e.message}")
                 val msg = e.message ?: e.javaClass.simpleName
+                task.blockedReason = msg
+                taskJournal.finish(task, "failed", msg)
                 AgentService.recordFault(providerDisplayName(), msg)
                 svc.overlay.agentText(Prompt.problem(svc, userArabic, msg), 8000)
             } finally {
@@ -888,6 +955,18 @@ class Agent(private val svc: AgentService) {
                     }
                 }
                 val outcomeSummary = task.log.takeLast(3).joinToString("; ")
+                if (ignored) {
+                    taskJournal.finish(task, "cancelled", "Ignored unrelated background speech.")
+                }
+                val savedCheckpoint = taskJournal.load()
+                if (savedCheckpoint?.id == task.id && savedCheckpoint.status == "running") {
+                    if (finished) {
+                        taskJournal.finish(task, "completed", task.log.lastOrNull() ?: "Completion was verified.")
+                    } else {
+                        val reason = task.blockedReason ?: "Stopped before completion could be verified."
+                        taskJournal.finish(task, "blocked", reason)
+                    }
+                }
                 if (!ignored && (outcomeSummary.isNotBlank() || !task.lastAgentMessage.isNullOrBlank())) {
                     conversation.record(ConversationTurn(
                         userText = task.text,
@@ -952,6 +1031,13 @@ class Agent(private val svc: AgentService) {
         if (obs == null) obs = look(task, n)
         task.lookNext = false
         if (obs.app.isNotBlank()) task.lastApp = obs.app
+        if (task.pendingAction != null) {
+            val uncertain = task.pendingAction!!
+            task.pendingAction = null
+            task.log += "Recovery observation: re-opened the current screen after interrupted action \"${uncertain}\". Verify its result before any retry."
+        }
+        task.mutationsSinceObservation = 0
+        taskJournal.checkpoint(task, "planning")
         val appNote = svc.memory.noteFor(obs.pkg, obs.app)
         val useThinking = AdaptiveThinking.shouldThink(
             mode = prefs.thinkingMode,
@@ -968,7 +1054,7 @@ class Agent(private val svc: AgentService) {
         val producer = launch(Dispatchers.IO) {
             val splitter = LineSplitter()
             try {
-                p.stream(Turn(task.id, Prompt.systemPrompt(prefs.provider, prefs.languageMode, prefs.yoloMode), Prompt.turn(task, obs, n, appNote, conversation.promptBlock()), obs.image, thinking = useThinking)) { chunk ->
+                p.stream(Turn(task.id, Prompt.systemPrompt(prefs.provider, prefs.languageMode, prefs.yoloMode), Prompt.turn(task, obs, n, appNote, contextMemoryBlock()), obs.image, thinking = useThinking)) { chunk ->
                     if (tFirstText == 0L) tFirstText = SystemClock.uptimeMillis()
                     splitter.feed(chunk).forEach { lines.trySend(it) }
                 }
@@ -1077,8 +1163,21 @@ class Agent(private val svc: AgentService) {
                 return null
             }
             "done" -> {
-                log("done${cmd.text?.let { ": $it" } ?: ""}")
-                task.log += "done"
+                if (task.mutationsSinceObservation > 0) {
+                    task.log += "completion deferred: a new screen observation is required after the latest action"
+                    task.lookNext = true
+                    taskJournal.checkpoint(task, "verification_required")
+                    return End.CONTINUE
+                }
+                val evidence = cmd.text?.trim().orEmpty()
+                if (evidence.isBlank()) {
+                    task.log += "completion deferred: no observable completion evidence was supplied"
+                    task.lookNext = true
+                    taskJournal.checkpoint(task, "verification_required")
+                    return End.CONTINUE
+                }
+                log("done: verified evidence = ${evidence.take(180)}")
+                task.log += "completion verified: ${evidence.take(180)}"
                 return End.DONE
             }
             "look" -> { task.lookNext = true; return End.CONTINUE }
@@ -1207,10 +1306,20 @@ class Agent(private val svc: AgentService) {
         svc.overlay.state(AgentState.ACTING)
         svc.overlay.detail(step(cmd, obs))
         if (cmd.verb == "scroll") lastScroll = cmd.raw
+        if (cmd.mutating) {
+            task.pendingAction = cmd.raw
+            taskJournal.checkpoint(task, "executing")
+        }
         val out = svc.executor.run(cmd, obs, allowSensitive = allowSensitive)
+        task.pendingAction = null
         task.log += "${cmd.raw} -> ${out.note}"
         lastTaskSummary = "${cmd.raw} -> ${out.note}"
         if (out.ok) {
+            if (cmd.mutating) {
+                task.mutationsSinceObservation++
+                task.recordSuccess(cmd)
+            }
+            taskJournal.checkpoint(task, if (cmd.mutating) "verification_required" else "executing")
             val el = cmd.ref?.let { obs.element(it) }
             task.trace += MacroStep(
                 pkg = obs.pkg, verb = cmd.verb,
@@ -1219,6 +1328,16 @@ class Agent(private val svc: AgentService) {
                 gridX = el?.let { obs.gridX(it.bounds.centerX()) } ?: -1,
                 gridY = el?.let { obs.gridY(it.bounds.centerY()) } ?: -1,
             )
+        } else {
+            val failures = task.recordFailure(cmd)
+            task.log += "failure count for this exact action: $failures"
+            taskJournal.checkpoint(task, "recovering")
+            if (cmd.mutating && failures >= 2) {
+                task.blockedReason = "The same action failed twice: ${cmd.raw}. ${out.note}"
+                task.log += "blocked: ${task.blockedReason}"
+                svc.overlay.agentText("Blocked after two failed attempts: ${out.note}", 5000)
+                return End.STOPPED
+            }
         }
         log("act ${cmd.raw} -> ${out.note}")
         return if (out.ok) null else End.CONTINUE

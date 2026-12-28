@@ -50,7 +50,7 @@ import kotlin.math.sin
 /** Minimal, clear pill states — IDLE and WAKE collapse into a sleek 44dp orb with zero text clutter. */
 enum class AgentState(val color: Int, val labelRes: Int) {
     IDLE(0xFF475569.toInt(), 0),
-    WAKE(0xFF6366F1.toInt(), 0),
+    WAKE(0xFF22C55E.toInt(), 0),
     LISTENING(0xFF3B82F6.toInt(), R.string.state_listening),
     FOLLOW_UP(0xFF06B6D4.toInt(), R.string.state_follow_up),
     HEARING(0xFF0EA5E9.toInt(), R.string.state_listening),
@@ -1076,20 +1076,42 @@ class Overlay(private val svc: AgentService) {
                 canvasView.postInvalidateOnAnimation()
         }
 
+        /** JARVIS reactor mark: calm at rest, rotating orbit while Hey Sky standby is armed. */
+        private fun drawReactor(canvas: Canvas, cx: Float, cy: Float, alpha: Int, animated: Boolean) {
+            val now = SystemClock.uptimeMillis()
+            val pulse = if (animated) 0.84f + 0.16f * sin(now / 460.0).toFloat() else 1f
+            val outer = dp(10.5f)
+            val orbit = RectF(cx - outer, cy - outer, cx + outer, cy + outer)
+
+            ring.color = 0xFFBBF7D0.toInt()
+            ring.alpha = (alpha * if (animated) 0.9f else 0.72f).toInt().coerceIn(0, 255)
+            canvas.drawCircle(cx, cy, dp(7.6f), ring)
+
+            canvas.save()
+            canvas.rotate(if (animated) (now % 6000L) / 6000f * 360f else -38f, cx, cy)
+            ring.color = 0xFFFFFFFF.toInt()
+            ring.alpha = alpha.coerceIn(0, 255)
+            canvas.drawArc(orbit, 28f, 112f, false, ring)
+            canvas.restore()
+
+            canvas.save()
+            canvas.rotate(if (animated) -((now % 8000L) / 8000f * 360f) else 142f, cx, cy)
+            ring.color = 0xFF86EFAC.toInt()
+            ring.alpha = (alpha * 0.88f).toInt().coerceIn(0, 255)
+            canvas.drawArc(orbit, 202f, 72f, false, ring)
+            canvas.restore()
+
+            paint.color = 0xFFECFDF5.toInt()
+            paint.alpha = (alpha * pulse).toInt().coerceIn(0, 255)
+            canvas.drawCircle(cx, cy, dp(3.1f) * pulse, paint)
+        }
+
         private fun drawIcon(canvas: Canvas, st: AgentState, cx: Float, cy: Float, alpha: Int) {
             if (alpha <= 0) return
             paint.color = Color.WHITE; paint.alpha = alpha
             ring.color = Color.WHITE; ring.alpha = alpha
             when (st) {
-                AgentState.WAKE -> {
-                    // Subtle breathing indigo mic icon — signals "Hey Jarvis" is armed offline.
-                    val pulse = 0.65f + 0.35f * sin(SystemClock.uptimeMillis() / 550.0).toFloat()
-                    paint.alpha = (alpha * pulse).toInt()
-                    canvas.drawRoundRect(RectF(cx - dp(3.6f), cy - dp(8f), cx + dp(3.6f), cy + dp(2f)), dp(3.6f), dp(3.6f), paint)
-                    ring.alpha = (alpha * pulse).toInt()
-                    canvas.drawArc(RectF(cx - dp(6.8f), cy - dp(3.5f), cx + dp(6.8f), cy + dp(5.5f)), 10f, 160f, false, ring)
-                    canvas.drawLine(cx, cy + dp(5.5f), cx, cy + dp(9f), ring)
-                }
+                AgentState.WAKE -> drawReactor(canvas, cx, cy, alpha, animated = true)
                 AgentState.LISTENING, AgentState.FOLLOW_UP, AgentState.HEARING -> {
                     val bw = dp(3.4f); val gap = dp(3.4f)
                     val live = if (st == AgentState.HEARING) level else level * 0.35f
@@ -1101,10 +1123,7 @@ class Overlay(private val svc: AgentService) {
                         canvas.drawRoundRect(RectF(x - bw / 2, cy - hgt / 2, x + bw / 2, cy + hgt / 2), bw, bw, paint)
                     }
                 }
-                AgentState.IDLE -> {
-                    canvas.drawRoundRect(RectF(cx - dp(3.8f), cy - dp(8.5f), cx + dp(3.8f), cy + dp(2.5f)), dp(3.8f), dp(3.8f), paint)
-                    canvas.drawLine(cx - dp(8.5f), cy - dp(8.5f), cx + dp(8.5f), cy + dp(8.5f), ring)
-                }
+                AgentState.IDLE -> drawReactor(canvas, cx, cy, alpha, animated = false)
                 AgentState.FINISHING -> {
                     val step = (SystemClock.uptimeMillis() / 240) % 3
                     for (i in -1..1) {

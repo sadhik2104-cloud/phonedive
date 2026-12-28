@@ -32,7 +32,7 @@ object ModelPrompts {
         yoloMode: Boolean = false,
     ): String {
         val normalized = VoiceLanguages.normalize(languageMode)
-        return when (profile) {
+        val providerPrompt = when (profile) {
             ModelPromptProfile.GEMINI_LIVE -> geminiLivePrompt(normalized, quietAfterActions, yoloMode)
             ModelPromptProfile.OPENAI_REALTIME -> openaiRealtimePrompt(normalized, quietAfterActions, yoloMode)
             ModelPromptProfile.OPENROUTER -> chatGptPrompt(normalized, yoloMode)
@@ -41,6 +41,7 @@ object ModelPrompts {
             ModelPromptProfile.GEMINI_FLASH -> geminiFlashPrompt(normalized, yoloMode)
             ModelPromptProfile.CLAUDE -> claudePrompt(normalized, yoloMode)
         }
+        return providerPrompt + "\n\n" + JarvisPersona.systemRules(normalized)
     }
 
     fun systemPrompt(

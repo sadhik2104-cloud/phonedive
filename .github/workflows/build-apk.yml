@@ -2,7 +2,7 @@ name: Build & Release Android APK
 
 on:
   push:
-    branches: [main]
+    branches: [main, sadhik-jarvis-redesign]
     tags: ["v*"]
     paths-ignore:
       - "**.md"
@@ -18,7 +18,7 @@ on:
       publish:
         description: "Publish signed APK to GitHub Releases (Latest)"
         type: boolean
-        default: true
+        default: false
       tag_name:
         description: "Optional release tag (defaults to build-<run_number>)"
         type: string
@@ -75,17 +75,17 @@ jobs:
 
       - name: Prepare APK and SHA-256 checksum
         run: |
-          cp app/build/outputs/apk/release/app-release.apk PhoneDive.apk
-          sha256sum PhoneDive.apk > PhoneDive.apk.sha256
-          ls -lh PhoneDive.apk PhoneDive.apk.sha256
+          cp app/build/outputs/apk/release/app-release.apk SADHIK-JARVIS.apk
+          sha256sum SADHIK-JARVIS.apk > SADHIK-JARVIS.apk.sha256
+          ls -lh SADHIK-JARVIS.apk SADHIK-JARVIS.apk.sha256
 
       - name: Upload APK build artifact
         uses: actions/upload-artifact@v4
         with:
-          name: PhoneDive-android-${{ github.run_number }}
+          name: SADHIK-JARVIS-android-${{ github.run_number }}
           path: |
-            android/PhoneDive.apk
-            android/PhoneDive.apk.sha256
+            android/SADHIK-JARVIS.apk
+            android/SADHIK-JARVIS.apk.sha256
 
       - name: Determine release tag
         id: meta
@@ -109,14 +109,14 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.meta.outputs.tag }}
-          name: PhoneDive ${{ steps.meta.outputs.tag }}
+          name: SADHIK JARVIS ${{ steps.meta.outputs.tag }}
           body: |
-            Open this page on your Android phone, tap **PhoneDive.apk** under **Assets** to download, and install.
+            Open this page on your Android phone, tap **SADHIK-JARVIS.apk** under **Assets** to download, and install.
 
             - Supports **Android 11–16 (API 30–36)**
             - Includes 7 built-in AI providers (Gemini Live, OpenAI Realtime, OpenRouter, ChatGPT, DeepSeek, Gemini Flash, Claude Bridge), universal voice languages, hardware AEC speech, split-screen awareness, and 0-LLM instant voice commands.
-            - Verify integrity with `PhoneDive.apk.sha256`.
+            - Verify integrity with `SADHIK-JARVIS.apk.sha256`.
           files: |
-            android/PhoneDive.apk
-            android/PhoneDive.apk.sha256
+            android/SADHIK-JARVIS.apk
+            android/SADHIK-JARVIS.apk.sha256
           make_latest: true

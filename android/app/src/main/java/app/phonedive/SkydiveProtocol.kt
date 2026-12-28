@@ -828,6 +828,8 @@ object SkydiveInstructions {
             append("To draw, send each curved line as computer.move to its start, computer.drag without a target, a computer.move for every point along the line, then computer.release. Use many points for smooth curves and send the whole drawing in one batch of at most 100 commands. Leave room below the app's toolbar.\n")
             append("Some panels, such as a color picker, turn the whole app black with a message like \"App content hidden from screen share\". That is Android's privacy protection, not an error. PhoneDive closes such a panel for you. Then finish the task another way, without opening it again: use the current color or brush, or another button. If a sign-in or password screen is black, ask the owner to complete it.\n")
             append("Answer with computer.ink and text1, briefly.$langHint$voice End a question with a question mark. The owner replies by voice or in writing, sometimes after a minute, and may leave the app you were in to do it. Afterwards open that app again and continue. Stay on the call while you wait and after you finish. Use computer.hangup only when they say to end the call.$before")
+            append(JarvisPersona.systemRules(norm)).append('\n')
+            append(JarvisPersona.executionContract()).append('\n')
         }
     }
 }

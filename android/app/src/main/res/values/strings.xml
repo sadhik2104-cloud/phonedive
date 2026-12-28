@@ -1,16 +1,16 @@
 <resources>
-    <string name="app_name">PhoneDive</string>
-    <string name="service_name">PhoneDive Controls</string>
-    <string name="service_description">Lets PhoneDive read the screen, capture app windows, and tap, drag, scroll and type when you ask. Nothing runs until you trigger PhoneDive.</string>
-    <string name="notif_service_name">PhoneDive Phone Brain</string>
-    <string name="text_action_label">Ask PhoneDive</string>
+    <string name="app_name">SADHIK JARVIS</string>
+    <string name="service_name">SADHIK JARVIS Controls</string>
+    <string name="service_description">Lets SADHIK JARVIS read the screen, capture app windows, and tap, drag, scroll and type when you ask. Nothing runs until you trigger it.</string>
+    <string name="notif_service_name">JARVIS Phone Brain</string>
+    <string name="text_action_label">Ask JARVIS</string>
 
     <!-- Status & Header -->
     <string name="status_active">Active</string>
     <string name="status_ready">Ready</string>
     <string name="status_setup">Setup</string>
     <string name="hero_headline_ready">Ready when you are</string>
-    <string name="hero_headline_active">PhoneDive is live</string>
+    <string name="hero_headline_active">SADHIK JARVIS is live</string>
     <string name="action_done">Done</string>
 
     <!-- Hero & Quick Run -->
@@ -189,12 +189,12 @@
     <string name="label_listening">Listening</string>
     <string name="mic_smart">Smart</string>
     <string name="mic_smart_full">Smart PTT</string>
-    <string name="mic_wake">Hey Jarvis</string>
+    <string name="mic_wake">Hey Sky</string>
     <string name="mic_live">Live</string>
     <string name="mic_live_full">Hands-Free</string>
     <string name="mic_type">Type</string>
     <string name="mic_type_full">Type Only</string>
-    <string name="mic_hint_wake">Offline \"Hey Jarvis\" wake word · 0 cloud audio until triggered</string>
+    <string name="mic_hint_wake">Hey Sky voice activation · Android speech recognition standby</string>
     <string name="mic_hint_live">Always listening with noise gate</string>
     <string name="mic_hint_type">Mic muted · tap orb to type</string>
     <string name="mic_hint_smart">Mic off at rest · tap orb or hold Vol−</string>
@@ -260,11 +260,11 @@
     <string name="hint_follow_up">Follow up…</string>
     <string name="btn_send">Send</string>
     <string name="overlay_mode_smart">Mode: Smart</string>
-    <string name="overlay_mode_wake">Mode: Hey Jarvis</string>
+    <string name="overlay_mode_wake">Mode: Hey Sky</string>
     <string name="overlay_mode_live">Mode: Live</string>
     <string name="overlay_mode_type">Mode: Type</string>
     <string name="overlay_chip_smart">Smart</string>
-    <string name="overlay_chip_wake">Jarvis</string>
+    <string name="overlay_chip_wake">Hey Sky</string>
     <string name="overlay_chip_live">Live</string>
     <string name="overlay_chip_type">Type</string>
     <string name="hint_type_command">Type a command…</string>
@@ -431,7 +431,7 @@
     <string name="mic_smart_name">Tap to talk</string>
     <string name="mic_live_about">Talk any time. PhoneDive keeps listening.</string>
     <string name="mic_smart_about">Tap the orb or hold Volume down to talk.</string>
-    <string name="mic_wake_about">Say “Hey Jarvis” to start.</string>
+    <string name="mic_wake_about">Say “Hey Sky” to wake SADHIK JARVIS. It replies “Sadhik Basha”, then listens.</string>
     <string name="mic_type_about">The microphone stays off.</string>
     <string name="confirm_ask">Ask first</string>
     <string name="confirm_ask_about">You approve sensitive actions before they run.</string>

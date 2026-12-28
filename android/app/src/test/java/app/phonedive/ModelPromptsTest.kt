@@ -92,7 +92,7 @@ class ModelPromptsTest {
                     inExamples = true
                     continue
                 }
-                if (line == "</examples>" || line.startsWith("Remember:") || line.startsWith("Output raw")) {
+                if (line == "</examples>" || line.startsWith("Remember:") || line.startsWith("Output raw") || line.startsWith("[SADHIK JARVIS | CORE IDENTITY]")) {
                     inExamples = false
                     continue
                 }
