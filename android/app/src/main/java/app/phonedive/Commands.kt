@@ -45,14 +45,14 @@ data class Cmd(
             "type", "replace", "type_enter", "search", "appsearch", "key", "enter", "hide_keyboard",
             "back", "home", "recents", "notifications", "quicksettings", "screenshot",
             "open", "settings", "default", "maps", "navigate", "yt", "yt_home", "playstore", "websearch",
-            "whatsapp", "telegram", "sms", "mail", "call", "set_clip", "volume", "timer", "alarm", "url", "diagram"
+            "whatsapp", "sms", "mail", "call", "set_clip", "volume", "timer", "alarm", "url", "diagram"
         )
         val DRAWING = setOf("stroke", "circle")
         val SCREEN_CHANGING = setOf(
             "tap", "long", "double", "drag", "swipe", "scroll", "scroll_until", "type_enter", "search", "appsearch",
             "enter", "hide_keyboard", "back", "home", "recents", "notifications", "quicksettings", "screenshot",
             "open", "settings", "default", "maps", "navigate", "yt", "yt_home", "playstore", "websearch",
-            "whatsapp", "telegram", "sms", "mail", "call", "timer", "alarm", "url", "diagram"
+            "whatsapp", "sms", "mail", "call", "timer", "alarm", "url", "diagram"
         )
     }
 }
@@ -289,7 +289,7 @@ object Grammar {
                     }
                 } else null
             }
-            "whatsapp", "telegram", "sms" -> {
+            "whatsapp", "sms" -> {
                 if (quoted != null) {
                     if (words.isEmpty() && nums.isEmpty() && quoted.isNotEmpty()) Cmd(verb, text = quoted, word = quotes.getOrNull(1), raw = s) else null
                 } else {
