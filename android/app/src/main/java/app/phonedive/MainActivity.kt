@@ -2757,18 +2757,14 @@ class MainActivity : Activity() {
         fun updateVoiceLevel(level: Float) {
             val activity = activeActivity ?: return
             activity.runOnUiThread {
-                if (activeActivity === activity && activity::voiceFlowView.isInitialized) {
-                    activity.voiceFlowView.setAudioLevel(level)
-                }
+                if (activeActivity === activity) activity.voiceFlowView.setAudioLevel(level)
             }
         }
 
         fun updateVoiceActivity(listening: Boolean, speaking: Boolean) {
             val activity = activeActivity ?: return
             activity.runOnUiThread {
-                if (activeActivity === activity && activity::voiceFlowView.isInitialized) {
-                    activity.voiceFlowView.setVoiceActivity(listening, speaking)
-                }
+                if (activeActivity === activity) activity.voiceFlowView.setVoiceActivity(listening, speaking)
             }
         }
 
