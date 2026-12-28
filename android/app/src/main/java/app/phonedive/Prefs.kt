@@ -53,10 +53,10 @@ class Prefs(context: Context) {
             else -> m
         }
         set(v) = put("openai_realtime_model", v)
-    var openaiVoice: String get() = str("openai_voice", "alloy"); set(v) = put("openai_voice", v)
+    var openaiVoice: String get() = str("openai_voice", "echo").let { if (it == "alloy") "echo" else it }; set(v) = put("openai_voice", v)
     var geminiFlashModel: String get() = str("gemini_flash_model", "gemini-3.8-flash"); set(v) = put("gemini_flash_model", v)
     var geminiTtsModel: String get() = str("gemini_tts_model", "gemini-3.8-flash-tts"); set(v) = put("gemini_tts_model", v)
-    var geminiVoice: String get() = str("gemini_voice", "Kore"); set(v) = put("gemini_voice", v)
+    var geminiVoice: String get() = str("gemini_voice", "Charon").let { if (it == "Kore") "Charon" else it }; set(v) = put("gemini_voice", v)
     /** Gemini Live: true = no speech after a phone action (speak only for a question). */
     var quietAfterActions: Boolean get() = bool("quiet_after_actions", true); set(v) = put("quiet_after_actions", v)
     /** Microphone for Live mode: "mic" (default — clean full-gain wideband mic, muted while model speaks) | "comm" (VoIP AEC). */

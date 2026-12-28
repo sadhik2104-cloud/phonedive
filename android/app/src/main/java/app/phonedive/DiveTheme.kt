@@ -28,43 +28,42 @@ import kotlin.math.min
 import kotlin.math.sin
 
 /**
- * PhoneDive Sky & Origami design system for Android.
+ * SADHIK JARVIS Cosmic Violet design system for Android.
  * Applies Mobile Dive's dreamy sky gradient canvas, floating 6-lobe glass cloud,
- * frosted cloud-white cards, and capsule buttons — recolored from PhoneDive's own App Icon
- * (sky blue #218DFA -> cyan #4CC2F9, sunlit golden glow #FFE4AD, origami amber-coral #F5AD3D -> #F0654A).
+ * frosted cloud-white cards, and capsule buttons — recolored from PhoneDive's own NOVA AETHRA artwork, with a deep-violet canvas, electric-lilac accents and cyan telemetry.
  */
 object DivePalette {
     // Typography & surfaces
-    const val INK = 0xFFF2FFF7.toInt()
-    const val DETAIL = 0xFFB4C9BD.toInt()
-    const val MUTED = 0xFF82998C.toInt()
-    const val HAIRLINE = 0x337CFFB2
+    const val INK = 0xFFF4EEFF.toInt()
+    const val DETAIL = 0xFFC7B6E5.toInt()
+    const val MUTED = 0xFF9A8BB7.toInt()
+    const val HAIRLINE = 0x66543A80
 
     // Sky canvas
-    const val SKY_TOP = 0xFF050A08.toInt()
-    const val SKY_CALM_TOP = 0xFF090F0C.toInt()
-    const val SKY_SHEET = 0xFF080D0A.toInt()
-    const val CARD_FILL = 0xF21A241E.toInt()
-    const val FIELD_FILL = 0xFF111A15.toInt()
+    const val SKY_TOP = 0xFF070511.toInt()
+    const val SKY_CALM_TOP = 0xFF0D081B.toInt()
+    const val SKY_SHEET = 0xFF090615.toInt()
+    const val CARD_FILL = 0xE6211733.toInt()
+    const val FIELD_FILL = 0xFF171027.toInt()
 
     // App icon brand accents
-    const val SKY_BLUE = 0xFF39FF88.toInt()
-    const val SKY_START = 0xFF19D96F.toInt()
-    const val SKY_DEEP = 0xFF0B9D52.toInt()
-    const val SKY_CYAN = 0xFF78FFC0.toInt()
-    const val SUN_GOLD = 0xFFC8FF5C.toInt()
-    const val SUN_GLOW = 0xFFB8FF72.toInt()
-    const val CORAL = 0xFFFF765F.toInt()
-    const val CORAL_DEEP = 0xFFE34E43.toInt()
-    const val SEA = 0xFF39FF88.toInt()
-    const val SEA_LIGHT = 0xFF78FFC0.toInt()
+    const val SKY_BLUE = 0xFF9B6CFF.toInt()
+    const val SKY_START = 0xFF8B5CF6.toInt()
+    const val SKY_DEEP = 0xFF5B21B6.toInt()
+    const val SKY_CYAN = 0xFF55D6FF.toInt()
+    const val SUN_GOLD = 0xFFC7A6FF.toInt()
+    const val SUN_GLOW = 0xFF986AFF.toInt()
+    const val CORAL = 0xFFE879F9.toInt()
+    const val CORAL_DEEP = 0xFFB33DD1.toInt()
+    const val SEA = 0xFF9B6CFF.toInt()
+    const val SEA_LIGHT = 0xFF55D6FF.toInt()
 
     enum class Hue(val start: Int, val end: Int) {
-        SKY(0xFFBDE6FF.toInt(), 0xFF78C4FC.toInt()),
-        SUN(0xFFFFEDBD.toInt(), 0xFFFCBC78.toInt()),
-        CORAL(0xFFFFDBCF.toInt(), 0xFFFA9F8E.toInt()),
-        CLOUD(0xFFCCF5FF.toInt(), 0xFF8CDDFB.toInt()),
-        TEAL(0xFFC2F7ED.toInt(), 0xFF7FE0D4.toInt()),
+        SKY(0xFFDCCBFF.toInt(), 0xFF9876F4.toInt()),
+        SUN(0xFFF0D9FF.toInt(), 0xFFBC8CFA.toInt()),
+        CORAL(0xFFF7D3FF.toInt(), 0xFFE879F9.toInt()),
+        CLOUD(0xFFD6E7FF.toInt(), 0xFF7DD3FC.toInt()),
+        TEAL(0xFFC0B7FF.toInt(), 0xFF8B5CF6.toInt()),
     }
 }
 
@@ -94,16 +93,16 @@ fun applyLightEdgeToEdge(activity: Activity) {
 }
 
 /** Applies airy blue-navy tinted shadow styling on API 28+ so frosted cards float cleanly on the sky. */
-fun View.applySkyElevation(elevationDp: Float, spotTint: Int = 0x330C1E38) {
+fun View.applySkyElevation(elevationDp: Float, spotTint: Int = 0x33200D40) {
     val d = resources.displayMetrics.density
     elevation = elevationDp * d
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-        outlineAmbientShadowColor = 0x160C1E38
+        outlineAmbientShadowColor = 0x16200D40
         outlineSpotShadowColor = spotTint
     }
 }
 
-fun diveCardDrawable(d: Float, radiusDp: Float = 24f, strokeColor: Int = 0x337CFFB2, fillColor: Int = DivePalette.CARD_FILL): GradientDrawable =
+fun diveCardDrawable(d: Float, radiusDp: Float = 24f, strokeColor: Int = 0x66543A80, fillColor: Int = DivePalette.CARD_FILL): GradientDrawable =
     GradientDrawable().apply {
         setColor(fillColor)
         cornerRadius = radiusDp * d
@@ -127,7 +126,7 @@ fun diveQuietPill(d: Float, radiusDp: Float = 999f): GradientDrawable =
     GradientDrawable().apply {
         setColor(DivePalette.FIELD_FILL)
         cornerRadius = radiusDp * d
-        setStroke((1f * d).toInt().coerceAtLeast(1), 0x1D0C1E38)
+        setStroke((1f * d).toInt().coerceAtLeast(1), 0x1D200D40)
     }
 
 fun diveBadgeDrawable(d: Float, hue: DivePalette.Hue, radiusDp: Float = 11f): GradientDrawable =
@@ -137,7 +136,7 @@ fun diveBadgeDrawable(d: Float, hue: DivePalette.Hue, radiusDp: Float = 11f): Gr
 
 /**
  * Full-bleed atmospheric sky canvas matching Mobile Dive's FlightSky architecture,
- * colored from PhoneDive's own App Icon (azure zenith, warm sunlight halo, lower cyan mist, whisper of coral).
+ * colored from PhoneDive's own App Icon (violet nebula, electric-lilac halo, cyan telemetry, soft magenta edge light).
  */
 class DiveSkyDrawable(var calm: Boolean = false) : Drawable() {
     private val basePaint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -159,7 +158,7 @@ class DiveSkyDrawable(var calm: Boolean = false) : Drawable() {
         val topColor = if (calm) DivePalette.SKY_CALM_TOP else DivePalette.SKY_TOP
         baseShader = LinearGradient(
             0f, 0f, 0f, h,
-            intArrayOf(topColor, 0xFF101A14.toInt(), DivePalette.SKY_SHEET),
+            intArrayOf(topColor, 0xFF100B1F.toInt(), DivePalette.SKY_SHEET),
             floatArrayOf(0f, 0.56f, 1f),
             Shader.TileMode.CLAMP,
         )
@@ -169,22 +168,22 @@ class DiveSkyDrawable(var calm: Boolean = false) : Drawable() {
 
         bloomAzure = RadialGradient(
             w * 0.02f, h * (if (calm) 0.02f else 0.14f), r * 0.90f,
-            intArrayOf(alphaColor(0x39FF88, 0.34f), 0x0039FF88),
+            intArrayOf(alphaColor(0x9B6CFF, 0.34f), 0x009B6CFF),
             null, Shader.TileMode.CLAMP,
         )
         bloomSun = RadialGradient(
             w * 0.58f, h * (if (calm) -0.02f else 0.04f), r * 0.68f,
-            intArrayOf(alphaColor(DivePalette.SUN_GLOW, 0.34f), 0x00B8FF72),
+            intArrayOf(alphaColor(DivePalette.SUN_GLOW, 0.34f), 0x00986AFF),
             null, Shader.TileMode.CLAMP,
         )
         bloomCyan = RadialGradient(
             w * 0.08f, h * (if (calm) 0.32f else 0.46f), r * 0.76f,
-            intArrayOf(alphaColor(0x39FF88, 0.22f), 0x0039FF88),
+            intArrayOf(alphaColor(0x9B6CFF, 0.22f), 0x009B6CFF),
             null, Shader.TileMode.CLAMP,
         )
         bloomCoral = RadialGradient(
             w * 0.96f, h * (if (calm) 0.24f else 0.38f), r * 0.66f,
-            intArrayOf(alphaColor(0x78FFC0, 0.16f), 0x0078FFC0),
+            intArrayOf(alphaColor(0x55D6FF, 0.16f), 0x0055D6FF),
             null, Shader.TileMode.CLAMP,
         )
         lastW = bounds.width()
@@ -231,7 +230,7 @@ class DiveSkyDrawable(var calm: Boolean = false) : Drawable() {
     override fun getOpacity(): Int = PixelFormat.OPAQUE
 }
 
-/** Shared Origami Paper Glider vector painter (directly matching PhoneDive's App Icon). */
+/** Shared lightweight decorative mark; the NOVA AETHRA avatar is used for app branding. */
 internal object DiveGliderPainter {
     private val path = Path()
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
@@ -247,7 +246,7 @@ internal object DiveGliderPainter {
 
         // Soft drop shadow under the origami glider
         paint.shader = null
-        paint.color = if (outlined) 0x1E0C1E38 else 0x360C1E38
+        paint.color = if (outlined) 0x1E200D40 else 0x36200D40
         path.reset()
         path.moveTo(x(0.10f), y(0.47f))
         path.lineTo(x(0.92f), y(0.76f))
@@ -260,7 +259,7 @@ internal object DiveGliderPainter {
         // Vibrant warm amber-to-coral under-wing keel (prominently visible like AppIcon-1024.png)
         paint.shader = LinearGradient(
             x(0.26f), y(0.56f), x(0.90f), y(0.80f),
-            0xFFFFAD33.toInt(), 0xFFF25A3B.toInt(), Shader.TileMode.CLAMP,
+            0xFFB28BFF.toInt(), 0xFFEC72E2.toInt(), Shader.TileMode.CLAMP,
         )
         path.reset()
         path.moveTo(x(0.26f), y(0.54f))
@@ -273,7 +272,7 @@ internal object DiveGliderPainter {
         // Upper folded bright origami wing
         paint.shader = LinearGradient(
             x(0.48f), y(0.14f), x(0.93f), y(0.71f),
-            Color.WHITE, 0xFFECF6FF.toInt(), Shader.TileMode.CLAMP,
+            Color.WHITE, 0xFFF4EEFF.toInt(), Shader.TileMode.CLAMP,
         )
         path.reset()
         path.moveTo(x(0.48f), y(0.14f))
@@ -285,7 +284,7 @@ internal object DiveGliderPainter {
         // Center origami fold shadow
         paint.shader = LinearGradient(
             x(0.40f), y(0.46f), x(0.93f), y(0.71f),
-            0xFFB6D9F8.toInt(), 0xFF8CBCEB.toInt(), Shader.TileMode.CLAMP,
+            0xFFBDA8F3.toInt(), 0xFF8F73DC.toInt(), Shader.TileMode.CLAMP,
         )
         path.reset()
         path.moveTo(x(0.40f), y(0.46f))
@@ -297,7 +296,7 @@ internal object DiveGliderPainter {
         // Front pure crisp white folded wing
         paint.shader = LinearGradient(
             x(0.07f), y(0.41f), x(0.93f), y(0.71f),
-            Color.WHITE, 0xFFF3F9FF.toInt(), Shader.TileMode.CLAMP,
+            Color.WHITE, 0xFFF7F3FF.toInt(), Shader.TileMode.CLAMP,
         )
         path.reset()
         path.moveTo(x(0.07f), y(0.41f))
@@ -309,7 +308,7 @@ internal object DiveGliderPainter {
         paint.shader = null
 
         if (outlined) {
-            edgePaint.color = 0x520C1E38
+            edgePaint.color = 0x52200D40
             edgePaint.strokeWidth = (size * 0.036f).coerceAtLeast(1.3f)
             path.reset()
             path.moveTo(x(0.07f), y(0.41f))
@@ -369,7 +368,7 @@ class DiveCloudView(context: Context) : View(context) {
     }
     private val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val label = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0xFFE9FFF0.toInt()
+        color = 0xFFF4EEFF.toInt()
         textAlign = Paint.Align.CENTER
         typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
     }
@@ -441,13 +440,13 @@ class DiveCloudView(context: Context) : View(context) {
         val pulse = if (live) 1f + 0.045f * wave else 1f + 0.018f * wave
         val primary = when {
             alert -> 0xFFFF6464.toInt()
-            live -> 0xFF5CFF9B.toInt()
-            else -> 0xFF22C55E.toInt()
+            live -> 0xFF55D6FF.toInt()
+            else -> 0xFF9B6CFF.toInt()
         }
         val secondary = when {
             alert -> 0xFFFFB15C.toInt()
-            live -> 0xFF8BFFC0.toInt()
-            else -> 0xFF8AF5B1.toInt()
+            live -> 0xFFBDA8F3.toInt()
+            else -> 0xFF7DD3FC.toInt()
         }
 
         val root = canvas.save()
@@ -456,14 +455,14 @@ class DiveCloudView(context: Context) : View(context) {
         // Ambient reactor bloom.
         fill.shader = RadialGradient(
             cx, cy, radius * 1.55f,
-            intArrayOf((0x42 shl 24) or (primary and 0x00FFFFFF), 0x0022C55E),
+            intArrayOf((0x42 shl 24) or (primary and 0x00FFFFFF), 0x009B6CFF),
             null, Shader.TileMode.CLAMP
         )
         canvas.drawCircle(cx, cy, radius * 1.55f, fill)
         fill.shader = null
 
         // Outer fine telemetry ring.
-        line.color = 0x5078FFA5
+        line.color = 0x509B82FF
         line.strokeWidth = 1.2f * d
         canvas.drawCircle(cx, cy, radius * 1.12f, line)
 
@@ -474,7 +473,7 @@ class DiveCloudView(context: Context) : View(context) {
         line.color = primary
         line.strokeWidth = 3.0f * d
         canvas.drawArc(ring, -78f, 88f, false, line)
-        line.color = 0xAA8AF5B1.toInt()
+        line.color = 0xAA7DD3FC.toInt()
         line.strokeWidth = 1.6f * d
         canvas.drawArc(ring, 116f, 50f, false, line)
         canvas.restoreToCount(arcSave)
@@ -482,7 +481,7 @@ class DiveCloudView(context: Context) : View(context) {
         val innerSave = canvas.save()
         canvas.rotate(-phase * 24f, cx, cy)
         ring.set(cx - radius * 0.91f, cy - radius * 0.91f, cx + radius * 0.91f, cy + radius * 0.91f)
-        line.color = 0x668AFFB2
+        line.color = 0x668B5CF6
         line.strokeWidth = 1.1f * d
         canvas.drawArc(ring, 18f, 102f, false, line)
         canvas.drawArc(ring, 198f, 102f, false, line)
@@ -500,7 +499,7 @@ class DiveCloudView(context: Context) : View(context) {
         // Dark glass core and neon edge.
         fill.shader = RadialGradient(
             cx - radius * 0.19f, cy - radius * 0.24f, radius * 1.32f,
-            intArrayOf(0xFF20362A.toInt(), 0xFF0D1B13.toInt(), 0xFF050A07.toInt()),
+            intArrayOf(0xFF251A3B.toInt(), 0xFF140B22.toInt(), 0xFF070511.toInt()),
             floatArrayOf(0f, 0.58f, 1f), Shader.TileMode.CLAMP
         )
         canvas.drawCircle(cx, cy, radius * 0.79f, fill)

@@ -73,10 +73,6 @@
     <string name="shortcut_tip_desc">أضف زر PhoneDive إلى الإعدادات السريعة (اسحب شريط الإشعارات ← تعديل) أو فعّله كمساعد افتراضي.</string>
 
     <!-- Starter Chips -->
-    <string name="starter_open_youtube">افتح يوتيوب</string>
-    <string name="starter_battery">كم البطارية؟</string>
-    <string name="starter_open_settings">افتح الإعدادات</string>
-    <string name="starter_open_whatsapp">افتح واتساب</string>
 
     <!-- Settings Sections -->
     <string name="section_app_language">لغة التطبيق</string>

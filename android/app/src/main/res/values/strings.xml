@@ -9,13 +9,13 @@
     <string name="status_active">Active</string>
     <string name="status_ready">Ready</string>
     <string name="status_setup">Setup</string>
-    <string name="hero_headline_ready">Ready when you are</string>
+    <string name="hero_headline_ready">At your command</string>
     <string name="hero_headline_active">SADHIK JARVIS is live</string>
     <string name="action_done">Done</string>
 
     <!-- Hero & Quick Run -->
-    <string name="btn_start_diving">Start Diving</string>
-    <string name="btn_stop_session">Stop Session</string>
+    <string name="btn_start_diving">Activate JARVIS</string>
+    <string name="btn_stop_session">Pause JARVIS</string>
     <string name="btn_enable_controls">Enable Controls</string>
     <string name="hint_quick_command">Ask or run a command…</string>
     <string name="btn_run">Run</string>
@@ -23,7 +23,7 @@
     <string name="toast_enable_accessibility_first">Enable Accessibility Controls first</string>
 
     <!-- Setup Wizard -->
-    <string name="setup_title">Set up PhoneDive</string>
+    <string name="setup_title">Set up SADHIK JARVIS</string>
     <string name="setup_step_of">Step %1$d of %2$d</string>
     <string name="setup_step_mic">Allow the microphone</string>
     <string name="setup_step_ai">Choose your AI</string>
@@ -73,10 +73,10 @@
     <string name="shortcut_tip_desc">Add the PhoneDive Quick Settings tile (pull down status bar → Edit) or enable Default Assistant in Settings.</string>
 
     <!-- Starter Chips -->
-    <string name="starter_open_youtube">Open YouTube</string>
-    <string name="starter_battery">What\'s my battery?</string>
-    <string name="starter_open_settings">Open Settings</string>
-    <string name="starter_open_whatsapp">Open WhatsApp</string>
+    <string name="starter_read_screen">Summarize this screen</string>
+    <string name="starter_timer">Set a 5-minute timer</string>
+    <string name="starter_open_camera">Open Camera</string>
+    <string name="starter_find_file">Find a file</string>
 
     <!-- Settings Sections -->
     <string name="section_app_language">APP LANGUAGE</string>
@@ -211,6 +211,11 @@
     <string name="pause_hint_android_fallback">Gemini speech is not available now. Android speech is in use.</string>
     <string name="pause_hint_gemini">Gemini speech · multilingual · a longer pause lets you stop and think</string>
     <string name="label_spoken_replies">Spoken Replies</string>
+    <string name="label_assistant_voice">JARVIS voice</string>
+    <string name="dialog_gemini_voice">Choose JARVIS male voice</string>
+    <string name="hint_gemini_voice">Male neural voices for Gemini Live and Gemini spoken replies.</string>
+    <string name="dialog_openai_voice">Choose OpenAI voice</string>
+    <string name="hint_openai_voice">Takes effect when the next OpenAI Realtime session starts.</string>
     <string name="tts_off">Off</string>
     <string name="tts_gemini">Gemini</string>
     <string name="tts_system">System</string>

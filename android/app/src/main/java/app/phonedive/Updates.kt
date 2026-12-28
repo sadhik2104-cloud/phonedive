@@ -6,14 +6,17 @@ import okhttp3.Request
 
 /** Finds out if GitHub has a newer APK. It sends nothing about the user or the phone. */
 object Updates {
-    const val APK_URL = "https://github.com/tamtom/phonedive/releases/latest/download/PhoneDive.apk"
+    const val APK_URL = "https://github.com/sadhik2104-cloud/phonedive/releases/latest/download/SADHIK-JARVIS.apk"
     const val CHECK_EVERY_MS = 12 * 60 * 60_000L
-    private const val LATEST_URL = "https://github.com/tamtom/phonedive/releases/latest"
+    private const val LATEST_URL = "https://github.com/sadhik2104-cloud/phonedive/releases/latest"
 
-    /** The newest version, such as "1.0.5", or null without an answer. GitHub redirects this address to the newest tag. */
+    /** The newest version, such as "1.2.0", or null without an answer. Read the Location header because the shared auth client deliberately disables automatic redirects. */
     suspend fun latest(): String? = withContext(Dispatchers.IO) {
         runCatching {
-            Http.auth.newCall(Request.Builder().url(LATEST_URL).head().build()).execute().use { versionIn(it.header("location")) }
+            Http.auth.newCall(Request.Builder().url(LATEST_URL).head().build()).execute().use { response ->
+                versionIn(response.header("Location"))
+                    ?: if (response.isSuccessful) versionIn(response.request.url.toString()) else null
+            }
         }.getOrNull()
     }
 

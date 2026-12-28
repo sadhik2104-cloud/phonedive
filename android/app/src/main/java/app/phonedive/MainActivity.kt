@@ -171,7 +171,17 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
             layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
         }
-        brandRow.addView(DiveGliderView(this), LinearLayout.LayoutParams(dp(30f), dp(30f)).apply { marginEnd = dp(8f) })
+        brandRow.addView(ImageView(this).apply {
+            setImageResource(R.drawable.jarvis_launcher)
+            contentDescription = getString(R.string.app_name)
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(0xFF100B1F.toInt())
+                setStroke(dp(1f), 0x667D5BE8)
+            }
+            clipToOutline = true
+        }, LinearLayout.LayoutParams(dp(38f), dp(38f)).apply { marginEnd = dp(9f) })
         brandRow.addView(TextView(this).apply {
             text = getString(R.string.app_name)
             textSize = 22f
@@ -866,14 +876,14 @@ class MainActivity : Activity() {
             else -> R.string.btn_start_diving
         })
         startButton.background = when {
-            !access -> diveGradientPill(d, 0xFF47607F.toInt(), 0xFF2E425B.toInt())
+            !access -> diveGradientPill(d, 0xFF4A3B66.toInt(), 0xFF2E2145.toInt())
             on -> diveGradientPill(d, DivePalette.CORAL, DivePalette.CORAL_DEEP)
             else -> diveGradientPill(d, DivePalette.SKY_START, DivePalette.SKY_DEEP)
         }
         startButton.applySkyElevation(6f, when {
-            !access -> 0x260C1E38
+            !access -> 0x26200D40
             on -> 0x48D93F41
-            else -> 0x52218DFA
+            else -> 0x528B5CF6
         })
 
         renderSetupBanner(access, mic)
@@ -993,7 +1003,7 @@ class MainActivity : Activity() {
     private fun currentStepView(step: SetupStep) = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
         setPadding(dp(15f), dp(14f), dp(15f), dp(14f))
-        background = diveFieldDrawable(d, 18f, 0x45218DFA)
+        background = diveFieldDrawable(d, 18f, 0x458B5CF6)
         addView(TextView(this@MainActivity).apply {
             text = getString(step.titleRes); textSize = 16f; setTextColor(textPrimary); setTypeface(typeface, Typeface.BOLD)
         }, lp(bottom = 4))
@@ -1345,10 +1355,10 @@ class MainActivity : Activity() {
                 if (practiceStarted) prefs.finishedPractice = true else practiceStarted = true
             })
         }
-        suggestionRow.addView(suggestion(getString(R.string.starter_battery), R.drawable.ic_battery))
-        suggestionRow.addView(suggestion(getString(R.string.starter_open_youtube), R.drawable.ic_play))
-        suggestionRow.addView(suggestion(getString(R.string.starter_open_whatsapp), R.drawable.ic_chat))
-        suggestionRow.addView(suggestion(getString(R.string.starter_open_settings), R.drawable.ic_settings))
+        suggestionRow.addView(suggestion(getString(R.string.starter_read_screen), R.drawable.ic_chat))
+        suggestionRow.addView(suggestion(getString(R.string.starter_timer), R.drawable.ic_calculate))
+        suggestionRow.addView(suggestion(getString(R.string.starter_open_camera), R.drawable.ic_camera))
+        suggestionRow.addView(suggestion(getString(R.string.starter_find_file), R.drawable.ic_folder))
     }
 
     private fun suggestion(prompt: String, icon: Int, onSent: () -> Unit = {}) = chip(prompt, icon, menu = false) {
@@ -1367,7 +1377,7 @@ class MainActivity : Activity() {
         minimumHeight = dp(if (primary) 46f else 42f)
         setPaddingRelative(dp(if (primary) 16f else 13f), 0, dp(if (menu) 9f else 15f), 0)
         background = diveCardDrawable(d, 999f, Color.WHITE, if (primary) Color.WHITE else bgCard)
-        applySkyElevation(if (primary) 5f else 2f, 0x260C1E38)
+        applySkyElevation(if (primary) 5f else 2f, 0x26200D40)
         val iconSize = dp(if (primary) 20f else 17f)
         addView(iconView(icon, if (primary) accentBlueDeep else textMuted), LinearLayout.LayoutParams(iconSize, iconSize).apply { marginEnd = dp(8f) })
         contentDescription = label
@@ -1560,9 +1570,9 @@ class MainActivity : Activity() {
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(dp(12f), dp(11f), dp(12f), dp(11f))
                 background = rounded(
-                    if (active) 0x1D218DFA else Color.TRANSPARENT,
+                    if (active) 0x1D8B5CF6 else Color.TRANSPARENT,
                     14f,
-                    if (active) 0x66218DFA else 0
+                    if (active) 0x668B5CF6 else 0
                 )
                 setOnClickListener {
                     prefs.provider = id
@@ -1576,7 +1586,7 @@ class MainActivity : Activity() {
             val dot = View(this).apply {
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.OVAL
-                    setColor(if (active) accentBlue else 0x330C1E38)
+                    setColor(if (active) accentBlue else 0x33200D40)
                 }
             }
             row.addView(dot, LinearLayout.LayoutParams(dp(9f), dp(9f)).apply { marginEnd = dp(10f) })
@@ -1699,7 +1709,7 @@ class MainActivity : Activity() {
             "chatgpt" -> {
                 val btn = pillButton(
                     getString(if (prefs.chatGptSignedIn) R.string.btn_sign_out else R.string.btn_signin_chatgpt),
-                    if (prefs.chatGptSignedIn) 0xFF334155.toInt() else 0xFF10A37F.toInt()
+                    if (prefs.chatGptSignedIn) 0xFF3A2B55.toInt() else 0xFF10A37F.toInt()
                 ) {
                     if (prefs.chatGptSignedIn) {
                         scope.launch { chatGptAuth.signOut(); refresh() }
@@ -1881,6 +1891,49 @@ class MainActivity : Activity() {
             })
         }
         ttsExtra.removeAllViews()
+        if (prefs.provider == "gemini_live" || prefs.ttsMode == "gemini_tts") {
+            val voices = listOf(
+                "Charon" to "Charon · Male · Informative",
+                "Algenib" to "Algenib · Male · Gravelly",
+                "Algieba" to "Algieba · Male · Smooth",
+                "Alnilam" to "Alnilam · Male · Firm",
+                "Orus" to "Orus · Male · Firm",
+                "Achird" to "Achird · Male · Friendly",
+            )
+            ttsExtra.addView(rowLabel(getString(R.string.label_assistant_voice)), lp(bottom = 6))
+            val selected = voices.indexOfFirst { it.first == prefs.geminiVoice }.coerceAtLeast(0)
+            ttsExtra.addView(pickerField(voices[selected].second) {
+                AlertDialog.Builder(this, dialogTheme)
+                    .setTitle(R.string.dialog_gemini_voice)
+                    .setSingleChoiceItems(voices.map { it.second }.toTypedArray(), selected) { dialog, which ->
+                        dialog.dismiss()
+                        prefs.geminiVoice = voices[which].first
+                        AgentService.instance?.applySettings()
+                        renderVoiceControls()
+                    }
+                    .setNegativeButton(R.string.btn_cancel, null)
+                    .show()
+            }, lp(bottom = 4))
+            ttsExtra.addView(mutedText(getString(R.string.hint_gemini_voice)), lp(bottom = 8))
+        }
+        if (prefs.provider == "openai_realtime") {
+            val voices = listOf("echo", "cedar", "ash", "verse")
+            ttsExtra.addView(rowLabel(getString(R.string.label_assistant_voice)), lp(bottom = 6))
+            val selected = voices.indexOf(prefs.openaiVoice).coerceAtLeast(0)
+            ttsExtra.addView(pickerField(voices[selected].replaceFirstChar { it.uppercase() }) {
+                AlertDialog.Builder(this, dialogTheme)
+                    .setTitle(R.string.dialog_openai_voice)
+                    .setSingleChoiceItems(voices.map { it.replaceFirstChar { v -> v.uppercase() } }.toTypedArray(), selected) { dialog, which ->
+                        dialog.dismiss()
+                        prefs.openaiVoice = voices[which]
+                        AgentService.instance?.applySettings()
+                        renderVoiceControls()
+                    }
+                    .setNegativeButton(R.string.btn_cancel, null)
+                    .show()
+            }, lp(bottom = 4))
+            ttsExtra.addView(mutedText(getString(R.string.hint_openai_voice)), lp(bottom = 8))
+        }
         if (prefs.ttsMode == "system") {
             ttsExtra.addView(TextView(this).apply {
                 text = getString(R.string.link_offline_voice)
@@ -2241,7 +2294,7 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(12f), dp(10f), dp(12f), dp(10f))
             background = rounded(
-                if (active) 0x1D218DFA else bgField,
+                if (active) 0x1D8B5CF6 else bgField,
                 12f,
                 if (active) accentBlue else strokeSubtle
             )
@@ -2537,7 +2590,7 @@ class MainActivity : Activity() {
             accentGreen -> diveGradientPill(d, DivePalette.SEA_LIGHT, DivePalette.SEA)
             else -> rounded(color, 999f)
         }
-        applySkyElevation(if (large) 5f else 3f, if (color == accentRed) 0x45D93F41 else 0x45218DFA)
+        applySkyElevation(if (large) 5f else 3f, if (color == accentRed) 0x45D93F41 else 0x458B5CF6)
         setPadding(dp(20f), dp(if (large) 15f else 12f), dp(20f), dp(if (large) 15f else 12f))
         setOnClickListener { onClick() }
     }
