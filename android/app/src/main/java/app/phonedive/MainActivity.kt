@@ -294,6 +294,25 @@ class MainActivity : Activity() {
         heroStage.addView(startButton, LinearLayout.LayoutParams(-1, -2))
         cockpitMain.addView(heroStage, lp(bottom = 14))
 
+        // Native offline tools: private camera recognition and user-authorized file workspace.
+        val localToolsRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+        localToolsRow.addView(
+            pillButton("LIVE CAMERA", accentBlue) {
+                startActivity(Intent(this@MainActivity, CameraVisionActivity::class.java))
+            },
+            LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(6f) }
+        )
+        localToolsRow.addView(
+            pillButton("FILE HUB", accentGreen) {
+                startActivity(Intent(this@MainActivity, FileHubActivity::class.java))
+            },
+            LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(6f) }
+        )
+        cockpitMain.addView(localToolsRow, lp(bottom = 14))
+
         // Actionable Coded Session Fault Card (PD-60..PD-65)
         faultCardBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
         cockpitMain.addView(faultCardBox, lp(bottom = 14))

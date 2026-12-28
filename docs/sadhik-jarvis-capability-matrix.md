@@ -12,7 +12,9 @@ This document distinguishes working Android capabilities from features that stil
 | Autonomous tasks | Planner/runner loop, checkpoints, queue/steer, pause/resume and interrupted-task recovery | AI provider and phone state must be available. Interrupted actions are re-inspected before resume; they are not replayed blindly. |
 | Verification and recovery | Fresh accessibility/screenshot observations, target-staleness checks, failure counters and alternative-path instructions | A task is reported complete only when the available UI/tool result provides evidence. Some third-party apps expose incomplete accessibility trees. |
 | Memory | On-device personal profile, per-app notes and learned macros encrypted with Android Keystore AES-GCM, plus recent conversation context; task checkpoint is also encrypted | Memory is local to the app. Review or clear stored details in the app's memory controls. Learned macros only replay steps that were actually recorded. |
+| File Hub | Android Storage Access Framework folder grants; create folders/files, edit text files, rename, move files (copy-verify-delete), and delete with confirmation | Only user-selected folders are accessible. Text editing is limited to 1 MB. Document-provider support varies; files outside granted folders remain inaccessible. |
 | Screen vision | Accessibility tree, screenshots, Set-of-Marks and live screen sharing | Screen capture requires the Android system's explicit MediaProjection approval. |
+| Live camera vision / object recognition | CameraX preview + bundled on-device ML Kit object detector, classification labels and confidence | Camera permission is requested only when Live Camera is opened. The base detector runs on-device; it is not a general scene-understanding model and does not stream frames to a cloud AI. |
 | AI providers | Gemini Live/Flash, OpenAI Realtime, ChatGPT sign-in, OpenRouter, DeepSeek, Claude Code bridge and Skydive | Provider availability and pricing vary. No provider key or paid API is silently provisioned; the user must configure/sign in. |
 | Browser and app automation | UI automation through AccessibilityService, intents and the current visible screen | The device must remain unlocked and the target app/site must expose usable UI controls. User approval is required for protected actions. |
 | WhatsApp and messaging | App launching and visible UI automation; message drafting/typing through phone controls | This is ordinary on-screen interaction, not hidden WhatsApp access. The app must be installed and signed in. Sending is treated as a protected action. |
@@ -23,10 +25,10 @@ This document distinguishes working Android capabilities from features that stil
 
 | Requested capability | Current status |
 |---|---|
-| Live camera vision / object recognition | The app supports live screen vision, but a dedicated in-app camera stream to the AI model is not yet wired. Opening the phone's Camera app is not equivalent to AI camera vision. |
+| General camera-to-cloud AI vision | Offline object detection is available, but frames are not forwarded to Gemini/Claude/ChatGPT. This requires a separate provider-sharing control and compatible live vision session. |
 | AI coding and automatic debugging | The selected AI can assist with code and the optional Claude Code bridge can expose a local CLI. There is not yet a complete on-device IDE/build/fix/test pipeline. |
 | AI video generation and editing | No native video-generation or editing backend is included. The agent can navigate user-authorized browser/apps, but actual generation depends on a separate service and its account/credits. |
-| Full file manager | The agent can open and operate the Android Files app and user-selected documents through the UI. It does not have unrestricted filesystem access or a full native file-organizer module. |
+| Unrestricted filesystem access | File Hub uses SAF grants only. It cannot browse app-private directories, protected system data or folders the user has not granted. |
 | Trading analysis and alerts | No broker integration, live market-data feed, portfolio sync or scheduled trading-alert engine is bundled. Do not allow automatic order placement. |
 
 ## Safety defaults
