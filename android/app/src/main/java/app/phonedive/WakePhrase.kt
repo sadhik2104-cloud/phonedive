@@ -1,19 +1,18 @@
 package app.phonedive
 
 /**
- * Parses a wake phrase only at the start of an OS speech-recognition result.
- * This is a speech-recognition fallback, not an acoustic keyword model.
+ * Recognizes the user-selected "Hey Nova" wake phrase at the start of an Android
+ * SpeechRecognizer result. This is OS speech recognition in wake mode, not a DSP hotword model.
  */
 object WakePhrase {
     private val phrases = listOf(
-        "hey sky",
-        "hey skye",
-        "hey ski",
-        "ஹேய் ஸ்கை",
-        "ஹே ஸ்கை",
+        "hey nova",
+        "hey no va",
+        "ஹேய் நோவா",
+        "ஹே நோவா",
     )
 
-    /** Returns any words spoken after the wake phrase, or null when it is not a wake phrase. */
+    /** Returns words spoken after the wake phrase, or null when this is not a wake phrase. */
     fun extractCommand(transcript: String): String? {
         val clean = Words.norm(transcript)
         if (clean.isBlank()) return null
