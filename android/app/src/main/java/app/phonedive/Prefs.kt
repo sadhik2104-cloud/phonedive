@@ -38,6 +38,17 @@ class Prefs(context: Context) {
         get() = getSecret("autonomous_task_snapshot")
         set(v) = setSecret("autonomous_task_snapshot", v)
 
+    /** Personal memory, app notes and recorded skills are encrypted with Android Keystore. */
+    var savedPersonalMemory: String?
+        get() = getSecret("personal_memory")
+        set(v) = setSecret("personal_memory", v)
+    var savedAppNotes: String?
+        get() = getSecret("app_notes")
+        set(v) = setSecret("app_notes", v)
+    var savedSkillMacros: String?
+        get() = getSecret("skill_macros")
+        set(v) = setSecret("skill_macros", v)
+
     /** Automatic backup failover for turn-based providers: "auto" | "off" | provider id. */
     var backupProvider: String
         get() = str("backup_provider", "off")
