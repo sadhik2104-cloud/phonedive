@@ -97,6 +97,7 @@ class CommandsTest {
         // YouTube app launch and titled searches bypass the planner/tap pipeline.
         assertEquals("yt_home", Teleport.matchInstant("open youtube and play video")?.cmdLine)
         assertEquals("yt_home", Teleport.matchInstant("youtube open pannu")?.cmdLine)
+        assertEquals("yt_home", Grammar.parse("yt_home")?.verb)
         assertNotNull(Teleport.matchInstant("play lofi beats on youtube"))
         assertNotNull(Teleport.matchInstant("youtube la lofi beats play pannu"))
     }
