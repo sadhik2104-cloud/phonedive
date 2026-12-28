@@ -1,6 +1,5 @@
 package app.phonedive
 
-import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -8,10 +7,9 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
-import android.provider.Settings
 import android.util.Base64
+import android.os.SystemClock
 import android.view.View
-import android.view.animation.LinearInterpolator
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -21,7 +19,6 @@ import kotlin.math.sin
  */
 class NovaBackgroundView(context: Context) : View(context) {
     private var phase = 0f
-    private var animator: ValueAnimator? = null
 
     private val imagePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
     private val washPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -45,46 +42,23 @@ class NovaBackgroundView(context: Context) : View(context) {
         setBackgroundColor(Color.WHITE)
     }
 
-    private fun animationsAllowed(): Boolean = runCatching {
-        Settings.Global.getFloat(
-            context.contentResolver,
-            Settings.Global.ANIMATOR_DURATION_SCALE,
-            1f
-        ) > 0f
-    }.getOrDefault(true)
-
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        startMotion()
+        invalidate()
     }
 
     override fun onWindowVisibilityChanged(visibility: Int) {
         super.onWindowVisibilityChanged(visibility)
-        if (visibility == VISIBLE) startMotion() else stopMotion()
-    }
-
-    private fun startMotion() {
-        if (!animationsAllowed() || visibility != VISIBLE || animator != null) return
-        animator = ValueAnimator.ofFloat(0f, (Math.PI * 2.0).toFloat()).apply {
-            duration = 60_000L
-            repeatCount = ValueAnimator.INFINITE
-            interpolator = LinearInterpolator()
-            addUpdateListener {
-                phase = it.animatedValue as Float
-                postInvalidateOnAnimation()
-            }
-            start()
-        }
-    }
-
-    private fun stopMotion() {
-        animator?.cancel()
-        animator = null
+        if (visibility == VISIBLE) invalidate()
     }
 
     override fun onDetachedFromWindow() {
-        stopMotion()
+        removeCallbacks(animationTick)
         super.onDetachedFromWindow()
+    }
+
+    private val animationTick = Runnable {
+        if (isAttachedToWindow && visibility == VISIBLE) invalidate()
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -92,6 +66,12 @@ class NovaBackgroundView(context: Context) : View(context) {
         val w = width.toFloat()
         val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
+
+        // Drive this slow pan from uptime instead of animator scale, so it still moves when
+        // Android's developer animation-scale setting is disabled.
+        phase = (SystemClock.uptimeMillis() % 60_000L) / 60_000f * (Math.PI * 2.0).toFloat()
+        removeCallbacks(animationTick)
+        if (isAttachedToWindow && visibility == VISIBLE) postDelayed(animationTick, 48L)
 
         canvas.drawColor(Color.WHITE)
         val bitmap = artwork
