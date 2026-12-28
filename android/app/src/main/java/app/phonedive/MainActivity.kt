@@ -59,6 +59,7 @@ class MainActivity : Activity() {
 
     private lateinit var skyDrawable: DiveSkyDrawable
     private lateinit var heroCloud: DiveCloudView
+    private lateinit var voiceFlowView: VoiceFlowView
     private lateinit var heroHeadline: TextView
     private lateinit var statusDot: View
     private lateinit var statusBadge: TextView
@@ -102,7 +103,14 @@ class MainActivity : Activity() {
     private lateinit var pauseBar: LinearLayout
     private lateinit var pauseHint: TextView
     private lateinit var ttsBar: LinearLayout
+    private lateinit var ttsHint: TextView
     private lateinit var ttsExtra: LinearLayout
+    private lateinit var responseStyleBar: LinearLayout
+    private lateinit var responseStyleHint: TextView
+    private lateinit var responseLengthBar: LinearLayout
+    private lateinit var responseLengthHint: TextView
+    private lateinit var voiceSpeedBar: LinearLayout
+    private lateinit var voiceSpeedHint: TextView
     private lateinit var macrosContainer: LinearLayout
     private lateinit var notesContainer: LinearLayout
     private lateinit var advancedBody: LinearLayout
@@ -269,7 +277,9 @@ class MainActivity : Activity() {
             setPadding(0, dp(4f), 0, dp(4f))
         }
         heroCloud = DiveCloudView(this)
-        heroStage.addView(heroCloud, LinearLayout.LayoutParams(dp(184f), dp(184f)).apply { bottomMargin = dp(6f) })
+        heroStage.addView(heroCloud, LinearLayout.LayoutParams(dp(184f), dp(184f)).apply { bottomMargin = dp(2f) })
+        voiceFlowView = VoiceFlowView(this)
+        heroStage.addView(voiceFlowView, LinearLayout.LayoutParams(-1, dp(58f)).apply { bottomMargin = dp(8f) })
 
         heroHeadline = TextView(this).apply {
             text = getString(R.string.hero_headline_ready)
@@ -300,9 +310,7 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER
         }
         localToolsRow.addView(
-            pillButton("LIVE CAMERA", accentBlue) {
-                startActivity(Intent(this@MainActivity, CameraVisionActivity::class.java))
-            },
+            pillButton("LIVE CAMERA", accentBlue) { openLiveCamera() },
             LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(6f) }
         )
         localToolsRow.addView(
@@ -405,6 +413,7 @@ class MainActivity : Activity() {
             clipChildren = false
             clipToPadding = false
         }
+        settingsPage.addView(mutedText(getString(R.string.settings_guide_intro)), lp(bottom = 12))
         // ---- Section 0: App Language ----
         settingsPage.addView(sectionLabel(getString(R.string.section_app_language)), lp(bottom = 8))
         val appLangCard = card()
@@ -430,6 +439,21 @@ class MainActivity : Activity() {
         // ---- Section 2: Voice & Input ----
         settingsPage.addView(sectionLabel(getString(R.string.section_voice)), lp(bottom = 8))
         val voiceCard = card()
+        voiceCard.addView(rowLabel(getString(R.string.label_response_style)), lp(bottom = 6))
+        responseStyleBar = segmentedContainer()
+        voiceCard.addView(responseStyleBar, lp(bottom = 4))
+        responseStyleHint = mutedText("")
+        voiceCard.addView(responseStyleHint, lp(bottom = 12))
+        voiceCard.addView(rowLabel(getString(R.string.label_response_length)), lp(bottom = 6))
+        responseLengthBar = segmentedContainer()
+        voiceCard.addView(responseLengthBar, lp(bottom = 4))
+        responseLengthHint = mutedText("")
+        voiceCard.addView(responseLengthHint, lp(bottom = 12))
+        voiceCard.addView(rowLabel(getString(R.string.label_voice_speed)), lp(bottom = 6))
+        voiceSpeedBar = segmentedContainer()
+        voiceCard.addView(voiceSpeedBar, lp(bottom = 4))
+        voiceSpeedHint = mutedText("")
+        voiceCard.addView(voiceSpeedHint, lp(bottom = 12))
         voiceCard.addView(rowLabel(getString(R.string.label_listening)), lp(bottom = 6))
         micBar = segmentedContainer()
         voiceCard.addView(micBar, lp(bottom = 6))
@@ -455,29 +479,31 @@ class MainActivity : Activity() {
 
         voiceCard.addView(rowLabel(getString(R.string.label_spoken_replies)), lp(bottom = 6))
         ttsBar = segmentedContainer()
-        voiceCard.addView(ttsBar, lp(bottom = 6))
+        voiceCard.addView(ttsBar, lp(bottom = 4))
+        ttsHint = mutedText("")
+        voiceCard.addView(ttsHint, lp(bottom = 6))
         ttsExtra = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         voiceCard.addView(ttsExtra, lp(bottom = 8))
 
         voiceCard.addView(divider(), lp(top = 4, bottom = 6))
-        voiceCard.addView(switchRow(getString(R.string.switch_volume_ptt), prefs.volumePtt) { prefs.volumePtt = it })
-        voiceCard.addView(switchRow(getString(R.string.switch_quiet_after_actions), prefs.quietAfterActions) { prefs.quietAfterActions = it })
-        voiceCard.addView(mutedText(getString(R.string.hint_quiet_after_actions)), lp(bottom = 8))
+        voiceCard.addView(switchRow(getString(R.string.switch_voice_flow), prefs.voiceFlowEnabled, getString(R.string.hint_voice_flow)) {
+            prefs.voiceFlowEnabled = it
+            voiceFlowView.visibility = if (it) View.VISIBLE else View.GONE
+        })
+        voiceCard.addView(switchRow(getString(R.string.switch_volume_ptt), prefs.volumePtt, getString(R.string.hint_volume_ptt)) { prefs.volumePtt = it })
+        voiceCard.addView(switchRow(getString(R.string.switch_quiet_after_actions), prefs.quietAfterActions, getString(R.string.hint_quiet_after_actions)) { prefs.quietAfterActions = it })
         if (Build.VERSION.SDK_INT >= 33) {
-            voiceCard.addView(switchRow(getString(R.string.switch_native_aec), prefs.nativeAecEnabled) {
+            voiceCard.addView(switchRow(getString(R.string.switch_native_aec), prefs.nativeAecEnabled, getString(R.string.hint_native_aec)) {
                 prefs.nativeAecEnabled = it
                 AgentService.instance?.applySettings()
             })
-            voiceCard.addView(mutedText(getString(R.string.hint_native_aec)), lp(bottom = 8))
         }
-        voiceCard.addView(switchRow(getString(R.string.switch_quiet_auto_end), prefs.quietAutoEnd) { prefs.quietAutoEnd = it })
-        voiceCard.addView(mutedText(getString(R.string.hint_quiet_auto_end)), lp(bottom = 8))
-        voiceCard.addView(switchRow(getString(R.string.switch_yolo_mode), prefs.yoloMode) {
+        voiceCard.addView(switchRow(getString(R.string.switch_quiet_auto_end), prefs.quietAutoEnd, getString(R.string.hint_quiet_auto_end)) { prefs.quietAutoEnd = it })
+        voiceCard.addView(switchRow(getString(R.string.switch_yolo_mode), prefs.yoloMode, getString(R.string.hint_yolo_mode)) {
             prefs.yoloMode = it
             AgentService.instance?.applySettings()
             refresh()
         })
-        voiceCard.addView(mutedText(getString(R.string.hint_yolo_mode)), lp(bottom = 6))
         settingsPage.addView(voiceCard, lp(bottom = 18))
 
         // ---- Section 3: Access (Required + Keep Alive) ----
@@ -514,12 +540,12 @@ class MainActivity : Activity() {
 
         // Capabilities card inside collapsible section
         val capCard = card()
-        capCard.addView(switchRow(getString(R.string.cap_teleport), prefs.teleportEnabled) { prefs.teleportEnabled = it })
-        capCard.addView(switchRow(getString(R.string.cap_som), prefs.setOfMarks) { prefs.setOfMarks = it })
-        capCard.addView(switchRow(getString(R.string.cap_macro), prefs.macroReplayEnabled) { prefs.macroReplayEnabled = it })
-        capCard.addView(switchRow(getString(R.string.cap_brain), prefs.phoneBrainEnabled) { prefs.phoneBrainEnabled = it })
-        capCard.addView(switchRow(getString(R.string.cap_fast_capture), prefs.fastScreenCapture) { prefs.fastScreenCapture = it })
-        capCard.addView(mutedText(getString(R.string.hint_fast_capture)), lp(bottom = 8))
+        capCard.addView(switchRow(getString(R.string.cap_teleport), prefs.teleportEnabled, getString(R.string.hint_teleport)) { prefs.teleportEnabled = it })
+        capCard.addView(switchRow(getString(R.string.cap_som), prefs.setOfMarks, getString(R.string.hint_som)) { prefs.setOfMarks = it })
+        capCard.addView(switchRow(getString(R.string.cap_macro), prefs.macroReplayEnabled, getString(R.string.hint_macro)) { prefs.macroReplayEnabled = it })
+        capCard.addView(switchRow(getString(R.string.cap_brain), prefs.phoneBrainEnabled, getString(R.string.hint_brain)) { prefs.phoneBrainEnabled = it })
+        capCard.addView(switchRow(getString(R.string.cap_fast_capture), prefs.fastScreenCapture, getString(R.string.hint_fast_capture)) { prefs.fastScreenCapture = it })
+
         capCard.addView(setupLink(getString(R.string.test_repeat)) {
             setSettingsVisible(false, sync = false)
             repeatTap = true
@@ -792,6 +818,19 @@ class MainActivity : Activity() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQ_CAMERA) {
+            val cameraGranted = checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+            if (cameraGranted) {
+                startActivity(Intent(this, CameraVisionActivity::class.java))
+            } else {
+                AlertDialog.Builder(this, dialogTheme)
+                    .setTitle(R.string.label_live_camera_permission)
+                    .setMessage(R.string.camera_permission_denied)
+                    .setPositiveButton(R.string.btn_open_app_settings) { _, _ -> openAppInfo() }
+                    .setNegativeButton(R.string.btn_cancel, null)
+                    .show()
+            }
+        }
         if (requestCode == REQ_MIC_AND_START && pendingStartAfterMicGrant) {
             pendingStartAfterMicGrant = false
             val granted = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
@@ -841,6 +880,7 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        activeActivity = this
         AgentService.onStateChanged = { runOnUiThread { refresh() } }
         memory.load()
         continueRestriction()
@@ -850,6 +890,7 @@ class MainActivity : Activity() {
 
     override fun onPause() {
         AgentService.onStateChanged = null
+        if (activeActivity === this) activeActivity = null
         super.onPause()
     }
 
@@ -865,7 +906,13 @@ class MainActivity : Activity() {
     private fun refresh() {
         val access = AgentService.instance != null
         val mic = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-        val on = AgentService.instance?.sessionOn == true
+        val service = AgentService.instance
+        val on = service?.sessionOn == true
+        voiceFlowView.visibility = if (prefs.voiceFlowEnabled) View.VISIBLE else View.GONE
+        voiceFlowView.setVoiceActivity(
+            isListening = on && service?.voice?.listening == true,
+            isSpeaking = on && service?.voice?.tts?.speaking == true
+        )
 
         (statusDot.background as GradientDrawable).setColor(when {
             on -> accentGreen
@@ -1623,7 +1670,18 @@ class MainActivity : Activity() {
                 setTypeface(typeface, if (active) Typeface.BOLD else Typeface.NORMAL)
                 setTextColor(if (active) accentBlueDeep else textMuted)
             })
-            providerChips.addView(row, lp(bottom = 4))
+            providerChips.addView(row, lp(bottom = 1))
+            val about = when (id) {
+                "skydive" -> R.string.about_skydive
+                "gemini_live" -> R.string.about_gemini_live
+                "openai_realtime" -> R.string.about_openai_realtime
+                "chatgpt" -> R.string.about_chatgpt
+                "gemini_flash" -> R.string.about_gemini_flash
+                "deepseek" -> R.string.about_deepseek
+                "openrouter" -> R.string.about_openrouter
+                else -> R.string.about_claude
+            }
+            providerChips.addView(mutedText(getString(about)), lp(bottom = 7))
         }
 
         // Contextual config panel for ONLY the chosen provider.
@@ -1820,6 +1878,56 @@ class MainActivity : Activity() {
     // ---- Segmented Voice & TTS Controls ----
 
     private fun renderVoiceControls() {
+        responseStyleBar.removeAllViews()
+        listOf(
+            "natural" to R.string.style_natural,
+            "direct" to R.string.style_direct,
+            "professional" to R.string.style_professional,
+        ).forEach { (id, labelRes) ->
+            responseStyleBar.addView(segmentBtn(getString(labelRes), prefs.responseStyle == id) {
+                prefs.responseStyle = id
+                AgentService.instance?.applySettings()
+                renderVoiceControls()
+            })
+        }
+        responseStyleHint.text = getString(when (prefs.responseStyle) {
+            "direct" -> R.string.hint_style_direct
+            "professional" -> R.string.hint_style_professional
+            else -> R.string.hint_style_natural
+        })
+
+        responseLengthBar.removeAllViews()
+        listOf(
+            "brief" to R.string.length_brief,
+            "balanced" to R.string.length_balanced,
+            "detailed" to R.string.length_detailed,
+        ).forEach { (id, labelRes) ->
+            responseLengthBar.addView(segmentBtn(getString(labelRes), prefs.responseLength == id) {
+                prefs.responseLength = id
+                AgentService.instance?.applySettings()
+                renderVoiceControls()
+            })
+        }
+        responseLengthHint.text = getString(when (prefs.responseLength) {
+            "brief" -> R.string.hint_length_brief
+            "detailed" -> R.string.hint_length_detailed
+            else -> R.string.hint_length_balanced
+        })
+
+        voiceSpeedBar.removeAllViews()
+        val speedChoices = listOf(0.9f, 1.0f, 1.1f, 1.2f, 1.3f)
+        speedChoices.forEach { speed ->
+            voiceSpeedBar.addView(segmentBtn(
+                String.format(Locale.US, "%.1fx", speed),
+                kotlin.math.abs(prefs.voiceSpeed - speed) < 0.025f
+            ) {
+                prefs.voiceSpeed = speed
+                AgentService.instance?.voice?.tts?.applyVoiceSettings()
+                renderVoiceControls()
+            })
+        }
+        voiceSpeedHint.text = getString(R.string.hint_voice_speed)
+
         micBar.removeAllViews()
         listOf(
             "smart" to getString(R.string.mic_smart),
@@ -1909,6 +2017,11 @@ class MainActivity : Activity() {
                 renderVoiceControls()
             })
         }
+        ttsHint.text = getString(when (prefs.ttsMode) {
+            "gemini_tts" -> R.string.hint_tts_gemini
+            "system" -> R.string.hint_tts_system
+            else -> R.string.hint_tts_off
+        })
         ttsExtra.removeAllViews()
         if (prefs.provider == "gemini_live" || prefs.ttsMode == "gemini_tts") {
             val voices = listOf(
@@ -1968,6 +2081,22 @@ class MainActivity : Activity() {
 
     // ---- Compact Permission Rows ----
 
+    private fun openLiveCamera() {
+        if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+            startActivity(Intent(this, CameraVisionActivity::class.java))
+        } else if (prefs.cameraPermissionAsked && !shouldShowRequestPermissionRationale(Manifest.permission.CAMERA)) {
+            AlertDialog.Builder(this, dialogTheme)
+                .setTitle(R.string.label_live_camera_permission)
+                .setMessage(R.string.camera_permission_denied)
+                .setPositiveButton(R.string.btn_open_app_settings) { _, _ -> openAppInfo() }
+                .setNegativeButton(R.string.btn_cancel, null)
+                .show()
+        } else {
+            prefs.cameraPermissionAsked = true
+            requestPermissions(arrayOf(Manifest.permission.CAMERA), REQ_CAMERA)
+        }
+    }
+
     private fun renderPermissions() {
         permList.removeAllViews()
         optionalPermList.removeAllViews()
@@ -1977,19 +2106,24 @@ class MainActivity : Activity() {
         val assist = getSystemService(RoleManager::class.java)?.isRoleHeld(RoleManager.ROLE_ASSISTANT) == true
         val notif = PhoneBrain.isEnabled(this)
 
-        permList.addView(accessRow(getString(R.string.perm_accessibility), access) {
-            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-        })
+        permList.addView(accessRow(
+            getString(R.string.perm_accessibility), access, getString(R.string.hint_accessibility_permission)
+        ) { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) })
         permList.addView(divider())
-        permList.addView(accessRow(getString(R.string.perm_microphone), mic) {
-            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1)
-        })
+        permList.addView(accessRow(
+            getString(R.string.perm_microphone), mic, getString(R.string.hint_microphone_permission)
+        ) { requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQ_SETUP_MIC) })
         permList.addView(divider())
-        permList.addView(accessRow(getString(R.string.perm_battery), battery) {
-            requestUnrestrictedBattery()
-        })
+        permList.addView(accessRow(
+            getString(R.string.perm_battery), battery, getString(R.string.hint_battery_permission)
+        ) { requestUnrestrictedBattery() })
 
-        optionalPermList.addView(accessRow(getString(R.string.allow_screens), prefs.screenshotConsent) {
+        val camera = checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+        optionalPermList.addView(accessRow(
+            getString(R.string.label_live_camera_permission), camera, getString(R.string.hint_camera_permission)
+        ) { openLiveCamera() })
+        optionalPermList.addView(divider())
+        optionalPermList.addView(accessRow(getString(R.string.allow_screens), prefs.screenshotConsent, getString(R.string.hint_screens_permission)) {
             if (prefs.screenshotConsent) {
                 prefs.screenshotConsent = false
                 AgentService.instance?.takeIf { it.sessionOn && prefs.provider == "skydive" }?.endSession("permission revoked")
@@ -2001,14 +2135,14 @@ class MainActivity : Activity() {
             }
         })
         optionalPermList.addView(divider())
-        optionalPermList.addView(accessRow(getString(R.string.perm_assistant), assist) {
+        optionalPermList.addView(accessRow(getString(R.string.perm_assistant), assist, getString(R.string.hint_assistant_permission)) {
             val rm = getSystemService(RoleManager::class.java)
             if (rm != null && rm.isRoleAvailable(RoleManager.ROLE_ASSISTANT)) {
                 startActivityForResult(rm.createRequestRoleIntent(RoleManager.ROLE_ASSISTANT), 42)
             } else startActivity(Intent(Settings.ACTION_VOICE_INPUT_SETTINGS))
         })
         optionalPermList.addView(divider())
-        optionalPermList.addView(accessRow(getString(R.string.perm_notifications), notif) {
+        optionalPermList.addView(accessRow(getString(R.string.perm_notifications), notif, getString(R.string.hint_notifications_permission)) {
             startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
         })
     }
@@ -2548,36 +2682,50 @@ class MainActivity : Activity() {
         setOnClickListener { onClick() }
     }
 
-    private fun accessRow(title: String, enabled: Boolean, onClick: () -> Unit) = LinearLayout(this).apply {
-        orientation = LinearLayout.HORIZONTAL
-        gravity = Gravity.CENTER_VERTICAL
-        setPadding(dp(2f), dp(11f), dp(2f), dp(11f))
+    private fun accessRow(title: String, enabled: Boolean, description: String? = null, onClick: () -> Unit) = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(2f), dp(10f), dp(2f), dp(10f))
         setOnClickListener { onClick() }
-        addView(TextView(this@MainActivity).apply {
-            textAlignment = View.TEXT_ALIGNMENT_VIEW_START
-                text = title; textSize = 14f; setTextColor(textPrimary)
-            layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
-        })
-        addView(TextView(this@MainActivity).apply {
-            text = getString(if (enabled) R.string.status_on else R.string.btn_enable)
-            textSize = 12.5f
-            setTypeface(typeface, Typeface.BOLD)
-            setTextColor(if (enabled) accentGreen else accentBlueDeep)
-        })
+        val line = LinearLayout(this@MainActivity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(TextView(this@MainActivity).apply {
+                textAlignment = View.TEXT_ALIGNMENT_VIEW_START
+                text = title
+                textSize = 14f
+                setTextColor(textPrimary)
+                layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+            })
+            addView(TextView(this@MainActivity).apply {
+                text = getString(if (enabled) R.string.status_on else R.string.btn_enable)
+                textSize = 12.5f
+                setTypeface(typeface, Typeface.BOLD)
+                setTextColor(if (enabled) accentGreen else accentBlueDeep)
+            })
+        }
+        addView(line)
+        if (!description.isNullOrBlank()) addView(mutedText(description), lp(top = 2))
     }
 
-    private fun switchRow(title: String, checked: Boolean, onChange: (Boolean) -> Unit) = LinearLayout(this).apply {
-        orientation = LinearLayout.HORIZONTAL
-        gravity = Gravity.CENTER_VERTICAL
+    private fun switchRow(title: String, checked: Boolean, description: String? = null, onChange: (Boolean) -> Unit) = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
         setPadding(dp(2f), dp(6f), dp(2f), dp(6f))
-        addView(TextView(this@MainActivity).apply {
-            text = title; textSize = 14f; setTextColor(textPrimary)
-            layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
-        })
-        addView(Switch(this@MainActivity).apply {
-            isChecked = checked
-            setOnCheckedChangeListener { _, v -> onChange(v) }
-        })
+        val line = LinearLayout(this@MainActivity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(TextView(this@MainActivity).apply {
+                text = title
+                textSize = 14f
+                setTextColor(textPrimary)
+                layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+            })
+            addView(Switch(this@MainActivity).apply {
+                isChecked = checked
+                setOnCheckedChangeListener { _, v -> onChange(v) }
+            })
+        }
+        addView(line)
+        if (!description.isNullOrBlank()) addView(mutedText(description), lp(top = 1))
     }
 
     private fun cleanInput(hint: String, value: String, secret: Boolean = false) = EditText(this).apply {
@@ -2619,10 +2767,27 @@ class MainActivity : Activity() {
 
     private val shareRequest = ShareRequest()
 
-    private companion object {
+    companion object {
+        @Volatile private var activeActivity: MainActivity? = null
+
+        fun updateVoiceLevel(level: Float) {
+            val activity = activeActivity ?: return
+            activity.runOnUiThread {
+                if (activeActivity === activity) activity.voiceFlowView.setAudioLevel(level)
+            }
+        }
+
+        fun updateVoiceActivity(listening: Boolean, speaking: Boolean) {
+            val activity = activeActivity ?: return
+            activity.runOnUiThread {
+                if (activeActivity === activity) activity.voiceFlowView.setVoiceActivity(listening, speaking)
+            }
+        }
+
         const val REQ_MIC_AND_START = 101
         const val REQ_SETUP_MIC = 102
         const val REQ_MEDIA_PROJECTION = 103
+        const val REQ_CAMERA = 104
         const val STATE_SHOWING_SETTINGS = "showing_settings"
     }
 }

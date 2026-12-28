@@ -30,6 +30,9 @@ object ModelPrompts {
         languageMode: String = VoiceLanguages.DEFAULT_CODE,
         quietAfterActions: Boolean = true,
         yoloMode: Boolean = false,
+        responseStyle: String = "natural",
+        responseLength: String = "balanced",
+        voiceSpeedPercent: Int = 112,
     ): String {
         val normalized = VoiceLanguages.normalize(languageMode)
         val providerPrompt = when (profile) {
@@ -41,7 +44,7 @@ object ModelPrompts {
             ModelPromptProfile.GEMINI_FLASH -> geminiFlashPrompt(normalized, yoloMode)
             ModelPromptProfile.CLAUDE -> claudePrompt(normalized, yoloMode)
         }
-        return providerPrompt + "\n\n" + JarvisPersona.systemRules(normalized)
+        return providerPrompt + "\n\n" + JarvisPersona.systemRules(normalized, responseStyle, responseLength, voiceSpeedPercent)
     }
 
     fun systemPrompt(
@@ -49,7 +52,13 @@ object ModelPrompts {
         languageMode: String = VoiceLanguages.DEFAULT_CODE,
         quietAfterActions: Boolean = true,
         yoloMode: Boolean = false,
-    ): String = systemPrompt(ModelPromptProfile.fromProvider(provider), languageMode, quietAfterActions, yoloMode)
+        responseStyle: String = "natural",
+        responseLength: String = "balanced",
+        voiceSpeedPercent: Int = 112,
+    ): String = systemPrompt(
+        ModelPromptProfile.fromProvider(provider), languageMode, quietAfterActions, yoloMode,
+        responseStyle, responseLength, voiceSpeedPercent
+    )
 
     // ---- Live Tool Descriptions (Single Source of Truth — Never Duplicated in System Prompt) ----
 

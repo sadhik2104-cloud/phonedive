@@ -545,7 +545,20 @@ class AgentService : AccessibilityService(), Voice.Listener {
     }
 
     override fun onLevel(rms: Float) {
-        if (!wakeAsrActive) overlay.level(rms)
+        if (!wakeAsrActive) {
+            overlay.level(rms)
+            MainActivity.updateVoiceLevel(rms)
+        }
+    }
+
+    override fun onAssistantSpeaking(speaking: Boolean) {
+        overlay.voiceActivity(speaking)
+        MainActivity.updateVoiceActivity(voice.listening, speaking)
+    }
+
+    override fun onAssistantAudioLevel(level: Float) {
+        overlay.level(level)
+        MainActivity.updateVoiceLevel(level)
     }
 
     override fun onSpeechEnd() {
@@ -553,6 +566,7 @@ class AgentService : AccessibilityService(), Voice.Listener {
     }
 
     override fun onListening(on: Boolean, followUp: Boolean) {
+        MainActivity.updateVoiceActivity(on, voice.tts.speaking)
         if (!sessionOn || agent.busy || agent.waiting || memory.isRecording || wakeGreetingActive) return
         if (wakeAsrActive) {
             overlay.state(AgentState.WAKE)

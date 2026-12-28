@@ -6,6 +6,7 @@ import android.media.AudioFormat
 import android.media.AudioTrack
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.util.Base64
@@ -39,7 +40,12 @@ class TtsEngine(private val context: Context, private val prefs: Prefs) {
     private var activeTrack: AudioTrack? = null
 
     @Volatile var speaking = false
-        private set
+        private set(value) {
+            field = value
+            main.post { onSpeakingChanged?.invoke(value) }
+        }
+    @Volatile var onSpeakingChanged: ((Boolean) -> Unit)? = null
+    @Volatile var onAudioLevelChanged: ((Float) -> Unit)? = null
     private var onDone: (() -> Unit)? = null
 
     init { initSystemTts() }
@@ -52,15 +58,42 @@ class TtsEngine(private val context: Context, private val prefs: Prefs) {
         activeEnginePkg = pkg
         val listener = TextToSpeech.OnInitListener { status ->
             sysReady = status == TextToSpeech.SUCCESS
-            if (sysReady) sysTts?.setSpeechRate(1.08f)
+            if (sysReady) sysTts?.setSpeechRate(prefs.voiceSpeed)
         }
         sysTts = if (pkg.isNotEmpty()) TextToSpeech(context, listener, pkg) else TextToSpeech(context, listener)
         sysTts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(id: String?) {}
-            override fun onDone(id: String?) { finish() }
+            override fun onAudioAvailable(id: String?, audio: ByteArray?) {
+                if (audio != null && audio.size >= 2) {
+                    val level = pcmLevel(audio, 0, audio.size)
+                    onAudioLevelChanged?.let { callback -> main.post { callback(level) } }
+                }
+            }
+            override fun onDone(id: String?) {
+                onAudioLevelChanged?.let { callback -> main.post { callback(0f) } }
+                finish()
+            }
             @Deprecated("Deprecated in Java") override fun onError(id: String?) { finish() }
             override fun onStop(id: String?, interrupted: Boolean) { finish() }
         })
+    }
+
+    fun applyVoiceSettings() {
+        main.post { if (sysReady) runCatching { sysTts?.setSpeechRate(prefs.voiceSpeed) } }
+    }
+
+    private fun pcmLevel(data: ByteArray, offset: Int, length: Int): Float {
+        var sum = 0.0
+        var count = 0
+        var i = offset
+        val end = (offset + length).coerceAtMost(data.size - 1)
+        while (i < end) {
+            val sample = ((data[i + 1].toInt() shl 8) or (data[i].toInt() and 0xff)).toShort().toInt()
+            sum += sample.toDouble() * sample.toDouble()
+            count++
+            i += 2
+        }
+        return if (count == 0) 0f else (kotlin.math.sqrt(sum / count) / 32768.0).toFloat().coerceIn(0f, 1f)
     }
 
     /** Lists all installed Android TTS engines (including Sherpa-ONNX offline Jordanian Arabic if installed). */
@@ -106,6 +139,7 @@ class TtsEngine(private val context: Context, private val prefs: Prefs) {
         runCatching { activeTrack?.stop(); activeTrack?.release() }; activeTrack = null
         runCatching { sysTts?.stop() }
         speaking = false
+        onAudioLevelChanged?.let { callback -> main.post { callback(0f) } }
         onDone = null
     }
 
@@ -188,12 +222,31 @@ class TtsEngine(private val context: Context, private val prefs: Prefs) {
             .setTransferMode(AudioTrack.MODE_STATIC)
             .build()
         activeTrack = track
-        track.write(pcm, offset, len)
-        track.play()
-        // Wait for playback duration (~bytes / 48000 sec).
-        val ms = (len * 1000L) / (rate * 2L) + 120L
-        Thread.sleep(ms.coerceAtMost(30_000L))
-        runCatching { track.stop(); track.release() }
-        if (activeTrack === track) activeTrack = null
+        try {
+            track.write(pcm, offset, len)
+            track.play()
+            // Follow the actual PCM samples as the speaker plays them, so the avatar reacts to
+            // the spoken voice instead of running a decorative animation at a fixed speed.
+            var lastLevelAt = 0L
+            val totalFrames = len / 2L
+            val startedAt = SystemClock.uptimeMillis()
+            while (track.playState == AudioTrack.PLAYSTATE_PLAYING) {
+                val playedFrames = track.playbackHeadPosition.toLong() and 0xFFFFFFFFL
+                val sampleStart = (offset + playedFrames * 2L).toInt().coerceAtMost(pcm.size)
+                val now = SystemClock.uptimeMillis()
+                if (sampleStart < offset + len && now - lastLevelAt >= 36L) {
+                    val sampleCount = minOf(4096, offset + len - sampleStart)
+                    val level = pcmLevel(pcm, sampleStart, sampleCount)
+                    onAudioLevelChanged?.let { callback -> main.post { callback(level) } }
+                    lastLevelAt = now
+                }
+                if (playedFrames >= totalFrames || now - startedAt > 31_000L) break
+                Thread.sleep(24L)
+            }
+        } finally {
+            onAudioLevelChanged?.let { callback -> main.post { callback(0f) } }
+            runCatching { if (track.playState == AudioTrack.PLAYSTATE_PLAYING) track.stop(); track.release() }
+            if (activeTrack === track) activeTrack = null
+        }
     }
 }

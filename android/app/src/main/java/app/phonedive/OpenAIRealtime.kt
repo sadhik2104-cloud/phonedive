@@ -59,7 +59,12 @@ object LivePrompt {
         quietAfterActions: Boolean,
         languageMode: String,
         yoloMode: Boolean = false,
-    ): String = ModelPrompts.systemPrompt(profile, languageMode, quietAfterActions, yoloMode)
+        responseStyle: String = "natural",
+        responseLength: String = "balanced",
+        voiceSpeedPercent: Int = 112,
+    ): String = ModelPrompts.systemPrompt(
+        profile, languageMode, quietAfterActions, yoloMode, responseStyle, responseLength, voiceSpeedPercent
+    )
 
     const val READ_SCREEN_DESC = ModelPrompts.READ_SCREEN_DESC
     const val LIST_APPS_DESC = ModelPrompts.LIST_APPS_DESC
@@ -338,7 +343,10 @@ class OpenAIRealtimeClient(
     }
 
     private fun buildSessionUpdate(): String {
-        val sys = LivePrompt.systemInstruction(ModelPromptProfile.OPENAI_REALTIME, svc.prefs.quietAfterActions, svc.prefs.languageMode, svc.prefs.yoloMode) +
+        val sys = LivePrompt.systemInstruction(
+            ModelPromptProfile.OPENAI_REALTIME, svc.prefs.quietAfterActions, svc.prefs.languageMode, svc.prefs.yoloMode,
+            svc.prefs.responseStyle, svc.prefs.responseLength, (svc.prefs.voiceSpeed * 100f).toInt()
+        ) +
             conversationContext().let { if (it.isEmpty()) "" else "\n\n$it" }
         val tools = JSONArray()
             .put(JSONObject()

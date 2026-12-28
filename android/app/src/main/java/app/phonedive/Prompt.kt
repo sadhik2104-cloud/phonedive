@@ -48,8 +48,17 @@ class Task(
 }
 
 object Prompt {
-    fun systemPrompt(provider: String = "chatgpt", languageMode: String, yoloMode: Boolean = false): String =
-        ModelPrompts.systemPrompt(provider = provider, languageMode = languageMode, yoloMode = yoloMode)
+    fun systemPrompt(
+        provider: String = "chatgpt",
+        languageMode: String,
+        yoloMode: Boolean = false,
+        responseStyle: String = "natural",
+        responseLength: String = "balanced",
+        voiceSpeedPercent: Int = 112,
+    ): String = ModelPrompts.systemPrompt(
+        provider = provider, languageMode = languageMode, yoloMode = yoloMode,
+        responseStyle = responseStyle, responseLength = responseLength, voiceSpeedPercent = voiceSpeedPercent
+    )
 
     fun systemPrompt(languageMode: String): String =
         systemPrompt(provider = "chatgpt", languageMode = languageMode)

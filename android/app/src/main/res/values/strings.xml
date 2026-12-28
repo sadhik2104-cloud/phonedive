@@ -87,7 +87,8 @@
     <string name="lang_arabic">العربية</string>
     <string name="lang_auto">Auto</string>
     <string name="section_model">MODEL</string>
-    <string name="section_voice">VOICE</string>
+    <string name="section_voice">VOICE &amp; CONVERSATION</string>
+    <string name="settings_guide_intro">Settings guide: each item explains what it changes. Your choices are saved on this phone and can be changed at any time.</string>
     <string name="section_required_access">REQUIRED ACCESS &amp; KEEP-ALIVE</string>
     <string name="section_optional_shortcuts">OPTIONAL SHORTCUTS</string>
     <string name="advanced_toggle_closed">Routines, Notes &amp; Options ▾</string>
@@ -186,6 +187,22 @@
     <string name="effort_none">None</string>
 
     <!-- Voice & Speech -->
+    <string name="label_response_style">How JARVIS talks</string>
+    <string name="style_natural">Natural</string>
+    <string name="style_direct">Direct</string>
+    <string name="style_professional">Professional</string>
+    <string name="hint_style_natural">Conversational and attentive, with natural wording and context-aware replies. This does not make the AI human.</string>
+    <string name="hint_style_direct">Gives the answer first and keeps explanations focused.</string>
+    <string name="hint_style_professional">Uses clear, polished and respectful language.</string>
+    <string name="label_response_length">Answer detail</string>
+    <string name="length_brief">Brief</string>
+    <string name="length_balanced">Balanced</string>
+    <string name="length_detailed">Detailed</string>
+    <string name="hint_length_brief">Short replies for simple requests; adds detail when needed for safety or a multi-step job.</string>
+    <string name="hint_length_balanced">Short for simple questions and fuller explanations for complex tasks.</string>
+    <string name="hint_length_detailed">Explains steps and assumptions more fully. This may take longer to speak.</string>
+    <string name="label_voice_speed">Speaking speed</string>
+    <string name="hint_voice_speed">Applies to Android/Sherpa spoken replies. Live Gemini/OpenAI voice pace is guided by the selected conversation style and provider.</string>
     <string name="label_listening">Listening</string>
     <string name="mic_smart">Smart</string>
     <string name="mic_smart_full">Smart PTT</string>
@@ -220,11 +237,26 @@
     <string name="tts_gemini">Gemini</string>
     <string name="tts_system">System</string>
     <string name="link_offline_voice">Get offline voice engine (Sherpa-ONNX) ↗</string>
+    <string name="switch_voice_flow">Show voice flow animation</string>
+    <string name="hint_voice_flow">Displays flowing waves while you speak or JARVIS replies. Microphone and supported speech levels animate the waves.</string>
     <string name="switch_volume_ptt">Volume Down push-to-talk</string>
+    <string name="hint_volume_ptt">Hold Volume Down to speak in Smart mode. Turn this off to use only the on-screen control.</string>
+    <string name="hint_tts_off">Spoken replies are disabled. Responses appear as text; tap Speak to read one aloud.</string>
+    <string name="hint_tts_gemini">Uses Gemini neural speech for natural spoken replies. Requires a saved Gemini API key and internet.</string>
+    <string name="hint_tts_system">Uses the selected Android or installed offline TTS engine. Voice quality and languages depend on the engine installed on this phone.</string>
     <string name="switch_quiet_after_actions">Quiet after actions</string>
     <string name="hint_quiet_after_actions">Gemini stays quiet during actions and can ask for clarification.</string>
 
     <!-- Permissions, Capabilities, Routines & Notes -->
+    <string name="label_live_camera_permission">Live Camera permission</string>
+    <string name="camera_permission_denied">Camera permission was not granted. Allow it in Android App Settings to use Live Camera.</string>
+    <string name="hint_accessibility_permission">Required for JARVIS to read supported screen controls and tap, type or scroll when you ask.</string>
+    <string name="hint_microphone_permission">Required for voice commands. You can still use Type Only without microphone permission.</string>
+    <string name="hint_battery_permission">Helps Android keep the voice and phone-control service running in the background. It may use more battery.</string>
+    <string name="hint_camera_permission">Allows the Live Camera screen to show a preview and detect common objects on-device. Camera frames are not uploaded by this detector.</string>
+    <string name="hint_screens_permission">Allows selected AI sessions to share screenshots or a live screen when you explicitly start sharing.</string>
+    <string name="hint_assistant_permission">Optional shortcut: launch JARVIS with the Assistant button or power-button gesture, where supported.</string>
+    <string name="hint_notifications_permission">Optional access for reading selected notifications such as OTP alerts. Enable only when you need it.</string>
     <string name="perm_accessibility">Accessibility Controls</string>
     <string name="perm_microphone">Microphone</string>
     <string name="perm_battery">Unrestricted Battery (keep alive)</string>
@@ -233,6 +265,10 @@
     <string name="status_on">On</string>
     <string name="btn_enable">Enable</string>
     <string name="cap_teleport">Intent Teleportation</string>
+    <string name="hint_teleport">Uses Android app links and direct intents to jump to supported apps, settings pages and destinations faster than manual navigation.</string>
+    <string name="hint_som">Adds numbered visual markers to screenshots when the screen is difficult to interpret. Uses extra image processing.</string>
+    <string name="hint_macro">Replays routines that you explicitly recorded. Review and remove saved routines in the Routines section.</string>
+    <string name="hint_brain">Enables the optional notification and clipboard context features. Android permissions are still required.</string>
     <string name="cap_som">960px Vision + Set-of-Marks</string>
     <string name="cap_macro">Routine Replay</string>
     <string name="cap_brain">Notifications &amp; Clipboard</string>

@@ -34,11 +34,16 @@ class Voice(private val context: Context, private val prefs: Prefs, private val 
         fun onLevel(rms: Float)
         fun onListening(on: Boolean, followUp: Boolean)
         fun onSpeechEnd() {}
+        fun onAssistantSpeaking(speaking: Boolean) {}
+        fun onAssistantAudioLevel(level: Float) {}
         fun onVoiceProblem(message: String)
     }
 
     private val main = Handler(Looper.getMainLooper())
-    val tts = TtsEngine(context, prefs)
+    val tts = TtsEngine(context, prefs).also { engine ->
+        engine.onSpeakingChanged = { listener.onAssistantSpeaking(it) }
+        engine.onAudioLevelChanged = { listener.onAssistantAudioLevel(it) }
+    }
     private var recognizer: SpeechRecognizer? = null
     private var onDevice = prefs.onDeviceSpeech
     @Volatile private var wanted = false
