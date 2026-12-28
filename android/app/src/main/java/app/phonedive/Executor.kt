@@ -760,7 +760,8 @@ class Executor(private val svc: AgentService) {
         }
         val rowPool = resultsObs.elements.filter { el ->
             !el.editable && el.role != "text" && "disabled" !in el.flags &&
-                resultsObs.gridY(el.bounds.centerY()) in 120..850 && el.label.isNotBlank()
+                resultsObs.gridY(el.bounds.centerY()) in 120..850 &&
+                isExactContactName(el.label, target)
         }
         val resolved = TargetResolver.resolve(
             query = target,
@@ -808,10 +809,20 @@ class Executor(private val svc: AgentService) {
         }
     }
 
-    private fun isExactContactHeader(label: String, target: String): Boolean {
-        val actual = Words.norm(label)
-        val expected = Words.norm(target)
-        return actual == expected || actual.startsWith("$expected ")
+    private fun isExactContactHeader(label: String, target: String): Boolean =
+        isExactContactName(label, target)
+
+    /** Permits only known WhatsApp status suffixes, never another person's longer name. */
+    private fun isExactContactName(label: String, target: String): Boolean {
+        val actual = Words.norm(label).trim()
+        val expected = Words.norm(target).trim()
+        if (actual == expected) return true
+        val suffix = actual.removePrefix("$expected ").takeIf { actual.startsWith("$expected ") } ?: return false
+        val allowedStatus = listOf(
+            "online", "last seen", "typing", "recording", "business account",
+            "tap here for contact info", "view profile"
+        )
+        return allowedStatus.any { suffix == it || suffix.startsWith("$it ") }
     }
     /**
      * Fast voice routes for JARVIS-native tools. Specific names avoid stealing the user's
