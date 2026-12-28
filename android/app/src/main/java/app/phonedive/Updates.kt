@@ -10,11 +10,12 @@ object Updates {
     const val CHECK_EVERY_MS = 12 * 60 * 60_000L
     private const val LATEST_URL = "https://github.com/sadhik2104-cloud/phonedive/releases/latest"
 
-    /** The newest version, such as "1.2.0", or null without an answer. Read the final URL because OkHttp follows GitHub redirects automatically. */
+    /** The newest version, such as "1.2.0", or null without an answer. Read the Location header because the shared auth client deliberately disables automatic redirects. */
     suspend fun latest(): String? = withContext(Dispatchers.IO) {
         runCatching {
             Http.auth.newCall(Request.Builder().url(LATEST_URL).head().build()).execute().use { response ->
-                if (!response.isSuccessful) null else versionIn(response.request.url.toString())
+                versionIn(response.header("Location"))
+                    ?: if (response.isSuccessful) versionIn(response.request.url.toString()) else null
             }
         }.getOrNull()
     }
