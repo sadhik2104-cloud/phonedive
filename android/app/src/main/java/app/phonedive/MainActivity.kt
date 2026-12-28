@@ -323,7 +323,7 @@ class MainActivity : Activity() {
         )
         cockpitMain.addView(localToolsRow, lp(bottom = 8))
 
-        // Direct shortcuts for live research and Telegram, sized for one-handed phone use.
+        // Direct live-research shortcut, sized for one-handed phone use.
         val onlineToolsRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
@@ -341,19 +341,7 @@ class MainActivity : Activity() {
                     }
                 }
             },
-            LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(6f) }
-        )
-        onlineToolsRow.addView(
-            pillButton("TELEGRAM", accentGreen) {
-                val launch = packageManager.getLaunchIntentForPackage("org.telegram.messenger")
-                    ?: packageManager.getLaunchIntentForPackage("org.thunderdog.challegram")
-                if (launch == null) {
-                    Toast.makeText(this@MainActivity, "Telegram is not installed", Toast.LENGTH_SHORT).show()
-                } else {
-                    startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                }
-            },
-            LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(6f) }
+            LinearLayout.LayoutParams(-1, -2)
         )
         cockpitMain.addView(onlineToolsRow, lp(bottom = 14))
 
