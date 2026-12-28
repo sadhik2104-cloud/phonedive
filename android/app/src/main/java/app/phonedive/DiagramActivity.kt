@@ -15,6 +15,7 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import android.view.View
+import android.view.WindowInsets
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -28,6 +29,11 @@ import kotlin.math.sin
 class DiagramActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            window.setDecorFitsSystemWindows(false)
+            window.insetsController?.hide(WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars())
+            window.insetsController?.systemBarsBehavior = android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        }
         val raw = intent.getStringExtra(EXTRA_SCENE).orEmpty()
         val spec = DiagramSpecParser.parse(raw)
         if (spec == null) {
@@ -162,6 +168,9 @@ private class DiagramCanvasView(context: Context, private val spec: DiagramSpec)
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         canvas.drawColor(Color.rgb(248, 249, 253))
+        // Gentle automatic turntable rotation. A one-finger drag still provides direct control.
+        yaw += 0.0022f
+        postInvalidateDelayed(40L)
         val w = width.toFloat()
         val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
