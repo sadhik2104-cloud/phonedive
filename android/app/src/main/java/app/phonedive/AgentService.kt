@@ -527,7 +527,7 @@ class AgentService : AccessibilityService(), Voice.Listener {
             overlay.hide()
         }
         val assistant = PhoneDiveVoiceInteractionService.instance
-        if (assistant != null) assistant.startNovaListener()
+        if (assistant != null && reason != "notification") assistant.startNovaListener()
         else stopService(Intent(this, VoiceService::class.java))
         TileService.requestListeningState(this, ComponentName(this, StartTile::class.java))
         L.i(TAG, "session ended ($reason)")
