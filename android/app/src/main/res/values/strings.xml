@@ -240,7 +240,7 @@
     <string name="switch_voice_flow">Show voice flow animation</string>
     <string name="hint_voice_flow">Displays flowing waves while you speak or JARVIS replies. Microphone and supported speech levels animate the waves.</string>
     <string name="switch_volume_ptt">Volume Down push-to-talk</string>
-    <string name="hint_volume_ptt">Hold the phone's Volume Down button to speak in Smart mode. Turn this off to use only the on-screen control.</string>
+    <string name="hint_volume_ptt">Hold Volume Down to speak in Smart mode. Turn this off to use only the on-screen control.</string>
     <string name="hint_tts_off">Spoken replies are disabled. Responses appear as text; tap Speak to read one aloud.</string>
     <string name="hint_tts_gemini">Uses Gemini neural speech for natural spoken replies. Requires a saved Gemini API key and internet.</string>
     <string name="hint_tts_system">Uses the selected Android or installed offline TTS engine. Voice quality and languages depend on the engine installed on this phone.</string>
@@ -255,7 +255,7 @@
     <string name="hint_battery_permission">Helps Android keep the voice and phone-control service running in the background. It may use more battery.</string>
     <string name="hint_camera_permission">Allows the Live Camera screen to show a preview and detect common objects on-device. Camera frames are not uploaded by this detector.</string>
     <string name="hint_screens_permission">Allows selected AI sessions to share screenshots or a live screen when you explicitly start sharing.</string>
-    <string name="hint_assistant_permission">Optional shortcut: lets you launch JARVIS with the phone's Assistant button or power-button gesture where supported.</string>
+    <string name="hint_assistant_permission">Optional shortcut: launch JARVIS with the Assistant button or power-button gesture, where supported.</string>
     <string name="hint_notifications_permission">Optional access for reading selected notifications such as OTP alerts. Enable only when you need it.</string>
     <string name="perm_accessibility">Accessibility Controls</string>
     <string name="perm_microphone">Microphone</string>
