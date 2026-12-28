@@ -201,7 +201,9 @@ class Agent(private val svc: AgentService) {
 
     fun onSpeechStart() {
         if (!busy && reply == null) svc.overlay.state(AgentState.HEARING)
-        if (!busy && reply == null && prefetch == null) prefetch = scope.async { look(null, 1) }
+        // Prefetch only the accessibility tree while the user speaks. Screenshot capture is
+        // deferred until the final request proves it needs visual understanding.
+        if (!busy && reply == null && prefetch == null) prefetch = scope.async { svc.screen.tree() }
     }
 
     fun onSpeech(raw: String, final: Boolean, nearField: Boolean) {
@@ -239,6 +241,8 @@ class Agent(private val svc: AgentService) {
                 QuickCommand.Quiet -> { setSpokenQuiet(true); return }
                 QuickCommand.Talk -> { setSpokenQuiet(false); return }
                 QuickCommand.Status -> { announceStatus(); return }
+                QuickCommand.MediaPause -> { controlActiveMedia(play = false); return }
+                QuickCommand.MediaPlay -> { controlActiveMedia(play = true); return }
                 else -> {}
             }
             // Anti-hijack rule: ignore distant room speech while a task is actively running!
@@ -572,6 +576,14 @@ class Agent(private val svc: AgentService) {
                 announceStatus()
                 return true
             }
+            QuickCommand.MediaPause -> {
+                controlActiveMedia(play = false)
+                return true
+            }
+            QuickCommand.MediaPlay -> {
+                controlActiveMedia(play = true)
+                return true
+            }
             QuickCommand.Home -> { runInstant(listOf("home")); return true }
             QuickCommand.Back -> { runInstant(listOf("back")); return true }
             QuickCommand.ScrollDown -> { runInstant(listOf("scroll down")); return true }
@@ -591,6 +603,24 @@ class Agent(private val svc: AgentService) {
                 return true
             }
         }
+    }
+
+    private fun controlActiveMedia(play: Boolean) {
+        val result = Teleport.controlActiveMedia(svc, play)
+        log("media ${if (play) "play" else "pause"} -> ${result.note}")
+        if (!result.ok) svc.voice.say(
+            if (play) "இப்போது media player-ஐத் தொடங்க முடியவில்லை." else "இப்போது video-வை pause செய்ய முடியவில்லை."
+        )
+    }
+
+    private fun isLikelyAnswerOnlyQuestion(raw: String): Boolean {
+        val text = Words.norm(raw)
+        if (text.isBlank()) return false
+        // A question requesting a device action is not an answer-only question.
+        val action = Regex("^(?:(?:can you|could you|would you|please|how to)\\s+)?(open|launch|play|pause|stop|send|message|type|tap|click|search|find|install|download|set|create|delete|call|navigate|افتح|شغل|وقف|ابعت|ارسل|اكتب|ابحث)\\b")
+        if (action.containsMatchIn(text)) return false
+        return Regex("^(what|who|why|how|when|where|is|are|am|can|could|do|does|did|will|would|should|have|has|explain|define|tell me about|compare|enna|eppadi|epdi|yen|yaar|eppo|evlo|என்ன|யார்|ஏன்|எப்படி|எதற்கு|விளக்கு|சொல்லு)\\b")
+            .containsMatchIn(text)
     }
 
     private fun pauseActiveTask() {
@@ -875,7 +905,10 @@ class Agent(private val svc: AgentService) {
         taskJournal.begin(task)
         taskRunning = true
         log("task ${task.id.take(8)} via ${p.name}: $text")
-        sayTaskProgress("சரி, இப்போ வேலையைத் தொடங்குகிறேன்.", "Okay, I'm starting your task now.", announceNow = true)
+        if (!isLikelyAnswerOnlyQuestion(text)) {
+            sayTaskProgress("சரி, இப்போ வேலையைத் தொடங்குகிறேன்.",
+                "Okay, I'm starting your task now.", announceNow = true)
+        }
         taskJob = scope.launch {
             val started = SystemClock.uptimeMillis()
             var turn = 0
@@ -1063,12 +1096,13 @@ class Agent(private val svc: AgentService) {
     /** Captures element table + crisp 960px Q78 screenshot (with Set-of-Marks when labels are sparse or stuck). */
     private suspend fun look(task: Task?, n: Int): Observation {
         val obs = svc.screen.tree()
+        val answerOnly = task?.let { isLikelyAnswerOnlyQuestion(it.text) } == true
         val wantImage = when (prefs.screenshots) {
             "always" -> true
             "never" -> false
-            else -> task == null || task.lookNext || task.stuck > 0 || obs.labelled < 6 ||
+            else -> !answerOnly && (task == null || task.lookNext || task.stuck > 0 || obs.labelled < 3 ||
                 Prompt.isVisualApp(obs.pkg, obs.app) ||
-                Prompt.drawing(task.text) || (n == 1 && Prompt.visual(task.text))
+                Prompt.drawing(task.text) || (n == 1 && Prompt.visual(task.text)))
         }
         if (wantImage) {
             val useSom = prefs.setOfMarks && (obs.labelled < 8 || (task?.stuck ?: 0) > 0)
@@ -1082,15 +1116,26 @@ class Agent(private val svc: AgentService) {
         val p = planner ?: return@coroutineScope End.STOPPED
         val t0 = SystemClock.uptimeMillis()
         svc.overlay.state(AgentState.THINKING)
-        sayTaskProgress("இப்போ screen-ஐப் பார்த்து அடுத்த படியைத் திட்டமிடுகிறேன்.",
-            "I'm checking the current screen and planning the next step.")
+        if (!isLikelyAnswerOnlyQuestion(task.text)) {
+            sayTaskProgress("இப்போ screen-ஐப் பார்த்து அடுத்த படியைத் திட்டமிடுகிறேன்.",
+                "I'm checking the current screen and planning the next step.")
+        }
         val ready = prefetch?.takeIf { n == 1 }
         prefetch = null
         var obs = ready?.let { runCatching { it.await() }.getOrNull() }
         if (obs != null && (obs.windowSerial != svc.windowSerial || t0 - obs.takenAt > 4500)) obs = null
-        if (obs != null && obs.image != null && prefs.screenshots == "auto" && obs.labelled >= 6 &&
-            !Prompt.isVisualApp(obs.pkg, obs.app) &&
-            !Prompt.drawing(task.text) && !Prompt.visual(task.text)) { obs.image = null; obs.somAnnotated = false }
+        if (obs != null) {
+            val needsImage = prefs.screenshots == "always" ||
+                (prefs.screenshots == "auto" && !isLikelyAnswerOnlyQuestion(task.text) &&
+                    (task.lookNext || task.stuck > 0 || obs.labelled < 3 ||
+                        Prompt.isVisualApp(obs.pkg, obs.app) ||
+                        Prompt.drawing(task.text) || Prompt.visual(task.text)))
+            if (needsImage && obs.image == null) obs = null
+            else if (!needsImage && prefs.screenshots == "auto") {
+                obs.image = null
+                obs.somAnnotated = false
+            }
+        }
         if (obs == null) obs = look(task, n)
         task.lookNext = false
         if (obs.app.isNotBlank()) task.lastApp = obs.app

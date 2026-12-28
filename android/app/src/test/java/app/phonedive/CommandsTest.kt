@@ -83,6 +83,26 @@ class CommandsTest {
     }
 
     @Test
+    fun mediaPlaybackCommandsAreExactAndDoNotCancelJarvisTasks() {
+        assertEquals(QuickCommand.MediaPause, QuickCommandMatcher.match("stop video"))
+        assertEquals(QuickCommand.MediaPause, QuickCommandMatcher.match("pause the video"))
+        assertEquals(QuickCommand.MediaPause, QuickCommandMatcher.match("youtube stop pannu"))
+        assertEquals(QuickCommand.MediaPlay, QuickCommandMatcher.match("play the video"))
+        assertEquals(QuickCommand.MediaPlay, QuickCommandMatcher.match("resume youtube"))
+
+        // A plain "stop" still means stop the active JARVIS task.
+        assertEquals(QuickCommand.Stop, QuickCommandMatcher.match("stop"))
+        assertNull(QuickCommandMatcher.match("stop video then open settings"))
+
+        // YouTube app launch and titled searches bypass the planner/tap pipeline.
+        assertEquals("yt_home", Teleport.matchInstant("open youtube and play video")?.cmdLine)
+        assertEquals("yt_home", Teleport.matchInstant("youtube open pannu")?.cmdLine)
+        assertEquals("yt_home", Grammar.parse("yt_home")?.verb)
+        assertNotNull(Teleport.matchInstant("play lofi beats on youtube"))
+        assertNotNull(Teleport.matchInstant("youtube la lofi beats play pannu"))
+    }
+
+    @Test
     fun rejectsProseSentencesAndTrailingGarbage() {
         assertNull(Grammar.parse("open WhatsApp and send hi"))
         assertNull(Grammar.parse("""open "WhatsApp" and say hello"""))

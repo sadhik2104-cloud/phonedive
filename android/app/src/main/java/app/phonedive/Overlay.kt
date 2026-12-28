@@ -619,7 +619,8 @@ class Overlay(private val svc: AgentService) {
         pill.target = if (rms > 1f) ((rms + 2f) / 12f).coerceIn(0f, 1f) else rms.coerceIn(0f, 1f)
         canvasView.invalidate()
     }
-    fun cursorTo(x: Float, y: Float, press: Boolean = false) = main.post { canvasView.flyTo(x, y, press) }
+    /** Pointer artwork is disabled; device actions still execute through AccessibilityService. */
+    fun cursorTo(x: Float, y: Float, press: Boolean = false) = Unit
     fun ripple(x: Float, y: Float) = main.post { canvasView.ripple(x, y) }
     fun mark(x: Float, y: Float, label: String?) = main.post { canvasView.mark(x, y, label) }
     fun box(rect: Rect, label: String?) = main.post { canvasView.box(rect, label) }
