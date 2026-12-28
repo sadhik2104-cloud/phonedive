@@ -599,7 +599,11 @@ class Executor(private val svc: AgentService) {
             return hints.any { n == it || n.startsWith("$it ") || n.contains("search") || n.contains("بحث") }
         }
         // 1. If an editable search field is already visible, replace & submit right away!
-        val existingField = obs.elements.firstOrNull { it.editable && (isSearchLabel(it.label) || obs.elements.count { e -> e.editable } == 1) }
+        val isWhatsApp = obs.pkg in setOf("com.whatsapp", "com.whatsapp.w4b")
+        val existingField = obs.elements.firstOrNull {
+            it.editable && (isSearchLabel(it.label) || it.viewId.contains("search", true) ||
+                (!isWhatsApp && obs.elements.count { e -> e.editable } == 1))
+        }
         if (existingField != null) {
             return type(Cmd("type_enter", ref = existingField.id, text = query, raw = "type_enter \"$query\" #${existingField.id}"), obs)
         }
@@ -709,52 +713,87 @@ class Executor(private val svc: AgentService) {
         return Outcome(false, "timed out waiting ${timeoutMs}ms for \"$target\"")
     }
 
-    /** Direct WhatsApp chat by number (wa.me draft) or by contact name (open WhatsApp + search + draft without sending). */
+    /** Opens a WhatsApp chat only after an exact contact match and a second verification on the chat header. */
     private suspend fun whatsapp(target: String, message: String): Outcome {
         val digits = target.filter { it.isDigit() }
         if (digits.length >= 7) return Teleport.whatsappNumber(svc, digits, message)
-        val searchRes = appSearch("WhatsApp", target)
-        if (!searchRes.ok || message.isBlank()) return searchRes
-        // Do not silently drop `message`: wait for search results, require a UNIQUE matching contact row,
-        // and type draft without sending (never guess when multiple contacts match!).
-        svc.awaitIdle(quietMs = 200, maxMs = 1100)
-        val resultsObs = svc.screen.tree(forceFresh = true)
-        val rowPool = resultsObs.elements.filter { el ->
-            !el.editable && "disabled" !in el.flags && resultsObs.gridY(el.bounds.centerY()) in 160..820 && el.label.isNotBlank()
+        val expectedPackage = svc.apps.find("WhatsApp")?.packageName ?: "com.whatsapp"
+        val before = svc.screen.tree(forceFresh = true)
+        val searchRes = if (before.pkg == expectedPackage) {
+            inAppSearch(target, before)
+        } else {
+            appSearch("WhatsApp", target)
         }
-        when (val resolved = TargetResolver.resolve(
+        if (!searchRes.ok) return searchRes
+        svc.awaitIdle(quietMs = 240, maxMs = 1400)
+
+        // Never reuse a stale row from the previous chat. Require the new search query to be visible.
+        val resultsObs = svc.screen.tree(forceFresh = true)
+        if (resultsObs.pkg != expectedPackage) {
+            return Outcome(false, "WhatsApp is not the active screen after search; no chat was opened.")
+        }
+        val queryNorm = Words.norm(target)
+        val queryVisible = resultsObs.elements.any { el ->
+            el.editable && Words.norm(el.value).contains(queryNorm)
+        }
+        if (!queryVisible) {
+            return Outcome(false, "WhatsApp search did not visibly confirm the query \"$target\". No chat was tapped; open Search and try again.")
+        }
+        val rowPool = resultsObs.elements.filter { el ->
+            !el.editable && el.role != "text" && "disabled" !in el.flags &&
+                resultsObs.gridY(el.bounds.centerY()) in 120..850 && el.label.isNotBlank()
+        }
+        val resolved = TargetResolver.resolve(
             query = target,
             candidates = rowPool,
             label = { it.label },
             enabled = { "disabled" !in it.flags },
             preferInteractive = { it.role != "text" },
-            allowSubstring = true,
-        )) {
-            is TargetResolution.Unique -> {
-                val contactRow = resolved.item
-                val tapOut = pointer(Cmd("tap", ref = contactRow.id, raw = "tap #${contactRow.id}"), resultsObs)
-                if (tapOut.ok) {
-                    svc.awaitIdle(quietMs = 200, maxMs = 1100)
-                    val chatObs = svc.screen.tree(forceFresh = true)
-                    val compose = chatObs.elements.firstOrNull { it.editable && "disabled" !in it.flags }
-                    if (compose != null) {
-                        val typed = type(Cmd("type", ref = compose.id, text = message, raw = "type \"$message\" #${compose.id}"), chatObs)
-                        if (typed.ok) {
-                            return Outcome(true, "opened WhatsApp chat with \"${contactRow.label}\" and typed draft \"${message.take(40)}\" (not sent yet)")
-                        }
-                    }
-                    return Outcome(false, "opened WhatsApp chat with \"${contactRow.label}\", but could not type \"${message.take(40)}\" — tap the message input and call `type`")
-                }
-            }
+            allowSubstring = false,
+        )
+        val contactRow = when (resolved) {
+            is TargetResolution.Unique -> resolved.item
             is TargetResolution.Ambiguous -> {
-                val choices = resolved.matches.take(5).joinToString(", ") { "#${it.id} \"${it.label}\"" }
-                return Outcome(false, "ambiguous WhatsApp contact \"$target\" — multiple matches: $choices. Ask the user or tap the exact #N contact, then type the draft.")
+                val choices = resolved.matches.take(5).joinToString(", ") { "\"${it.label}\"" }
+                return Outcome(false, "More than one exact WhatsApp contact matches \"$target\": $choices. No chat was opened.")
             }
-            TargetResolution.NotFound -> {}
+            TargetResolution.NotFound -> return Outcome(false, "No exact WhatsApp result matched \"$target\". I did not open a similar-looking chat.")
         }
-        return Outcome(false, "searched WhatsApp for \"$target\", but no unique matching contact appeared — inspect the screen, tap the right contact, then run `type`")
+        val tapOut = pointer(Cmd("tap", ref = contactRow.id, raw = "tap #${contactRow.id}"), resultsObs)
+        if (!tapOut.ok) return tapOut
+        svc.awaitIdle(quietMs = 240, maxMs = 1500)
+        val chatObs = svc.screen.tree(forceFresh = true)
+        if (chatObs.pkg != expectedPackage) {
+            return Outcome(false, "WhatsApp left the expected app after selecting \"${contactRow.label}\". No message was typed.")
+        }
+        val headerMatches = chatObs.elements.any { el ->
+            !el.editable && isExactContactHeader(el.label, target)
+        }
+        if (!headerMatches) {
+            svc.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+            return Outcome(false, "The opened chat header could not be verified as \"$target\". I went back without typing or sending anything.")
+        }
+        if (message.isBlank()) {
+            return Outcome(true, "verified and opened the WhatsApp chat with \"${contactRow.label}\".")
+        }
+        val compose = chatObs.elements.singleOrNull {
+            it.editable && "disabled" !in it.flags &&
+                (Words.norm(it.label).contains("message") || it.viewId.contains("entry", true) || it.viewId.contains("message", true))
+        } ?: chatObs.elements.singleOrNull { it.editable && "disabled" !in it.flags }
+            ?: return Outcome(false, "Verified the chat with \"${contactRow.label}\", but the message input was not uniquely identified. Nothing was typed.")
+        val typed = type(Cmd("type", ref = compose.id, text = message, raw = "type draft #${compose.id}"), chatObs)
+        return if (typed.ok) {
+            Outcome(true, "verified the WhatsApp chat with \"${contactRow.label}\" and typed the message as a draft. It was not sent.")
+        } else {
+            Outcome(false, "Verified the chat with \"${contactRow.label}\", but the draft could not be typed: ${typed.note}")
+        }
     }
 
+    private fun isExactContactHeader(label: String, target: String): Boolean {
+        val actual = Words.norm(label)
+        val expected = Words.norm(target)
+        return actual == expected || actual.startsWith("$expected,") || actual.startsWith("$expected ·")
+    }
     /**
      * Fast voice routes for JARVIS-native tools. Specific names avoid stealing the user's
      * normal "open Camera" or "open Files" requests, which should still launch their apps.
