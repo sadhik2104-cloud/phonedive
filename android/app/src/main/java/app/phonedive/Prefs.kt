@@ -29,7 +29,8 @@ class Prefs(context: Context) {
         }
         // One-time migration away from ChatGPT-plan-only providers when the user selects the free setup path.
         if (!sp.getBoolean("free_gemini_provider_migrated", false)) {
-            if (sp.getString("provider", null) in setOf("chatgpt", "skydive")) {
+            val selectedProvider = sp.getString("provider", null)
+            if (selectedProvider == "chatgpt" || selectedProvider == "skydive") {
                 sp.edit().putString("provider", "gemini_flash").apply()
             }
             sp.edit().putBoolean("free_gemini_provider_migrated", true).apply()
