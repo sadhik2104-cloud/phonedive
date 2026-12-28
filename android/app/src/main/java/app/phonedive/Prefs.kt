@@ -113,7 +113,7 @@ class Prefs(context: Context) {
     var languages: String get() = str("languages", "en-US,ta-IN,ar-JO"); set(v) = put("languages", v)
     /** Strict spoken/audio-input & reply language mode: "en" (default, "auto" on an Arabic phone), or any preset/custom BCP-47 code. */
     var languageMode: String
-        get() = VoiceLanguages.normalize(sp.getString("language_mode", null) ?: if (Strings.deviceDefault() == Strings.LANG_AR) "auto" else null)
+        get() = VoiceLanguages.normalize(sp.getString("language_mode", null) ?: "auto")
         set(v) = put("language_mode", VoiceLanguages.normalize(v))
     val language get() = languageList.first()
     val languageList get() = languages.split(',').map { it.trim() }.filter { it.isNotEmpty() }.ifEmpty { listOf("en-US", "ar-JO") }
