@@ -24,6 +24,16 @@ object Http {
             .build()
     }
 
+    /** Short-deadline search client; live lookups must never hold a voice turn indefinitely. */
+    val research: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(3, TimeUnit.SECONDS)
+            .readTimeout(4, TimeUnit.SECONDS)
+            .callTimeout(7, TimeUnit.SECONDS)
+            .writeTimeout(4, TimeUnit.SECONDS)
+            .retryOnConnectionFailure(true)
+            .build()
+    }
     /** Direct local client for 127.0.0.1 bridge / local servers (no system proxy). */
     val local: OkHttpClient by lazy {
         OkHttpClient.Builder()
