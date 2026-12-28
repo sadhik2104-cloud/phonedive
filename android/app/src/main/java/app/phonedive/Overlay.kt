@@ -1092,91 +1092,119 @@ class Overlay(private val svc: AgentService) {
                 canvasView.postInvalidateOnAnimation()
         }
 
-        /** JARVIS reactor mark: calm at rest, rotating orbit while Hey Sky standby is armed. */
-        private fun drawReactor(canvas: Canvas, cx: Float, cy: Float, alpha: Int, animated: Boolean) {
+        /** The selected NOVA AETHRA avatar is decoded once and reused for every pill frame. */
+        private val avatarBitmap: Bitmap? by lazy(LazyThreadSafetyMode.NONE) {
+            runCatching {
+                val encoded = svc.assets.open("jarvis_avatar.webp.b64").bufferedReader().use { it.readText() }
+                val bytes = android.util.Base64.decode(encoded, android.util.Base64.DEFAULT)
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+            }.getOrNull()
+        }
+        private val avatarPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+
+        private fun drawAvatar(canvas: Canvas, cx: Float, cy: Float, alpha: Int) {
+            val bitmap = avatarBitmap
+            if (bitmap == null) {
+                drawReactor(canvas, cx, cy, alpha, animated = false)
+                return
+            }
+            val radius = dp(8.7f)
+            val save = canvas.save()
+            val clip = Path().apply { addCircle(cx, cy, radius, Path.Direction.CW) }
+            canvas.clipPath(clip)
+            avatarPaint.alpha = alpha.coerceIn(0, 255)
+            canvas.drawBitmap(bitmap, null, RectF(cx - radius, cy - radius, cx + radius, cy + radius), avatarPaint)
+            canvas.restoreToCount(save)
+            avatarPaint.alpha = 255
+            ring.strokeWidth = dp(1.1f)
+            ring.color = 0xFFE9D5FF.toInt()
+            ring.alpha = (alpha * 0.95f).toInt().coerceIn(0, 255)
+            canvas.drawCircle(cx, cy, radius, ring)
+            ring.strokeWidth = dp(2.4f)
+            ring.alpha = 255
+        }
+
+        /** Fallback reactor, and the moving orbital halo around the avatar in WAKE mode. */
+        private fun drawReactor(canvas: Canvas, cx: Float, cy: Float, alpha: Int, animated: Boolean, centerDot: Boolean = true) {
             val now = SystemClock.uptimeMillis()
             val pulse = if (animated) 0.84f + 0.16f * sin(now / 460.0).toFloat() else 1f
-            val outer = dp(10.5f)
+            val outer = dp(11.8f)
             val orbit = RectF(cx - outer, cy - outer, cx + outer, cy + outer)
-
-            ring.color = 0xFFBBF7D0.toInt()
-            ring.alpha = (alpha * if (animated) 0.9f else 0.72f).toInt().coerceIn(0, 255)
-            canvas.drawCircle(cx, cy, dp(7.6f), ring)
-
+            ring.strokeWidth = dp(1.2f)
+            ring.color = 0xFFC4B5FD.toInt()
+            ring.alpha = (alpha * if (animated) 0.9f else 0.55f).toInt().coerceIn(0, 255)
+            canvas.drawCircle(cx, cy, dp(10.2f), ring)
             canvas.save()
             canvas.rotate(if (animated) (now % 6000L) / 6000f * 360f else -38f, cx, cy)
             ring.color = 0xFFFFFFFF.toInt()
             ring.alpha = alpha.coerceIn(0, 255)
             canvas.drawArc(orbit, 28f, 112f, false, ring)
             canvas.restore()
-
             canvas.save()
             canvas.rotate(if (animated) -((now % 8000L) / 8000f * 360f) else 142f, cx, cy)
             ring.color = 0xFF86EFAC.toInt()
             ring.alpha = (alpha * 0.88f).toInt().coerceIn(0, 255)
             canvas.drawArc(orbit, 202f, 72f, false, ring)
             canvas.restore()
+            ring.strokeWidth = dp(2.4f)
+            ring.alpha = 255
+            if (centerDot) {
+                paint.color = 0xFFECFDF5.toInt()
+                paint.alpha = (alpha * pulse).toInt().coerceIn(0, 255)
+                canvas.drawCircle(cx, cy, dp(2.1f) * pulse, paint)
+                paint.alpha = 255
+            }
+        }
 
-            paint.color = 0xFFECFDF5.toInt()
-            paint.alpha = (alpha * pulse).toInt().coerceIn(0, 255)
-            canvas.drawCircle(cx, cy, dp(3.1f) * pulse, paint)
+        private fun drawStatusDot(canvas: Canvas, cx: Float, cy: Float, color: Int, alpha: Int, pulse: Float = 1f) {
+            val x = cx + dp(7.2f)
+            val y = cy + dp(7.2f)
+            paint.color = 0xFF080B16.toInt()
+            paint.alpha = alpha
+            canvas.drawCircle(x, y, dp(3.5f), paint)
+            paint.color = color
+            paint.alpha = alpha
+            canvas.drawCircle(x, y, dp(2.2f) * pulse, paint)
+            paint.alpha = 255
         }
 
         private fun drawIcon(canvas: Canvas, st: AgentState, cx: Float, cy: Float, alpha: Int) {
             if (alpha <= 0) return
-            paint.color = Color.WHITE; paint.alpha = alpha
-            ring.color = Color.WHITE; ring.alpha = alpha
+            drawAvatar(canvas, cx, cy, alpha)
+            val now = SystemClock.uptimeMillis()
             when (st) {
-                AgentState.WAKE -> drawReactor(canvas, cx, cy, alpha, animated = true)
+                AgentState.WAKE -> drawReactor(canvas, cx, cy, alpha, animated = true, centerDot = false)
+                AgentState.IDLE -> Unit
                 AgentState.LISTENING, AgentState.FOLLOW_UP, AgentState.HEARING -> {
-                    val bw = dp(3.4f); val gap = dp(3.4f)
-                    val live = if (st == AgentState.HEARING) level else level * 0.35f
-                    val t = SystemClock.uptimeMillis() / 220.0
-                    for (i in -1..1) {
-                        val idle = if (st != AgentState.HEARING) dp(1.5f) * (1f + sin(t + i).toFloat()) else 0f
-                        val hgt = dp(7f) + idle + dp(14f) * live * (if (i == 0) 1f else 0.65f)
-                        val x = cx + i * (bw + gap)
-                        canvas.drawRoundRect(RectF(x - bw / 2, cy - hgt / 2, x + bw / 2, cy + hgt / 2), bw, bw, paint)
-                    }
+                    val pulse = if (st == AgentState.HEARING) 0.72f + 0.28f * level else 0.9f
+                    drawStatusDot(canvas, cx, cy, 0xFF60A5FA.toInt(), alpha, pulse)
+                    ring.color = 0xFF93C5FD.toInt()
+                    ring.alpha = (alpha * (0.55f + 0.35f * pulse)).toInt().coerceIn(0, 255)
+                    canvas.drawCircle(cx, cy, dp(11.4f), ring)
                 }
-                AgentState.IDLE -> drawReactor(canvas, cx, cy, alpha, animated = false)
                 AgentState.FINISHING -> {
-                    val step = (SystemClock.uptimeMillis() / 240) % 3
+                    val step = (now / 240L) % 3L
                     for (i in -1..1) {
+                        paint.color = 0xFFE0E7FF.toInt()
                         paint.alpha = if (i + 1 == step.toInt()) alpha else alpha / 3
-                        canvas.drawCircle(cx + i * dp(6.8f), cy, dp(2.5f), paint)
+                        canvas.drawCircle(cx + i * dp(4.5f), cy + dp(11f), dp(1.5f), paint)
                     }
-                    paint.alpha = alpha
+                    paint.alpha = 255
                 }
-                AgentState.DONE -> {
-                    val p = Path().apply { moveTo(cx - dp(6.5f), cy); lineTo(cx - dp(1.8f), cy + dp(4.8f)); lineTo(cx + dp(7.5f), cy - dp(5.8f)) }
-                    canvas.drawPath(p, ring)
-                }
+                AgentState.DONE -> drawStatusDot(canvas, cx, cy, 0xFF4ADE80.toInt(), alpha)
                 AgentState.THINKING -> {
-                    val a = (SystemClock.uptimeMillis() % 1500) / 1500f * 360f
-                    canvas.drawArc(RectF(cx - dp(8.5f), cy - dp(8.5f), cx + dp(8.5f), cy + dp(8.5f)), a, 260f, false, ring)
+                    val a = (now % 1500L) / 1500f * 360f
+                    ring.color = 0xFFC4B5FD.toInt()
+                    ring.alpha = alpha
+                    canvas.drawArc(RectF(cx - dp(11.5f), cy - dp(11.5f), cx + dp(11.5f), cy + dp(11.5f)), a, 260f, false, ring)
                 }
-                AgentState.WAITING -> {
-                    // Live reacting mic waves inside red confirm orb so the user clearly sees hands-free voice is open!
-                    val bw = dp(3.2f); val gap = dp(3.2f)
-                    val t = SystemClock.uptimeMillis() / 220.0
-                    for (i in -1..1) {
-                        val idle = dp(1.5f) * (1f + sin(t + i).toFloat())
-                        val hgt = dp(6.5f) + idle + dp(13f) * level * (if (i == 0) 1f else 0.65f)
-                        val x = cx + i * (bw + gap)
-                        canvas.drawRoundRect(RectF(x - bw / 2, cy - hgt / 2, x + bw / 2, cy + hgt / 2), bw, bw, paint)
-                    }
-                }
-                AgentState.ACTING -> {
-                    val sz = dp(6.2f) + dp(1.1f) * sin(SystemClock.uptimeMillis() / 180.0).toFloat()
-                    canvas.drawRoundRect(RectF(cx - sz, cy - sz, cx + sz, cy + sz), dp(2.4f), dp(2.4f), paint)
-                }
-                AgentState.RECORDING -> {
-                    val r = dp(6.5f) + dp(1.5f) * sin(SystemClock.uptimeMillis() / 200.0).toFloat()
-                    canvas.drawCircle(cx, cy, r, paint)
-                }
+                AgentState.WAITING -> drawStatusDot(canvas, cx, cy, 0xFFFBBF24.toInt(), alpha, 0.9f + 0.1f * sin(now / 180.0).toFloat())
+                AgentState.ACTING -> drawStatusDot(canvas, cx, cy, 0xFF34D399.toInt(), alpha, 0.88f + 0.12f * sin(now / 180.0).toFloat())
+                AgentState.RECORDING -> drawStatusDot(canvas, cx, cy, 0xFFF87171.toInt(), alpha, 0.78f + 0.22f * sin(now / 150.0).toFloat())
             }
-            paint.alpha = 255; ring.alpha = 255
+            paint.alpha = 255
+            ring.alpha = 255
+            ring.strokeWidth = dp(2.4f)
         }
 
         @SuppressLint("ClickableViewAccessibility")
