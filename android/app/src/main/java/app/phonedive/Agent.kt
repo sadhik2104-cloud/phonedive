@@ -571,6 +571,7 @@ class Agent(private val svc: AgentService) {
         when (qc) {
             QuickCommand.Stop -> {
                 if (busy || reply != null) stopTask(spoken = true)
+                else controlActiveMedia(play = false)
                 return true
             }
             QuickCommand.Wait -> {
