@@ -12,6 +12,7 @@ import android.provider.AlarmClock
 import android.provider.CalendarContract
 import android.provider.Settings
 import android.provider.Telephony
+import android.view.KeyEvent
 
 /**
  * Android Intent Teleportation Engine (10x-30x faster than tapping UI).
@@ -84,11 +85,39 @@ object Teleport {
     }
 
     fun youtubeSearch(ctx: Context, query: String): Outcome {
-        val url = "https://www.youtube.com/results?search_query=${Uri.encode(query.trim())}"
-        val yt = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply { setPackage("com.google.android.youtube") }
-        val res = launch(ctx, yt, "searched YouTube for $query")
+        val clean = query.trim()
+        if (clean.isEmpty()) return openYoutube(ctx)
+        val url = "https://www.youtube.com/results?search_query=${Uri.encode(clean)}"
+        val yt = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+            setPackage("com.google.android.youtube")
+        }
+        val res = launch(ctx, yt, "opened YouTube results for $clean")
         if (res.ok) return res
-        return launch(ctx, Intent(Intent.ACTION_VIEW, Uri.parse(url)), "searched YouTube for $query")
+        return launch(ctx, Intent(Intent.ACTION_VIEW, Uri.parse(url)), "opened YouTube results for $clean")
+    }
+
+    /** Launch YouTube directly; never simulate a tap on an arbitrary video thumbnail. */
+    fun openYoutube(ctx: Context): Outcome {
+        val packageLaunch = ctx.packageManager.getLaunchIntentForPackage("com.google.android.youtube")
+        if (packageLaunch != null) return launch(ctx, packageLaunch, "opened YouTube")
+        val url = "https://www.youtube.com/"
+        return launch(ctx, Intent(Intent.ACTION_VIEW, Uri.parse(url)), "opened YouTube in browser")
+    }
+
+    /**
+     * Send Android media-session key events instead of guessing video-player coordinates.
+     * Android routes these to the currently active media session (YouTube when it owns playback).
+     */
+    fun controlActiveMedia(ctx: Context, play: Boolean): Outcome {
+        val keyCode = if (play) KeyEvent.KEYCODE_MEDIA_PLAY else KeyEvent.KEYCODE_MEDIA_PAUSE
+        val action = if (play) "play" else "pause"
+        return runCatching {
+            val audio = ctx.getSystemService(AudioManager::class.java)
+                ?: return Outcome(false, "media service unavailable")
+            audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, keyCode))
+            audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, keyCode))
+            Outcome(true, "sent media $action command")
+        }.getOrElse { Outcome(false, "could not send media $action command: ${it.message}") }
     }
 
     fun playStoreSearch(ctx: Context, query: String): Outcome {
@@ -232,6 +261,16 @@ object Teleport {
     private val navRx = Regex(
         """^(?:navigate\s+to|directions\s+to|take\s+me\s+to|وديني\s+على|وصلني\s+على|خذني\s+على|طريق\s+)(.+)$"""
     )
+    /** "Play <title> on YouTube" goes straight to YouTube search, bypassing AI planning and taps. */
+    private val ytPlayRx = Regex(
+        """^(?:play|watch|find)\s+(.+?)\s+(?:on|in)\s+youtube$|""" +
+            """^(?:open|launch)\s+youtube\s+(?:and\s+)?(?:play|watch)\s+(.+)$|""" +
+            """^(?:youtube)\s+(?:and\s+)?(?:play|watch)\s+(.+)$"""
+    )
+    private val ytOpenRx = Regex(
+        """^(?:open|launch|start)\s+youtube(?:\s+(?:and\s+)?(?:play|watch)(?:\s+(?:a|the))?\s+video)?$|""" +
+            """^(?:open|launch)\s+(?:يوتيوب|اليوتيوب)(?:\s+(?:وشغل|شغّل)\s+(?:الفيديو|فيديو))?$"""
+    )
     private val ytRx = Regex(
         """^(?:(?:open|launch)\s+youtube\s+(?:and\s+)?(?:search(?:\s+for)?|look\s+for|find)\s+|""" +
             """search\s+youtube\s+for\s+|""" +
@@ -282,6 +321,13 @@ object Teleport {
         navRx.matchEntire(norm)?.let { m ->
             val q = m.groupValues[1].trim()
             if (q.length >= 2 && !hasExtra) return TeleportMatch("navigate ${Observation.quote(q)}", true)
+        }
+        ytOpenRx.matchEntire(norm)?.let {
+            return TeleportMatch("open_youtube", true)
+        }
+        ytPlayRx.matchEntire(norm)?.let { m ->
+            val q = m.groupValues.drop(1).firstOrNull { it.isNotBlank() }?.trim().orEmpty()
+            if (q.isNotEmpty() && !hasExtra) return TeleportMatch("yt ${Observation.quote(q)}", true)
         }
         ytRx.matchEntire(norm)?.let { m ->
             val q = m.groupValues[1].trim()
