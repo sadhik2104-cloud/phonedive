@@ -2,7 +2,7 @@ name: Build & Release Android APK
 
 on:
   push:
-    branches: [main]
+    branches: [main, sadhik-jarvis-redesign]
     tags: ["v*"]
     paths-ignore:
       - "**.md"
@@ -18,7 +18,7 @@ on:
       publish:
         description: "Publish signed APK to GitHub Releases (Latest)"
         type: boolean
-        default: true
+        default: false
       tag_name:
         description: "Optional release tag (defaults to build-<run_number>)"
         type: string
