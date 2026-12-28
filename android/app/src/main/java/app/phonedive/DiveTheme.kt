@@ -34,29 +34,29 @@ import kotlin.math.sin
  */
 object DivePalette {
     // Typography & surfaces
-    const val INK = 0xFF0C1E38.toInt()
-    const val DETAIL = 0xFF47607F.toInt()
-    const val MUTED = 0xFF69819E.toInt()
-    const val HAIRLINE = 0x180C1E38
+    const val INK = 0xFFF2FFF7.toInt()
+    const val DETAIL = 0xFFB4C9BD.toInt()
+    const val MUTED = 0xFF82998C.toInt()
+    const val HAIRLINE = 0x337CFFB2
 
     // Sky canvas
-    const val SKY_TOP = 0xFFCEEAFF.toInt()
-    const val SKY_CALM_TOP = 0xFFE2F2FF.toInt()
-    const val SKY_SHEET = 0xFFEFF7FE.toInt()
-    const val CARD_FILL = 0xDCFFFFFF.toInt()
-    const val FIELD_FILL = 0xEEFFFFFF.toInt()
+    const val SKY_TOP = 0xFF050A08.toInt()
+    const val SKY_CALM_TOP = 0xFF090F0C.toInt()
+    const val SKY_SHEET = 0xFF080D0A.toInt()
+    const val CARD_FILL = 0xF21A241E.toInt()
+    const val FIELD_FILL = 0xFF111A15.toInt()
 
     // App icon brand accents
-    const val SKY_BLUE = 0xFF218DFA.toInt()
-    const val SKY_START = 0xFF2693FC.toInt()
-    const val SKY_DEEP = 0xFF106CE2.toInt()
-    const val SKY_CYAN = 0xFF4CC2F9.toInt()
-    const val SUN_GOLD = 0xFFF5AD3D.toInt()
-    const val SUN_GLOW = 0xFFFFE4AD.toInt()
-    const val CORAL = 0xFFF0654A.toInt()
-    const val CORAL_DEEP = 0xFFD93F41.toInt()
-    const val SEA = 0xFF0D9488.toInt()
-    const val SEA_LIGHT = 0xFF14B8A6.toInt()
+    const val SKY_BLUE = 0xFF39FF88.toInt()
+    const val SKY_START = 0xFF19D96F.toInt()
+    const val SKY_DEEP = 0xFF0B9D52.toInt()
+    const val SKY_CYAN = 0xFF78FFC0.toInt()
+    const val SUN_GOLD = 0xFFC8FF5C.toInt()
+    const val SUN_GLOW = 0xFFB8FF72.toInt()
+    const val CORAL = 0xFFFF765F.toInt()
+    const val CORAL_DEEP = 0xFFE34E43.toInt()
+    const val SEA = 0xFF39FF88.toInt()
+    const val SEA_LIGHT = 0xFF78FFC0.toInt()
 
     enum class Hue(val start: Int, val end: Int) {
         SKY(0xFFBDE6FF.toInt(), 0xFF78C4FC.toInt()),
@@ -82,9 +82,10 @@ fun applyLightEdgeToEdge(activity: Activity) {
         if (Build.VERSION.SDK_INT < 35) w.setDecorFitsSystemWindows(false)
         decor.post {
             try {
-                val flags = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
+                val lightBarFlags = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
                     WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
-                w.insetsController?.setSystemBarsAppearance(flags, flags)
+                // Dark surfaces require light system-bar glyphs.
+                w.insetsController?.setSystemBarsAppearance(0, lightBarFlags)
             } catch (_: Throwable) {
             }
         }
@@ -101,7 +102,7 @@ fun View.applySkyElevation(elevationDp: Float, spotTint: Int = 0x330C1E38) {
     }
 }
 
-fun diveCardDrawable(d: Float, radiusDp: Float = 24f, strokeColor: Int = Color.WHITE, fillColor: Int = DivePalette.CARD_FILL): GradientDrawable =
+fun diveCardDrawable(d: Float, radiusDp: Float = 24f, strokeColor: Int = 0x337CFFB2, fillColor: Int = DivePalette.CARD_FILL): GradientDrawable =
     GradientDrawable().apply {
         setColor(fillColor)
         cornerRadius = radiusDp * d
@@ -157,7 +158,7 @@ class DiveSkyDrawable(var calm: Boolean = false) : Drawable() {
         val topColor = if (calm) DivePalette.SKY_CALM_TOP else DivePalette.SKY_TOP
         baseShader = LinearGradient(
             0f, 0f, 0f, h,
-            intArrayOf(topColor, Color.WHITE, DivePalette.SKY_SHEET),
+            intArrayOf(topColor, 0xFF101A14.toInt(), DivePalette.SKY_SHEET),
             floatArrayOf(0f, 0.56f, 1f),
             Shader.TileMode.CLAMP,
         )
@@ -167,22 +168,22 @@ class DiveSkyDrawable(var calm: Boolean = false) : Drawable() {
 
         bloomAzure = RadialGradient(
             w * 0.02f, h * (if (calm) 0.02f else 0.14f), r * 0.90f,
-            intArrayOf(alphaColor(0x4DBBFF, 0.46f), 0x004DBBFF),
+            intArrayOf(alphaColor(0x39FF88, 0.34f), 0x0039FF88),
             null, Shader.TileMode.CLAMP,
         )
         bloomSun = RadialGradient(
             w * 0.58f, h * (if (calm) -0.02f else 0.04f), r * 0.68f,
-            intArrayOf(alphaColor(DivePalette.SUN_GLOW, 0.68f), 0x00FFE4AD),
+            intArrayOf(alphaColor(DivePalette.SUN_GLOW, 0.34f), 0x00B8FF72),
             null, Shader.TileMode.CLAMP,
         )
         bloomCyan = RadialGradient(
             w * 0.08f, h * (if (calm) 0.32f else 0.46f), r * 0.76f,
-            intArrayOf(alphaColor(0x73DBFF, 0.40f), 0x0073DBFF),
+            intArrayOf(alphaColor(0x39FF88, 0.22f), 0x0039FF88),
             null, Shader.TileMode.CLAMP,
         )
         bloomCoral = RadialGradient(
             w * 0.96f, h * (if (calm) 0.24f else 0.38f), r * 0.66f,
-            intArrayOf(alphaColor(0xFFCFC0, 0.42f), 0x00FFCFC0),
+            intArrayOf(alphaColor(0x78FFC0, 0.16f), 0x0078FFC0),
             null, Shader.TileMode.CLAMP,
         )
         lastW = bounds.width()
