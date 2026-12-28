@@ -693,11 +693,6 @@ class MainActivity : Activity() {
             // NOVA AETHRA floats slowly behind every screen, including the command dock.
             addView(NovaBackgroundView(this@MainActivity),
                 FrameLayout.LayoutParams(-1, -1))
-            addView(View(this@MainActivity).apply {
-                isClickable = false
-                isFocusable = false
-                setBackgroundColor(0x72FFFFFF)
-            }, FrameLayout.LayoutParams(-1, -1))
             addView(frame, FrameLayout.LayoutParams(-1, -1))
         }
         setContentView(shell)
