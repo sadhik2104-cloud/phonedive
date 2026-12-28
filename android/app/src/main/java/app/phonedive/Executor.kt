@@ -95,6 +95,49 @@ class Executor(private val svc: AgentService) {
         else -> Outcome(false, "unknown command")
     }
 
+    /**
+     * Fast path for commands that do not need an Accessibility screen tree.
+     *
+     * The Agent calls this before building an Observation. Opening apps, Android
+     * settings/intents, volume, clipboard, timers and navigation should not pay
+     * the cost of traversing every visible accessibility node.
+     *
+     * Returns null only when the command genuinely needs the current screen.
+     */
+    suspend fun runFast(cmd: Cmd): Outcome? = when (cmd.verb) {
+        "back" -> global(AccessibilityService.GLOBAL_ACTION_BACK, "went back")
+        "home" -> global(AccessibilityService.GLOBAL_ACTION_HOME, "went home")
+        "recents" -> global(AccessibilityService.GLOBAL_ACTION_RECENTS, "opened recent apps")
+        "notifications" -> global(AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS, "opened notifications")
+        "quicksettings" -> global(AccessibilityService.GLOBAL_ACTION_QUICK_SETTINGS, "opened quick settings")
+        "open" -> if (cmd.word.isNullOrBlank()) open(cmd.text ?: "") else null
+        "settings" -> Teleport.openSettings(svc, cmd.text ?: cmd.word ?: "")
+        "default" -> Teleport.openDefaultApp(svc, cmd.text ?: cmd.word ?: "")
+        "maps" -> Teleport.mapsSearch(svc, cmd.text ?: "", navigate = false)
+        "navigate" -> Teleport.mapsSearch(svc, cmd.text ?: "", navigate = true)
+        "yt" -> Teleport.youtubeSearch(svc, cmd.text ?: "")
+        "playstore" -> Teleport.playStoreSearch(svc, cmd.text ?: "")
+        "websearch" -> Teleport.webSearch(svc, cmd.text ?: "")
+        "sms" -> Teleport.smsDraft(svc, cmd.text ?: "", cmd.word ?: "")
+        "mail" -> Teleport.emailDraft(svc, cmd.text ?: "", cmd.word ?: "", cmd.extra ?: "")
+        "call" -> Teleport.dialNumber(svc, cmd.text ?: "")
+        "set_clip" -> setClipboard(cmd.text ?: "")
+        "volume" -> Teleport.adjustVolume(svc, cmd.text ?: cmd.word ?: "")
+        "timer" -> Teleport.setTimer(svc, cmd.nums.firstOrNull() ?: 60, cmd.text)
+        "alarm" -> Teleport.setAlarm(svc, cmd.nums.getOrNull(0) ?: 7, cmd.nums.getOrNull(1) ?: 0, cmd.text)
+        "url" -> runCatching {
+            svc.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(cmd.text)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            Outcome(true, "opened link")
+        }.getOrElse { Outcome(false, "could not open the link") }
+        "list_apps" -> Outcome(true, svc.apps.formatListResponse(cmd.text.orEmpty(), limit = 25))
+        "whatsapp" -> {
+            val target = cmd.text ?: ""
+            val digits = target.filter { it.isDigit() }
+            if (digits.length >= 7) Teleport.whatsappNumber(svc, digits, cmd.word ?: "") else null
+        }
+        else -> null
+    }
+
     /** Screen point for a command: element #N, 0-1000 grid point, or named label ("Search", "Send"). */
     fun target(cmd: Cmd, obs: Observation): Pair<Float, Float>? {
         cmd.ref?.let { id ->
