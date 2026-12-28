@@ -221,7 +221,6 @@ class Agent(private val svc: AgentService) {
                 // be handled locally (open app, Android shortcut, or instant control).
                 val isFastCommand = QuickCommandMatcher.match(text) != null ||
                     Instant.match(text, lastScroll, svc.apps) != null ||
-                    isLikelyAnswerOnlyQuestion(text) ||
                     (prefs.teleportEnabled && Teleport.matchInstant(text)?.completesTask == true)
                 if (isFastCommand) {
                     prefetch?.cancel()
