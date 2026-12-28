@@ -112,7 +112,7 @@ See [ios/README.md](ios/README.md) for detailed iOS build options and [docs/term
 
 ## Security & Privacy
 
-- **Encrypted Local Secrets:** API keys and OAuth tokens are stored strictly on-device in **Android Keystore (AES-GCM)** and **iOS Keychain**. Local config files (`android/local.properties`, `ios/Config/Local.xcconfig`) are gitignored and never checked in.
+- **Encrypted Local Secrets & Memory:** Android API keys, OAuth tokens, personal profile, app notes, learned macros and task checkpoints are stored on-device using **Android Keystore (AES-GCM)**. iOS credentials use **Keychain**. Local config files (`android/local.properties`, `ios/Config/Local.xcconfig`) are gitignored and never checked in.
 - **Screen sharing.** AI services may receive visible notifications, screen content, requests and shared audio. Review the selected assistant, bridge and optional backups before starting. End the session before opening private content.
 - **No Unwanted Cloud Audio:** Smart PTT keeps the microphone off at rest; *"Hey Jarvis"* wake word detection and Silero VAD run locally on-device.
 - **Local-Only Bridge:** `bridge/claude-bridge.mjs` binds exclusively to `127.0.0.1`, disables Claude CLI tools/MCP, and strips API billing environment variables.
@@ -130,5 +130,7 @@ phonedive/
 ├── docs/      # Parity matrix, Termux guide & brand assets
 └── tools/     # Android (dev.sh) and iOS (ios-build.sh, iphone.sh) developer CLI scripts
 ```
+
+See [SADHIK JARVIS capability matrix](docs/sadhik-jarvis-capability-matrix.md) for current implementation boundaries, required Android permissions and integrations that still need separate development.
 
 See [NOTICE.md](NOTICE.md) for attributions and bundled open-source models.

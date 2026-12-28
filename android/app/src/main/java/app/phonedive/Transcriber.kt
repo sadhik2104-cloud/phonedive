@@ -136,7 +136,7 @@ class SileroVad(private val context: Context) {
 }
 
 /**
- * Streaming speech-to-text for Arabic and English in one sentence.
+ * Streaming speech-to-text for multilingual speech, including Tamil, Tanglish, Arabic and English.
  *
  * The app records 16 kHz audio and finds speech on the phone with [SileroVad]. It streams each utterance to
  * `gemini-transcribe-live-1` on the Live API in manual activity mode, so the server returns one final text for the

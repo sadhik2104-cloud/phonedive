@@ -79,8 +79,11 @@ object ModelPrompts {
 
     private fun liveLanguageRule(languageMode: String): String {
         val code = VoiceLanguages.normalize(languageMode)
-        val reply = if (code == VoiceLanguages.AUTO_CODE) "Match the speaker's language naturally."
-            else "LANGUAGE LOCK (STRICT ${VoiceLanguages.englishName(code).uppercase()} for replies unless asked otherwise)."
+        val reply = if (code == VoiceLanguages.AUTO_CODE) {
+            "Match the speaker's language naturally. Understand Tamil spoken in Tamil script and Tanglish (Tamil written in Latin letters), including rapid Tamil-English code-switching. When the user speaks Tanglish, reply in natural conversational Tamil-English; use Tamil script for Tamil words and keep app names, product names and technical terms in English. Do not force formal or textbook Tamil."
+        } else {
+            "LANGUAGE LOCK (STRICT ${VoiceLanguages.englishName(code).uppercase()} for replies unless asked otherwise)."
+        }
         return reply + " Understand mixed-language speech, app names and corrections. Preserve the user's exact wording and script in dictation. Keep command verbs in English. Group known Calculator key taps on one keypad, then verify the displayed result."
     }
 

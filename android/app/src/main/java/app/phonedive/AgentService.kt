@@ -123,7 +123,7 @@ class AgentService : AccessibilityService(), Voice.Listener {
     override fun onServiceConnected() {
         L.init(filesDir)
         prefs = Prefs(this)
-        memory = Memory(this)
+        memory = Memory(this, prefs)
         screen = Screen(this)
         executor = Executor(this)
         overlay = Overlay(this)

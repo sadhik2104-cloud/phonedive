@@ -22,7 +22,7 @@ import java.io.File
  * - TYPE: Mic stays off; pill opens inline text bar.
  *
  * Two speech-to-text engines:
- * - GEMINI ([GeminiTranscriber]): Arabic and English in one sentence. The app decides the end of speech
+ * - GEMINI ([GeminiTranscriber]): streaming multilingual input; Tamil, Tanglish, Arabic and English are supported by the language settings. The app decides the end of speech
  *   ([Prefs.pauseMs] of silence). It needs a Gemini key and a network.
  * - ANDROID (`SpeechRecognizer`): the fallback when there is no key, no network, or the Gemini engine fails.
  */
