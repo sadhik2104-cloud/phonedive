@@ -688,45 +688,7 @@ class Overlay(private val svc: AgentService) {
         }
 
         fun flyTo(x: Float, y: Float, press: Boolean) {
-            // Keep the accessibility action, but never draw or animate a visual cursor.
-            return
-            animator?.cancel()
-            removeCallbacks(fadeCursor)
-            val hadPos = cx >= 0f
-            if (!hadPos) { cx = x; cy = y }
-            val sx = cx; val sy = cy
-            val dx = x - sx; val dy = y - sy
-            val dist = hypot(dx, dy)
-            val peakTilt = if (dist > dp(14f)) ((dx / dist) * 10f - (dy / dist) * 4f).coerceIn(-12f, 12f) else 0f
-            cursorAlpha = 1f
-            lastMove = SystemClock.uptimeMillis()
-            if (hadPos && dist > dp(10f)) {
-                recordTrail(sx, sy, lastMove)
-            }
-            animator = ValueAnimator.ofFloat(0f, 1f).apply {
-                duration = 76
-                interpolator = DecelerateInterpolator()
-                addUpdateListener {
-                    val f = it.animatedFraction
-                    cx = sx + dx * f
-                    cy = sy + dy * f
-                    cursorTilt = peakTilt * sin(f * Math.PI).toFloat()
-                    if (hadPos && dist > dp(10f)) recordTrail(cx, cy, SystemClock.uptimeMillis())
-                    invalidate()
-                }
-                start()
-            }
-            if (press) {
-                pressAnim?.cancel()
-                pressAnim = ValueAnimator.ofFloat(0.78f, 1.0f).apply {
-                    duration = 115
-                    interpolator = android.view.animation.OvershootInterpolator(2.3f)
-                    addUpdateListener { cursorScale = it.animatedValue as Float; invalidate() }
-                    start()
-                }
-                spawnSparkles(x, y, lastMove)
-            }
-            postDelayed(fadeCursor, CURSOR_IDLE_MS + 30L)
+            // No decorative pointer: real actions are still dispatched by the accessibility executor.
         }
 
         private fun recordTrail(x: Float, y: Float, now: Long) {
