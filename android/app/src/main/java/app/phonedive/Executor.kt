@@ -70,7 +70,7 @@ class Executor(private val svc: AgentService) {
         "notifications" -> global(AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS, "opened notifications")
         "quicksettings" -> global(AccessibilityService.GLOBAL_ACTION_QUICK_SETTINGS, "opened quick settings")
         "screenshot" -> takeSystemScreenshot()
-        "open" -> open(cmd.text ?: "", cmd.word)
+        "open" -> openBuiltInTool(cmd.text ?: "") ?: open(cmd.text ?: "", cmd.word)
         "settings" -> Teleport.openSettings(svc, cmd.text ?: cmd.word ?: "")
         "default" -> Teleport.openDefaultApp(svc, cmd.text ?: cmd.word ?: "")
         "maps" -> Teleport.mapsSearch(svc, cmd.text ?: "", navigate = false)
@@ -111,7 +111,7 @@ class Executor(private val svc: AgentService) {
         "notifications" -> global(AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS, "opened notifications")
         "quicksettings" -> global(AccessibilityService.GLOBAL_ACTION_QUICK_SETTINGS, "opened quick settings")
         "screenshot" -> takeSystemScreenshot()
-        "open" -> if (cmd.word.isNullOrBlank()) open(cmd.text ?: "") else null
+        "open" -> if (cmd.word.isNullOrBlank()) openBuiltInTool(cmd.text ?: "") ?: open(cmd.text ?: "") else null
         "settings" -> Teleport.openSettings(svc, cmd.text ?: cmd.word ?: "")
         "default" -> Teleport.openDefaultApp(svc, cmd.text ?: cmd.word ?: "")
         "maps" -> Teleport.mapsSearch(svc, cmd.text ?: "", navigate = false)
@@ -751,6 +751,26 @@ class Executor(private val svc: AgentService) {
             TargetResolution.NotFound -> {}
         }
         return Outcome(false, "searched WhatsApp for \"$target\", but no unique matching contact appeared — inspect the screen, tap the right contact, then run `type`")
+    }
+
+    /**
+     * Fast voice routes for JARVIS-native tools. Specific names avoid stealing the user's
+     * normal "open Camera" or "open Files" requests, which should still launch their apps.
+     */
+    private fun openBuiltInTool(rawName: String): Outcome? {
+        val tool = JarvisBuiltInToolRouter.match(rawName) ?: return null
+        val destination = when (tool) {
+            JarvisBuiltInTool.CAMERA_VISION -> CameraVisionActivity::class.java
+            JarvisBuiltInTool.FILE_HUB -> FileHubActivity::class.java
+        }
+        val label = when (tool) {
+            JarvisBuiltInTool.CAMERA_VISION -> "Live Camera"
+            JarvisBuiltInTool.FILE_HUB -> "File Hub"
+        }
+        return runCatching {
+            svc.startActivity(Intent(svc, destination).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            Outcome(true, "opened $label")
+        }.getOrElse { Outcome(false, "could not open $label: ${it.message ?: it.javaClass.simpleName}") }
     }
 
     private suspend fun open(name: String, thenTapLabel: String? = null): Outcome {

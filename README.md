@@ -2,8 +2,8 @@
   <img src="docs/assets/phonedive-banner.png" alt="PhoneDive — Free Open-Source Skydive for Android & iOS" width="100%" />
   <br /><br />
   <p>
-    <a href="https://github.com/tamtom/phonedive/releases/latest"><img src="https://img.shields.io/badge/Download-Latest%20APK-3DDC84?style=for-the-badge&logo=android&logoColor=white" alt="Download Latest APK" /></a>
-    <a href="https://github.com/tamtom/phonedive/actions/workflows/build-apk.yml"><img src="https://img.shields.io/github/actions/workflow/status/tamtom/phonedive/build-apk.yml?branch=main&label=Android%20Build&style=for-the-badge" alt="Android Build Status" /></a>
+    <a href="https://github.com/sadhik2104-cloud/phonedive/releases/latest"><img src="https://img.shields.io/badge/Download-Latest%20APK-3DDC84?style=for-the-badge&logo=android&logoColor=white" alt="Download Latest APK" /></a>
+    <a href="https://github.com/sadhik2104-cloud/phonedive/actions/workflows/build-apk.yml"><img src="https://img.shields.io/github/actions/workflow/status/tamtom/phonedive/build-apk.yml?branch=main&label=Android%20Build&style=for-the-badge" alt="Android Build Status" /></a>
   </p>
   <p>
     <img src="https://img.shields.io/badge/Android-11%E2%80%9316%20(Kotlin)-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Android" />
@@ -27,7 +27,7 @@
 - **Universal Voice & UI Languages:**
   - **Voice & AI Language:** English (default), Auto-detect (no mid-reply language mixing), 16+ built-in global presets (Arabic, Spanish, French, German, Italian, Portuguese, Turkish, Russian, Hindi, Urdu, Chinese, Japanese, Korean, Indonesian, Dutch, Polish), plus any custom BCP-47 code.
   - **App UI Language:** English (default) & Arabic (`العربية`) with instant runtime switching and full RTL/LTR layout support.
-- **Local tools and confirmations.** Run shortcuts, calculations and routines locally. When PhoneDive requests confirmation, silence declines the action. Detection depends on the provider and available screen information. Supervise sensitive tasks and stop before entering private details.
+- **Local tools and confirmations.** Run shortcuts, calculations and routines locally. The Camera Lab uses the bundled on-device object detector; File Hub works only in folders you explicitly grant through Android SAF. When PhoneDive requests confirmation, silence declines the action. Supervise sensitive tasks and stop before entering private details.
 
 ---
 
@@ -63,7 +63,7 @@
 ### Android (Android 11–16 / API 30–36)
 
 #### Option A: Download Prebuilt APK
-1. Open **[Latest Release](https://github.com/tamtom/phonedive/releases/latest)** on your Android phone and install `PhoneDive.apk`.
+1. Open **[Latest Release](https://github.com/sadhik2104-cloud/phonedive/releases/latest)** on your Android phone and install `PhoneDive.apk`.
 2. Enable phone control, test one tap, then connect an assistant. Choose Type Only to skip microphone access. Published APKs may still have an older setup flow.
 
 #### Option B: Build from Source
@@ -124,7 +124,7 @@ See [ios/README.md](ios/README.md) for detailed iOS build options and [docs/term
 ```text
 phonedive/
 ├── .github/   # GitHub Actions CI & signed APK Release workflow
-├── android/   # Kotlin Android app (AccessibilityService, AEC, Split-Screen, Vision/SoM, 7 providers)
+├── android/   # Kotlin Android app (AccessibilityService, AEC, Split-Screen, Vision/SoM, CameraX/ML Kit, SAF File Hub, 8 providers)
 ├── ios/       # Swift 6 iOS app, Live Activity widget, loopback tunnel & Rust idevice FFI
 ├── bridge/    # Optional localhost bridge for your own Claude Code CLI login
 ├── docs/      # Parity matrix, Termux guide & brand assets
