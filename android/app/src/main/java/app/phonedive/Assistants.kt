@@ -12,7 +12,7 @@ object Assistants {
         Provider("gemini_live", "Gemini Live", "Gemini Live", R.drawable.ic_ai_gemini, live = true),
         Provider("openai_realtime", "OpenAI Realtime", "Realtime", R.drawable.ic_ai_openai, live = true),
         Provider("chatgpt", "ChatGPT", "ChatGPT", R.drawable.ic_ai_openai),
-        Provider("gemini_flash", "Gemini Flash", "Gemini", R.drawable.ic_ai_gemini),
+        Provider("gemini_flash", "Gemini Free", "Gemini", R.drawable.ic_ai_gemini),
         Provider("deepseek", "DeepSeek", "DeepSeek", R.drawable.ic_ai_deepseek),
         Provider("openrouter", "OpenRouter", "OpenRouter", R.drawable.ic_ai_openrouter),
         Provider("claude", "Claude", "Claude", R.drawable.ic_ai_claude),
