@@ -93,6 +93,12 @@ class CommandsTest {
         // A plain "stop" still means stop the active JARVIS task.
         assertEquals(QuickCommand.Stop, QuickCommandMatcher.match("stop"))
         assertNull(QuickCommandMatcher.match("stop video then open settings"))
+
+        // YouTube app launch and titled searches bypass the planner/tap pipeline.
+        assertEquals("yt", Teleport.matchInstant("open youtube and play video")?.cmdLine)
+        assertEquals("yt", Teleport.matchInstant("youtube open pannu")?.cmdLine)
+        assertNotNull(Teleport.matchInstant("play lofi beats on youtube"))
+        assertNotNull(Teleport.matchInstant("youtube la lofi beats play pannu"))
     }
 
     @Test
