@@ -820,8 +820,16 @@ class MainActivity : Activity() {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == REQ_CAMERA) {
             val cameraGranted = checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
-            if (cameraGranted) startActivity(Intent(this, CameraVisionActivity::class.java))
-            else Toast.makeText(this, R.string.camera_permission_denied, Toast.LENGTH_LONG).show()
+            if (cameraGranted) {
+                startActivity(Intent(this, CameraVisionActivity::class.java))
+            } else {
+                AlertDialog.Builder(this, dialogTheme)
+                    .setTitle(R.string.label_live_camera_permission)
+                    .setMessage(R.string.camera_permission_denied)
+                    .setPositiveButton(R.string.btn_open_app_settings) { _, _ -> openAppInfo() }
+                    .setNegativeButton(R.string.btn_cancel, null)
+                    .show()
+            }
         }
         if (requestCode == REQ_MIC_AND_START && pendingStartAfterMicGrant) {
             pendingStartAfterMicGrant = false
@@ -2076,7 +2084,15 @@ class MainActivity : Activity() {
     private fun openLiveCamera() {
         if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
             startActivity(Intent(this, CameraVisionActivity::class.java))
+        } else if (prefs.cameraPermissionAsked && !shouldShowRequestPermissionRationale(Manifest.permission.CAMERA)) {
+            AlertDialog.Builder(this, dialogTheme)
+                .setTitle(R.string.label_live_camera_permission)
+                .setMessage(R.string.camera_permission_denied)
+                .setPositiveButton(R.string.btn_open_app_settings) { _, _ -> openAppInfo() }
+                .setNegativeButton(R.string.btn_cancel, null)
+                .show()
         } else {
+            prefs.cameraPermissionAsked = true
             requestPermissions(arrayOf(Manifest.permission.CAMERA), REQ_CAMERA)
         }
     }
