@@ -29,7 +29,7 @@ object TaskCheckpointCodec {
             checkpoint.history.takeLast(TaskJournal.MAX_HISTORY).forEach { put(it.take(700)) }
         }
         val failures = JSONObject().apply {
-            checkpoint.failures.entries.takeLast(TaskJournal.MAX_FAILURE_KEYS).forEach { (key, count) ->
+            checkpoint.failures.entries.toList().takeLast(TaskJournal.MAX_FAILURE_KEYS).forEach { (key, count) ->
                 put(key.take(500), count.coerceAtLeast(0))
             }
         }
