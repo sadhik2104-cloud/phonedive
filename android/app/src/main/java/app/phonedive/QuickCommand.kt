@@ -114,6 +114,16 @@ object QuickCommandMatcher {
         for ((cmd, phrases) in exact) {
             if (t in phrases) return cmd
         }
+        // Robust but deliberately narrow Tamil/Tanglish variants for YouTube media controls.
+        if (t.split(' ').size <= 7) {
+            val stopVideo = Regex("^(?:please )?(?:stop|pause)(?: the)? (?:youtube )?video(?: please)?$").matches(t) ||
+                Regex("^(?:youtube )?video(?: va| ai)? (?:stop|pause) (?:pannu|panne|pannidu|pannunga|panunga|panniko)$").matches(t) ||
+                Regex("^(?:youtube )?(?:stop|pause)(?: video)?$")
+            if (stopVideo) return QuickCommand.MediaPause
+            val playVideo = Regex("^(?:please )?play(?: the)? (?:youtube )?video(?: please)?$").matches(t) ||
+                Regex("^(?:youtube )?video(?: va| ai)? (?:play|start) (?:pannu|panne|pannidu|pannunga|panunga)$").matches(t)
+            if (playVideo) return QuickCommand.MediaPlay
+        }
         // Only match split patterns for short clean phrases (no multi-step "then"/"after")
         if (t.split(' ').size <= 10 && !t.contains(" then ") && !t.contains(" after ")) {
             for (rx in splitPatterns) {
