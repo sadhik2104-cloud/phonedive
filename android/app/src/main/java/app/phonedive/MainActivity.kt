@@ -822,6 +822,11 @@ class MainActivity : Activity() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQ_CAMERA) {
+            val cameraGranted = checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+            if (cameraGranted) startActivity(Intent(this, CameraVisionActivity::class.java))
+            else Toast.makeText(this, R.string.camera_permission_denied, Toast.LENGTH_LONG).show()
+        }
         if (requestCode == REQ_MIC_AND_START && pendingStartAfterMicGrant) {
             pendingStartAfterMicGrant = false
             val granted = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
@@ -2061,6 +2066,14 @@ class MainActivity : Activity() {
 
     // ---- Compact Permission Rows ----
 
+    private fun openLiveCamera() {
+        if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+            startActivity(Intent(this, CameraVisionActivity::class.java))
+        } else {
+            requestPermissions(arrayOf(Manifest.permission.CAMERA), REQ_CAMERA)
+        }
+    }
+
     private fun renderPermissions() {
         permList.removeAllViews()
         optionalPermList.removeAllViews()
@@ -2070,19 +2083,24 @@ class MainActivity : Activity() {
         val assist = getSystemService(RoleManager::class.java)?.isRoleHeld(RoleManager.ROLE_ASSISTANT) == true
         val notif = PhoneBrain.isEnabled(this)
 
-        permList.addView(accessRow(getString(R.string.perm_accessibility), access) {
-            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-        })
+        permList.addView(accessRow(
+            getString(R.string.perm_accessibility), access, getString(R.string.hint_accessibility_permission)
+        ) { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) })
         permList.addView(divider())
-        permList.addView(accessRow(getString(R.string.perm_microphone), mic) {
-            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1)
-        })
+        permList.addView(accessRow(
+            getString(R.string.perm_microphone), mic, getString(R.string.hint_microphone_permission)
+        ) { requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQ_SETUP_MIC) })
         permList.addView(divider())
-        permList.addView(accessRow(getString(R.string.perm_battery), battery) {
-            requestUnrestrictedBattery()
-        })
+        permList.addView(accessRow(
+            getString(R.string.perm_battery), battery, getString(R.string.hint_battery_permission)
+        ) { requestUnrestrictedBattery() })
 
-        optionalPermList.addView(accessRow(getString(R.string.allow_screens), prefs.screenshotConsent) {
+        val camera = checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+        optionalPermList.addView(accessRow(
+            getString(R.string.label_live_camera_permission), camera, getString(R.string.hint_camera_permission)
+        ) { openLiveCamera() })
+        optionalPermList.addView(divider())
+        optionalPermList.addView(accessRow(getString(R.string.allow_screens), prefs.screenshotConsent, getString(R.string.hint_screens_permission)) {
             if (prefs.screenshotConsent) {
                 prefs.screenshotConsent = false
                 AgentService.instance?.takeIf { it.sessionOn && prefs.provider == "skydive" }?.endSession("permission revoked")
@@ -2094,14 +2112,14 @@ class MainActivity : Activity() {
             }
         })
         optionalPermList.addView(divider())
-        optionalPermList.addView(accessRow(getString(R.string.perm_assistant), assist) {
+        optionalPermList.addView(accessRow(getString(R.string.perm_assistant), assist, getString(R.string.hint_assistant_permission)) {
             val rm = getSystemService(RoleManager::class.java)
             if (rm != null && rm.isRoleAvailable(RoleManager.ROLE_ASSISTANT)) {
                 startActivityForResult(rm.createRequestRoleIntent(RoleManager.ROLE_ASSISTANT), 42)
             } else startActivity(Intent(Settings.ACTION_VOICE_INPUT_SETTINGS))
         })
         optionalPermList.addView(divider())
-        optionalPermList.addView(accessRow(getString(R.string.perm_notifications), notif) {
+        optionalPermList.addView(accessRow(getString(R.string.perm_notifications), notif, getString(R.string.hint_notifications_permission)) {
             startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
         })
     }
@@ -2641,36 +2659,50 @@ class MainActivity : Activity() {
         setOnClickListener { onClick() }
     }
 
-    private fun accessRow(title: String, enabled: Boolean, onClick: () -> Unit) = LinearLayout(this).apply {
-        orientation = LinearLayout.HORIZONTAL
-        gravity = Gravity.CENTER_VERTICAL
-        setPadding(dp(2f), dp(11f), dp(2f), dp(11f))
+    private fun accessRow(title: String, enabled: Boolean, description: String? = null, onClick: () -> Unit) = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(2f), dp(10f), dp(2f), dp(10f))
         setOnClickListener { onClick() }
-        addView(TextView(this@MainActivity).apply {
-            textAlignment = View.TEXT_ALIGNMENT_VIEW_START
-                text = title; textSize = 14f; setTextColor(textPrimary)
-            layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
-        })
-        addView(TextView(this@MainActivity).apply {
-            text = getString(if (enabled) R.string.status_on else R.string.btn_enable)
-            textSize = 12.5f
-            setTypeface(typeface, Typeface.BOLD)
-            setTextColor(if (enabled) accentGreen else accentBlueDeep)
-        })
+        val line = LinearLayout(this@MainActivity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(TextView(this@MainActivity).apply {
+                textAlignment = View.TEXT_ALIGNMENT_VIEW_START
+                text = title
+                textSize = 14f
+                setTextColor(textPrimary)
+                layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+            })
+            addView(TextView(this@MainActivity).apply {
+                text = getString(if (enabled) R.string.status_on else R.string.btn_enable)
+                textSize = 12.5f
+                setTypeface(typeface, Typeface.BOLD)
+                setTextColor(if (enabled) accentGreen else accentBlueDeep)
+            })
+        }
+        addView(line)
+        if (!description.isNullOrBlank()) addView(mutedText(description), lp(top = 2))
     }
 
-    private fun switchRow(title: String, checked: Boolean, onChange: (Boolean) -> Unit) = LinearLayout(this).apply {
-        orientation = LinearLayout.HORIZONTAL
-        gravity = Gravity.CENTER_VERTICAL
+    private fun switchRow(title: String, checked: Boolean, description: String? = null, onChange: (Boolean) -> Unit) = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
         setPadding(dp(2f), dp(6f), dp(2f), dp(6f))
-        addView(TextView(this@MainActivity).apply {
-            text = title; textSize = 14f; setTextColor(textPrimary)
-            layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
-        })
-        addView(Switch(this@MainActivity).apply {
-            isChecked = checked
-            setOnCheckedChangeListener { _, v -> onChange(v) }
-        })
+        val line = LinearLayout(this@MainActivity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(TextView(this@MainActivity).apply {
+                text = title
+                textSize = 14f
+                setTextColor(textPrimary)
+                layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+            })
+            addView(Switch(this@MainActivity).apply {
+                isChecked = checked
+                setOnCheckedChangeListener { _, v -> onChange(v) }
+            })
+        }
+        addView(line)
+        if (!description.isNullOrBlank()) addView(mutedText(description), lp(top = 1))
     }
 
     private fun cleanInput(hint: String, value: String, secret: Boolean = false) = EditText(this).apply {
@@ -2712,10 +2744,31 @@ class MainActivity : Activity() {
 
     private val shareRequest = ShareRequest()
 
-    private companion object {
+    companion object {
+        @Volatile private var activeActivity: MainActivity? = null
+
+        fun updateVoiceLevel(level: Float) {
+            val activity = activeActivity ?: return
+            activity.runOnUiThread {
+                if (activeActivity === activity && activity::voiceFlowView.isInitialized) {
+                    activity.voiceFlowView.setAudioLevel(level)
+                }
+            }
+        }
+
+        fun updateVoiceActivity(listening: Boolean, speaking: Boolean) {
+            val activity = activeActivity ?: return
+            activity.runOnUiThread {
+                if (activeActivity === activity && activity::voiceFlowView.isInitialized) {
+                    activity.voiceFlowView.setVoiceActivity(listening, speaking)
+                }
+            }
+        }
+
         const val REQ_MIC_AND_START = 101
         const val REQ_SETUP_MIC = 102
         const val REQ_MEDIA_PROJECTION = 103
+        const val REQ_CAMERA = 104
         const val STATE_SHOWING_SETTINGS = "showing_settings"
     }
 }
