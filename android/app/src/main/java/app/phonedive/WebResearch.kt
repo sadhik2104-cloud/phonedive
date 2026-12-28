@@ -44,7 +44,7 @@ object WebResearch {
     fun shouldSearch(query: String): Boolean {
         val q = Words.norm(query)
         if (q.isBlank()) return false
-        if (explicitSearchTerms.containsMatchIn(query)) return true
+        if (explicitSearchTerms.containsMatchIn(query) || isNewsQuery(query)) return true
         val timeSensitive = freshTerms.containsMatchIn(query)
         return timeSensitive && (questionStarts.containsMatchIn(q) ||
             query.contains('?') || query.contains('؟') ||
