@@ -492,22 +492,18 @@ class MainActivity : Activity() {
         })
         voiceCard.addView(switchRow(getString(R.string.switch_volume_ptt), prefs.volumePtt, getString(R.string.hint_volume_ptt)) { prefs.volumePtt = it })
         voiceCard.addView(switchRow(getString(R.string.switch_quiet_after_actions), prefs.quietAfterActions, getString(R.string.hint_quiet_after_actions)) { prefs.quietAfterActions = it })
-        voiceCard.addView(mutedText(getString(R.string.hint_quiet_after_actions)), lp(bottom = 8))
         if (Build.VERSION.SDK_INT >= 33) {
-            voiceCard.addView(switchRow(getString(R.string.switch_native_aec), prefs.nativeAecEnabled) {
+            voiceCard.addView(switchRow(getString(R.string.switch_native_aec), prefs.nativeAecEnabled, getString(R.string.hint_native_aec)) {
                 prefs.nativeAecEnabled = it
                 AgentService.instance?.applySettings()
             })
-            voiceCard.addView(mutedText(getString(R.string.hint_native_aec)), lp(bottom = 8))
         }
         voiceCard.addView(switchRow(getString(R.string.switch_quiet_auto_end), prefs.quietAutoEnd, getString(R.string.hint_quiet_auto_end)) { prefs.quietAutoEnd = it })
-        voiceCard.addView(mutedText(getString(R.string.hint_quiet_auto_end)), lp(bottom = 8))
         voiceCard.addView(switchRow(getString(R.string.switch_yolo_mode), prefs.yoloMode, getString(R.string.hint_yolo_mode)) {
             prefs.yoloMode = it
             AgentService.instance?.applySettings()
             refresh()
         })
-        voiceCard.addView(mutedText(getString(R.string.hint_yolo_mode)), lp(bottom = 6))
         settingsPage.addView(voiceCard, lp(bottom = 18))
 
         // ---- Section 3: Access (Required + Keep Alive) ----
@@ -549,7 +545,7 @@ class MainActivity : Activity() {
         capCard.addView(switchRow(getString(R.string.cap_macro), prefs.macroReplayEnabled, getString(R.string.hint_macro)) { prefs.macroReplayEnabled = it })
         capCard.addView(switchRow(getString(R.string.cap_brain), prefs.phoneBrainEnabled, getString(R.string.hint_brain)) { prefs.phoneBrainEnabled = it })
         capCard.addView(switchRow(getString(R.string.cap_fast_capture), prefs.fastScreenCapture, getString(R.string.hint_fast_capture)) { prefs.fastScreenCapture = it })
-        capCard.addView(mutedText(getString(R.string.hint_fast_capture)), lp(bottom = 8))
+
         capCard.addView(setupLink(getString(R.string.test_repeat)) {
             setSettingsVisible(false, sync = false)
             repeatTap = true
@@ -1666,7 +1662,18 @@ class MainActivity : Activity() {
                 setTypeface(typeface, if (active) Typeface.BOLD else Typeface.NORMAL)
                 setTextColor(if (active) accentBlueDeep else textMuted)
             })
-            providerChips.addView(row, lp(bottom = 4))
+            providerChips.addView(row, lp(bottom = 1))
+            val about = when (id) {
+                "skydive" -> R.string.about_skydive
+                "gemini_live" -> R.string.about_gemini_live
+                "openai_realtime" -> R.string.about_openai_realtime
+                "chatgpt" -> R.string.about_chatgpt
+                "gemini_flash" -> R.string.about_gemini_flash
+                "deepseek" -> R.string.about_deepseek
+                "openrouter" -> R.string.about_openrouter
+                else -> R.string.about_claude
+            }
+            providerChips.addView(mutedText(getString(about)), lp(bottom = 7))
         }
 
         // Contextual config panel for ONLY the chosen provider.
