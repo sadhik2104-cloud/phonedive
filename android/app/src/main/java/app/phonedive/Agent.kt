@@ -221,6 +221,7 @@ class Agent(private val svc: AgentService) {
         }
         if (Words.isStop(text)) {
             if (busy || reply != null) stopTask(spoken = true)
+            else controlActiveMedia(play = false)
             return
         }
         if (!final) {
