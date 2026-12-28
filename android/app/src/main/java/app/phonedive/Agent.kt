@@ -1130,7 +1130,7 @@ class Agent(private val svc: AgentService) {
             "screen-ல் தேவையான பகுதியைப் பார்க்கிறேன்." to "I'm moving to the relevant part of the screen."
         "maps", "navigate" ->
             "இப்போ வழியைத் திறக்கிறேன்." to "I'm opening the route."
-        "sms", "mail", "whatsapp", "telegram", "call" ->
+        "sms", "mail", "whatsapp", "call" ->
             "அடுத்த communication step-ஐச் செய்கிறேன்." to "I'm handling the next communication step."
         else ->
             "அடுத்த படியைச் செய்கிறேன்." to "I'm performing the next step."
@@ -1557,7 +1557,6 @@ class Agent(private val svc: AgentService) {
             "yt" -> res.getString(R.string.step_youtube)
             "playstore" -> res.getString(R.string.step_store)
             "whatsapp" -> res.getString(R.string.step_whatsapp)
-            "telegram" -> "Telegram"
             "sms" -> res.getString(R.string.step_sms)
             "mail" -> res.getString(R.string.step_email)
             "call" -> res.getString(R.string.step_call)
@@ -1649,7 +1648,7 @@ object Safety {
         return manualOnly.containsMatchIn(n) || manualOnly.containsMatchIn(text)
     }
     private val messaging = setOf(
-        "com.whatsapp", "com.whatsapp.w4b", "org.telegram.messenger", "com.google.android.apps.messaging",
+        "com.whatsapp", "com.whatsapp.w4b", "com.google.android.apps.messaging",
         "com.google.android.gm", "com.instagram.android", "com.facebook.orca", "com.twitter.android",
         "com.snapchat.android", "com.linkedin.android", "com.microsoft.teams", "com.slack"
     )
