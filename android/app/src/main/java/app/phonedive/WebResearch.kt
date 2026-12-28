@@ -39,7 +39,7 @@ object WebResearch {
     private const val MAX_RESULTS = 7
 
     private val freshTerms = Regex(
-        """(?i)\b(latest|recent|current|today|yesterday|last night|this morning|tonight|now|this week|this month|breaking|newest|updated|news|headline|release|version|price|rate|weather|forecast|election|president|prime minister|chief executive|ceo|regulation|rule|law|stock|share price|score|result|schedule|event|trend|trending|what happened|who won)\b|இன்றைய|நேற்று|நேற்றிரவு|சமீபத்திய|தற்போதைய|இப்போதைய|இப்போது|செய்தி|விலை|வானிலை"""
+        """(?i)\b(latest|recent|current|today|yesterday|last night|this morning|tonight|now|this week|this month|breaking|newest|updated|news|headline|release|version|price|rate|weather|forecast|election|president|prime minister|chief executive|ceo|regulation|rule|new law|law changed|law passed|law in force|legal update|amendment|stock|share price|score|result|schedule|event|trend|trending|what happened|who won)\b|இன்றைய|நேற்று|நேற்றிரவு|சமீபத்திய|தற்போதைய|இப்போதைய|இப்போது|செய்தி|விலை|வானிலை"""
     )
     private val explicitSearchTerms = Regex(
         """(?i)\b(search the web|search online|look it up|browse the internet|check online|web search|google it|find sources|source links)\b|இணையத்தில் தேடு|வெப்பில் தேடு|ஆன்லைனில் தேடு"""
