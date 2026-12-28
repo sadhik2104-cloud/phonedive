@@ -27,6 +27,13 @@ class Prefs(context: Context) {
             }
             sp.edit().putBoolean("hey_nova_wake_migrated", true).apply()
         }
+        // One-time migration away from ChatGPT-plan-only providers when the user selects the free setup path.
+        if (!sp.getBoolean("free_gemini_provider_migrated", false)) {
+            if (sp.getString("provider", null) in setOf("chatgpt", "skydive")) {
+                sp.edit().putString("provider", "gemini_flash").apply()
+            }
+            sp.edit().putBoolean("free_gemini_provider_migrated", true).apply()
+        }
     }
 
     private fun str(name: String, default: String) = sp.getString(name, default) ?: default
