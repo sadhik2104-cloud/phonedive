@@ -650,6 +650,9 @@ class Agent(private val svc: AgentService) {
         taskRunning = true
         taskJob = scope.launch {
             try {
+                if (confirmQuestion == null) {
+                    sayTaskProgress("சரி, அந்த செயலை இப்போ செய்கிறேன்.", "Okay, I'm doing that now.", announceNow = true)
+                }
                 if (confirmQuestion != null && !prefs.yoloMode) {
                     val outcome = confirmWithUser(confirmQuestion)
                     if (outcome != ConfirmOutcome.APPROVED) {
@@ -662,6 +665,7 @@ class Agent(private val svc: AgentService) {
                 lastTaskSummary = out.note
                 log("quick action -> ${out.note}")
                 if (!out.ok) svc.overlay.agentText(out.note, 2500)
+                else sayTaskProgress("செயல் முடிந்தது.", "That action is complete.", announceNow = true)
             } finally {
                 taskRunning = false
             }
@@ -726,6 +730,10 @@ class Agent(private val svc: AgentService) {
                 // only on the first command that truly needs it, then reuse it for the batch.
                 var obs: Observation? = null
                 svc.overlay.state(AgentState.ACTING)
+                if (lines.size > 1) {
+                    sayTaskProgress("சரி, இந்த வேலைக்கான படிகளைத் தொடங்குகிறேன்.",
+                        "Okay, I'm starting these steps.", announceNow = true)
+                }
                 for (line in lines) {
                     val cmd = Grammar.parse(line) ?: continue
                     if (cmd.verb == "scroll") lastScroll = cmd.raw
@@ -741,6 +749,10 @@ class Agent(private val svc: AgentService) {
                 taskRunning = false
             }
             svc.overlay.state(AgentState.DONE)
+            if (lines.size > 1) {
+                sayTaskProgress("எல்லா படிகளும் முடிந்துவிட்டன.",
+                    "All steps are complete.", announceNow = true)
+            }
             delay(160)
             if (!busy && reply == null) enterFollowUpIfSmart()
         }
@@ -756,6 +768,8 @@ class Agent(private val svc: AgentService) {
                 val t0 = SystemClock.uptimeMillis()
                 log("replaying macro '${macro.name}' (${macro.steps.size} steps)")
                 svc.overlay.state(AgentState.ACTING)
+                sayTaskProgress("சேமித்த வேலைமுறையை இப்போ இயக்குகிறேன்.",
+                    "I'm running the saved workflow.", announceNow = true)
                 svc.overlay.detail(uiRes.getString(R.string.macro_detail_fmt, macro.name.take(14)))
                 for ((idx, step) in macro.steps.withIndex()) {
                     val obs = svc.screen.tree()
@@ -793,6 +807,8 @@ class Agent(private val svc: AgentService) {
                             }
                         }
                     }
+                    sayTaskProgress("சேமித்த வேலைமுறையின் அடுத்த படியைச் செய்கிறேன்.",
+                        "I'm performing the next saved-workflow step.")
                     val out = svc.executor.run(cmd, obs, allowSensitive = prefs.yoloMode)
                     if (!out.ok) {
                         log("macro step $idx failed (${out.note}) — handing off to AI planner")
@@ -810,6 +826,8 @@ class Agent(private val svc: AgentService) {
             }
             if (completed) {
                 svc.overlay.state(AgentState.DONE)
+                sayTaskProgress("சேமித்த வேலைமுறை முடிந்தது.",
+                    "The saved workflow is complete.", announceNow = true)
                 startNextInQueue(ok = true, showsAnswer = false)
                 delay(160)
                 if (!busy && reply == null) enterFollowUpIfSmart()
