@@ -481,9 +481,16 @@ class Agent(private val svc: AgentService) {
         reply?.complete(if (yes) "yes" else "no")
     }
 
-    fun stopTask(spoken: Boolean) {
+    fun stopTask(spoken: Boolean, checkpointStatus: String = "cancelled") {
         val wasBusy = busy || reply != null
-        current?.let { taskJournal.finish(it, "cancelled", "Stopped by the user.") }
+        current?.let {
+            val note = if (checkpointStatus == "interrupted") {
+                "Service stopped. Say resume after JARVIS reconnects to continue safely."
+            } else {
+                "Stopped by the user."
+            }
+            taskJournal.finish(it, checkpointStatus, note)
+        }
         clearQueue()
         taskRunning = false
         reply?.cancel(); reply = null
@@ -506,7 +513,7 @@ class Agent(private val svc: AgentService) {
 
     fun shutdown() {
         stopLive()
-        stopTask(false)
+        stopTask(false, checkpointStatus = "interrupted")
         scope.cancel()
     }
 
@@ -861,9 +868,18 @@ class Agent(private val svc: AgentService) {
                 if (openFirst != null) {
                     svc.overlay.state(AgentState.ACTING)
                     val cmd = Grammar.parse("open ${Observation.quote(openFirst)}")!!
+                    task.pendingAction = cmd.raw
+                    taskJournal.checkpoint(task, "executing_initial_open")
                     val out = svc.executor.runFast(cmd) ?: svc.executor.run(cmd, svc.screen.tree())
+                    task.pendingAction = null
                     task.log += "${cmd.raw} -> ${out.note}"
-                    if (out.ok) task.trace += MacroStep(pkg = "", verb = "open", text = openFirst)
+                    if (out.ok) {
+                        task.trace += MacroStep(pkg = "", verb = "open", text = openFirst)
+                        task.mutationsSinceObservation++
+                    } else {
+                        task.recordFailure(cmd)
+                    }
+                    taskJournal.checkpoint(task, if (out.ok) "verification_required" else "recovering")
                     prefetch?.cancel(); prefetch = null
                     val pkg = out.note.removePrefix("opened ").takeIf { out.ok }
                     val until = SystemClock.uptimeMillis() + 2400
@@ -939,6 +955,9 @@ class Agent(private val svc: AgentService) {
                     }
                 }
                 val outcomeSummary = task.log.takeLast(3).joinToString("; ")
+                if (ignored) {
+                    taskJournal.finish(task, "cancelled", "Ignored unrelated background speech.")
+                }
                 val savedCheckpoint = taskJournal.load()
                 if (savedCheckpoint?.id == task.id && savedCheckpoint.status == "running") {
                     if (finished) {

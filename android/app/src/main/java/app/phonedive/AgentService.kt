@@ -496,7 +496,10 @@ class AgentService : AccessibilityService(), Voice.Listener {
         projectionStream.stop()
         memory.stopRecording(save = false)
         agent.stopLive()
-        agent.stopTask(spoken = false)
+        agent.stopTask(
+            spoken = false,
+            checkpointStatus = if (reason == "service destroyed") "interrupted" else "cancelled",
+        )
         wake.stop()
         voice.stop()
         val showPill = reason == "screen locked" || reason.contains("timed out", ignoreCase = true)
