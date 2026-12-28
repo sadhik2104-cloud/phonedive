@@ -1133,7 +1133,7 @@ class Overlay(private val svc: AgentService) {
             }
 
             canvas.restore()
-            if (raw < 1f || progress(tState) < 1f || (state != AgentState.IDLE && state != AgentState.DONE))
+            if (raw < 1f || progress(tState) < 1f || (state != AgentState.IDLE && state != AgentState.DONE) || voiceActive)
                 canvasView.postInvalidateOnAnimation()
         }
 
