@@ -129,6 +129,7 @@ class Prefs(context: Context) {
         get() = int("voice_speed_percent", 112).coerceIn(85, 130) / 100f
         set(v) = put("voice_speed_percent", (v.coerceIn(0.85f, 1.30f) * 100f).toInt())
     var voiceFlowEnabled: Boolean get() = bool("voice_flow_enabled", true); set(v) = put("voice_flow_enabled", v)
+    var cameraPermissionAsked: Boolean get() = bool("camera_permission_asked", false); set(v) = put("camera_permission_asked", v)
     var languages: String get() = str("languages", "en-US,ta-IN,ar-JO"); set(v) = put("languages", v)
     /** Strict spoken/audio-input & reply language mode: "en" (default, "auto" on an Arabic phone), or any preset/custom BCP-47 code. */
     var languageMode: String
