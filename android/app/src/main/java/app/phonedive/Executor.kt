@@ -110,6 +110,7 @@ class Executor(private val svc: AgentService) {
         "recents" -> global(AccessibilityService.GLOBAL_ACTION_RECENTS, "opened recent apps")
         "notifications" -> global(AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS, "opened notifications")
         "quicksettings" -> global(AccessibilityService.GLOBAL_ACTION_QUICK_SETTINGS, "opened quick settings")
+        "screenshot" -> takeSystemScreenshot()
         "open" -> if (cmd.word.isNullOrBlank()) open(cmd.text ?: "") else null
         "settings" -> Teleport.openSettings(svc, cmd.text ?: cmd.word ?: "")
         "default" -> Teleport.openDefaultApp(svc, cmd.text ?: cmd.word ?: "")
