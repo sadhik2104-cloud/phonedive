@@ -1858,6 +1858,56 @@ class MainActivity : Activity() {
     // ---- Segmented Voice & TTS Controls ----
 
     private fun renderVoiceControls() {
+        responseStyleBar.removeAllViews()
+        listOf(
+            "natural" to R.string.style_natural,
+            "direct" to R.string.style_direct,
+            "professional" to R.string.style_professional,
+        ).forEach { (id, labelRes) ->
+            responseStyleBar.addView(segmentBtn(getString(labelRes), prefs.responseStyle == id) {
+                prefs.responseStyle = id
+                AgentService.instance?.applySettings()
+                renderVoiceControls()
+            })
+        }
+        responseStyleHint.text = getString(when (prefs.responseStyle) {
+            "direct" -> R.string.hint_style_direct
+            "professional" -> R.string.hint_style_professional
+            else -> R.string.hint_style_natural
+        })
+
+        responseLengthBar.removeAllViews()
+        listOf(
+            "brief" to R.string.length_brief,
+            "balanced" to R.string.length_balanced,
+            "detailed" to R.string.length_detailed,
+        ).forEach { (id, labelRes) ->
+            responseLengthBar.addView(segmentBtn(getString(labelRes), prefs.responseLength == id) {
+                prefs.responseLength = id
+                AgentService.instance?.applySettings()
+                renderVoiceControls()
+            })
+        }
+        responseLengthHint.text = getString(when (prefs.responseLength) {
+            "brief" -> R.string.hint_length_brief
+            "detailed" -> R.string.hint_length_detailed
+            else -> R.string.hint_length_balanced
+        })
+
+        voiceSpeedBar.removeAllViews()
+        val speedChoices = listOf(0.9f, 1.0f, 1.1f, 1.2f, 1.3f)
+        speedChoices.forEach { speed ->
+            voiceSpeedBar.addView(segmentBtn(
+                String.format(Locale.US, "%.1fx", speed),
+                kotlin.math.abs(prefs.voiceSpeed - speed) < 0.025f
+            ) {
+                prefs.voiceSpeed = speed
+                AgentService.instance?.voice?.tts?.applyVoiceSettings()
+                renderVoiceControls()
+            })
+        }
+        voiceSpeedHint.text = getString(R.string.hint_voice_speed)
+
         micBar.removeAllViews()
         listOf(
             "smart" to getString(R.string.mic_smart),
@@ -1947,6 +1997,11 @@ class MainActivity : Activity() {
                 renderVoiceControls()
             })
         }
+        ttsHint.text = getString(when (prefs.ttsMode) {
+            "gemini_tts" -> R.string.hint_tts_gemini
+            "system" -> R.string.hint_tts_system
+            else -> R.string.hint_tts_off
+        })
         ttsExtra.removeAllViews()
         if (prefs.provider == "gemini_live" || prefs.ttsMode == "gemini_tts") {
             val voices = listOf(
