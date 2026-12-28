@@ -89,6 +89,7 @@ class Executor(private val svc: AgentService) {
         "list_apps" -> Outcome(true, svc.apps.formatListResponse(cmd.text.orEmpty(), limit = 25))
         "timer" -> Teleport.setTimer(svc, cmd.nums.firstOrNull() ?: 60, cmd.text)
         "alarm" -> Teleport.setAlarm(svc, cmd.nums.getOrNull(0) ?: 7, cmd.nums.getOrNull(1) ?: 0, cmd.text)
+        "diagram" -> openDiagram(cmd.text ?: "")
         "url" -> runCatching {
             svc.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(cmd.text)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             Outcome(true, "opened link")
@@ -141,6 +142,18 @@ class Executor(private val svc: AgentService) {
         else -> null
     }
 
+    private fun openDiagram(json: String): Outcome {
+        val spec = DiagramSpecParser.parse(json)
+            ?: return Outcome(false, "diagram data was invalid or contained no supported 3D objects")
+        return runCatching {
+            svc.startActivity(
+                Intent(svc, DiagramActivity::class.java)
+                    .putExtra(DiagramActivity.EXTRA_SCENE, json)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            )
+            Outcome(true, "opened 3D diagram: " + spec.title)
+        }.getOrElse { Outcome(false, "could not open the 3D diagram: " + (it.message ?: "activity launch failed")) }
+    }
     /** Screen point for a command: element #N, 0-1000 grid point, or named label ("Search", "Send"). */
     fun target(cmd: Cmd, obs: Observation): Pair<Float, Float>? {
         cmd.ref?.let { id ->
