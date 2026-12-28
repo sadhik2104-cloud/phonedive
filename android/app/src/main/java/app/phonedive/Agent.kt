@@ -219,7 +219,9 @@ class Agent(private val svc: AgentService) {
             earlyMediaCommandText = null
             if (matched == pending) return // The exact command already ran from the stable partial transcript.
         }
-        if (Words.isStop(text)) {
+        // A partial transcript may be only "stop" while the user is still saying
+        // "stop video". Resolve generic stop only after the utterance is final.
+        if (final && Words.isStop(text)) {
             if (busy || reply != null) stopTask(spoken = true)
             else controlActiveMedia(play = false)
             return
