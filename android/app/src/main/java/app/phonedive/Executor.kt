@@ -817,11 +817,14 @@ class Executor(private val svc: AgentService) {
                 (Words.norm(el.label).contains("message") || el.viewId.contains("message", true) ||
                     el.viewId.contains("chat_message_edit_text", true))
         }
-        val compose = messageFields.singleOrNull()
-            ?: if (messageFields.isEmpty()) chatObs.elements.singleOrNull {
+        val compose = messageFields.singleOrNull() ?: run {
+            if (messageFields.isNotEmpty()) {
+                return Outcome(false, "Verified the $appName chat, but its message box was not uniquely identified. Nothing was typed.")
+            }
+            chatObs.elements.singleOrNull {
                 it.editable && "disabled" !in it.flags
-            } else null
-            ?: return Outcome(false, "Verified the $appName chat, but its message box was not uniquely identified. Nothing was typed.")
+            } ?: return Outcome(false, "Verified the $appName chat, but its message box was not uniquely identified. Nothing was typed.")
+        }
         val typed = type(Cmd("type", ref = compose.id, text = message, raw = "type draft #${compose.id}"), chatObs)
         return if (typed.ok) {
             Outcome(true, "verified the $appName chat with \"${contactRow.label}\" and typed the message as a draft. It was not sent.")
