@@ -115,9 +115,9 @@ class Prefs(context: Context) {
         set(v) = put("app_language", Strings.normalize(v))
 
     // ---- Speaking & Voice UX ----
-    // "live" (default — Skydive Hands-Free across all providers) | "smart" (Tap/Hold PTT + follow-up) | "wake" | "type"
+    // "wake" (default — "Hey Nova" hands-free wake) | "live" (continuous conversation) | "smart" (Tap/Hold PTT + follow-up) | "type"
     var micMode: String
-        get() = sp.getString("mic_mode", null) ?: "live"
+        get() = sp.getString("mic_mode", null) ?: "wake"
         set(v) = put("mic_mode", v)
     var followUpSeconds: Int get() = int("follow_up_sec", 20); set(v) = put("follow_up_sec", v.coerceIn(0, 60))
     var volumePtt: Boolean get() = bool("volume_ptt", true); set(v) = put("volume_ptt", v)
