@@ -22,7 +22,7 @@ class NovaBackgroundView(context: Context) : View(context) {
 
     private val imagePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
     private val washPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0x72FFFFFF
+        color = 0x2FFFFFFF.toInt()
     }
     private val destination = RectF()
 
@@ -69,7 +69,7 @@ class NovaBackgroundView(context: Context) : View(context) {
 
         // Drive this slow pan from uptime instead of animator scale, so it still moves when
         // Android's developer animation-scale setting is disabled.
-        phase = (SystemClock.uptimeMillis() % 60_000L) / 60_000f * (Math.PI * 2.0).toFloat()
+        phase = (SystemClock.uptimeMillis() % 18_000L) / 18_000f * (Math.PI * 2.0).toFloat()
         removeCallbacks(animationTick)
         if (isAttachedToWindow && visibility == VISIBLE) postDelayed(animationTick, 48L)
 
@@ -77,13 +77,13 @@ class NovaBackgroundView(context: Context) : View(context) {
         val bitmap = artwork
         if (bitmap != null && bitmap.width > 0 && bitmap.height > 0) {
             // Cover the whole display and drift gently so the complete wide artwork moves through view.
-            val scale = maxOf(w / bitmap.width, h / bitmap.height) * 1.08f
+            val scale = maxOf(w / bitmap.width, h / bitmap.height) * 1.12f
             val drawW = bitmap.width * scale
             val drawH = bitmap.height * scale
             val extraX = (drawW - w).coerceAtLeast(0f)
             val extraY = (drawH - h).coerceAtLeast(0f)
-            val driftX = sin(phase.toDouble()).toFloat() * extraX * 0.34f
-            val driftY = cos(phase.toDouble() * 0.72).toFloat() * extraY * 0.20f
+            val driftX = sin(phase.toDouble()).toFloat() * extraX * 0.46f
+            val driftY = cos(phase.toDouble() * 0.72).toFloat() * extraY * 0.34f
             val left = (w - drawW) / 2f + driftX
             val top = (h - drawH) / 2f + driftY
             destination.set(left, top, left + drawW, top + drawH)
