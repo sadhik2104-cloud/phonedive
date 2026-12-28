@@ -41,15 +41,15 @@ class CameraVisionActivity : ComponentActivity() {
     private var cameraProvider: ProcessCameraProvider? = null
     private var analysisUseCase: ImageAnalysis? = null
     private var currentLensFront = false
-    private var detectorClosed = false
     private val processing = AtomicBoolean(false)
-    private val detector by lazy {
+    private val detectorDelegate = lazy(LazyThreadSafetyMode.NONE) {
         val options = ObjectDetectorOptions.Builder()
             .setDetectorMode(ObjectDetectorOptions.STREAM_MODE)
             .enableClassification()
             .build()
         ObjectDetection.getClient(options)
     }
+    private val detector by detectorDelegate
 
     private val permissionRequest = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) bindCamera()
@@ -268,7 +268,7 @@ class CameraVisionActivity : ComponentActivity() {
         runCatching { analysisUseCase?.clearAnalyzer() }
         runCatching { cameraProvider?.unbindAll() }
         if (::cameraExecutor.isInitialized) cameraExecutor.shutdown()
-        if (!detectorClosed) runCatching { detector.close() }.also { detectorClosed = true }
+        if (detectorDelegate.isInitialized()) runCatching { detector.close() }
         super.onDestroy()
     }
 
