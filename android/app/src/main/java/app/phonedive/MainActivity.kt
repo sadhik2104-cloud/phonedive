@@ -59,6 +59,7 @@ class MainActivity : Activity() {
 
     private lateinit var skyDrawable: DiveSkyDrawable
     private lateinit var heroCloud: DiveCloudView
+    private lateinit var voiceFlowView: VoiceFlowView
     private lateinit var heroHeadline: TextView
     private lateinit var statusDot: View
     private lateinit var statusBadge: TextView
@@ -102,7 +103,14 @@ class MainActivity : Activity() {
     private lateinit var pauseBar: LinearLayout
     private lateinit var pauseHint: TextView
     private lateinit var ttsBar: LinearLayout
+    private lateinit var ttsHint: TextView
     private lateinit var ttsExtra: LinearLayout
+    private lateinit var responseStyleBar: LinearLayout
+    private lateinit var responseStyleHint: TextView
+    private lateinit var responseLengthBar: LinearLayout
+    private lateinit var responseLengthHint: TextView
+    private lateinit var voiceSpeedBar: LinearLayout
+    private lateinit var voiceSpeedHint: TextView
     private lateinit var macrosContainer: LinearLayout
     private lateinit var notesContainer: LinearLayout
     private lateinit var advancedBody: LinearLayout
@@ -269,7 +277,9 @@ class MainActivity : Activity() {
             setPadding(0, dp(4f), 0, dp(4f))
         }
         heroCloud = DiveCloudView(this)
-        heroStage.addView(heroCloud, LinearLayout.LayoutParams(dp(184f), dp(184f)).apply { bottomMargin = dp(6f) })
+        heroStage.addView(heroCloud, LinearLayout.LayoutParams(dp(184f), dp(184f)).apply { bottomMargin = dp(2f) })
+        voiceFlowView = VoiceFlowView(this)
+        heroStage.addView(voiceFlowView, LinearLayout.LayoutParams(-1, dp(58f)).apply { bottomMargin = dp(8f) })
 
         heroHeadline = TextView(this).apply {
             text = getString(R.string.hero_headline_ready)
@@ -300,9 +310,7 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER
         }
         localToolsRow.addView(
-            pillButton("LIVE CAMERA", accentBlue) {
-                startActivity(Intent(this@MainActivity, CameraVisionActivity::class.java))
-            },
+            pillButton("LIVE CAMERA", accentBlue) { openLiveCamera() },
             LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(6f) }
         )
         localToolsRow.addView(
@@ -405,6 +413,7 @@ class MainActivity : Activity() {
             clipChildren = false
             clipToPadding = false
         }
+        settingsPage.addView(mutedText(getString(R.string.settings_guide_intro)), lp(bottom = 12))
         // ---- Section 0: App Language ----
         settingsPage.addView(sectionLabel(getString(R.string.section_app_language)), lp(bottom = 8))
         val appLangCard = card()
@@ -430,6 +439,21 @@ class MainActivity : Activity() {
         // ---- Section 2: Voice & Input ----
         settingsPage.addView(sectionLabel(getString(R.string.section_voice)), lp(bottom = 8))
         val voiceCard = card()
+        voiceCard.addView(rowLabel(getString(R.string.label_response_style)), lp(bottom = 6))
+        responseStyleBar = segmentedContainer()
+        voiceCard.addView(responseStyleBar, lp(bottom = 4))
+        responseStyleHint = mutedText("")
+        voiceCard.addView(responseStyleHint, lp(bottom = 12))
+        voiceCard.addView(rowLabel(getString(R.string.label_response_length)), lp(bottom = 6))
+        responseLengthBar = segmentedContainer()
+        voiceCard.addView(responseLengthBar, lp(bottom = 4))
+        responseLengthHint = mutedText("")
+        voiceCard.addView(responseLengthHint, lp(bottom = 12))
+        voiceCard.addView(rowLabel(getString(R.string.label_voice_speed)), lp(bottom = 6))
+        voiceSpeedBar = segmentedContainer()
+        voiceCard.addView(voiceSpeedBar, lp(bottom = 4))
+        voiceSpeedHint = mutedText("")
+        voiceCard.addView(voiceSpeedHint, lp(bottom = 12))
         voiceCard.addView(rowLabel(getString(R.string.label_listening)), lp(bottom = 6))
         micBar = segmentedContainer()
         voiceCard.addView(micBar, lp(bottom = 6))
@@ -455,13 +479,19 @@ class MainActivity : Activity() {
 
         voiceCard.addView(rowLabel(getString(R.string.label_spoken_replies)), lp(bottom = 6))
         ttsBar = segmentedContainer()
-        voiceCard.addView(ttsBar, lp(bottom = 6))
+        voiceCard.addView(ttsBar, lp(bottom = 4))
+        ttsHint = mutedText("")
+        voiceCard.addView(ttsHint, lp(bottom = 6))
         ttsExtra = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         voiceCard.addView(ttsExtra, lp(bottom = 8))
 
         voiceCard.addView(divider(), lp(top = 4, bottom = 6))
-        voiceCard.addView(switchRow(getString(R.string.switch_volume_ptt), prefs.volumePtt) { prefs.volumePtt = it })
-        voiceCard.addView(switchRow(getString(R.string.switch_quiet_after_actions), prefs.quietAfterActions) { prefs.quietAfterActions = it })
+        voiceCard.addView(switchRow(getString(R.string.switch_voice_flow), prefs.voiceFlowEnabled, getString(R.string.hint_voice_flow)) {
+            prefs.voiceFlowEnabled = it
+            voiceFlowView.visibility = if (it) View.VISIBLE else View.GONE
+        })
+        voiceCard.addView(switchRow(getString(R.string.switch_volume_ptt), prefs.volumePtt, getString(R.string.hint_volume_ptt)) { prefs.volumePtt = it })
+        voiceCard.addView(switchRow(getString(R.string.switch_quiet_after_actions), prefs.quietAfterActions, getString(R.string.hint_quiet_after_actions)) { prefs.quietAfterActions = it })
         voiceCard.addView(mutedText(getString(R.string.hint_quiet_after_actions)), lp(bottom = 8))
         if (Build.VERSION.SDK_INT >= 33) {
             voiceCard.addView(switchRow(getString(R.string.switch_native_aec), prefs.nativeAecEnabled) {
@@ -470,9 +500,9 @@ class MainActivity : Activity() {
             })
             voiceCard.addView(mutedText(getString(R.string.hint_native_aec)), lp(bottom = 8))
         }
-        voiceCard.addView(switchRow(getString(R.string.switch_quiet_auto_end), prefs.quietAutoEnd) { prefs.quietAutoEnd = it })
+        voiceCard.addView(switchRow(getString(R.string.switch_quiet_auto_end), prefs.quietAutoEnd, getString(R.string.hint_quiet_auto_end)) { prefs.quietAutoEnd = it })
         voiceCard.addView(mutedText(getString(R.string.hint_quiet_auto_end)), lp(bottom = 8))
-        voiceCard.addView(switchRow(getString(R.string.switch_yolo_mode), prefs.yoloMode) {
+        voiceCard.addView(switchRow(getString(R.string.switch_yolo_mode), prefs.yoloMode, getString(R.string.hint_yolo_mode)) {
             prefs.yoloMode = it
             AgentService.instance?.applySettings()
             refresh()
@@ -514,11 +544,11 @@ class MainActivity : Activity() {
 
         // Capabilities card inside collapsible section
         val capCard = card()
-        capCard.addView(switchRow(getString(R.string.cap_teleport), prefs.teleportEnabled) { prefs.teleportEnabled = it })
-        capCard.addView(switchRow(getString(R.string.cap_som), prefs.setOfMarks) { prefs.setOfMarks = it })
-        capCard.addView(switchRow(getString(R.string.cap_macro), prefs.macroReplayEnabled) { prefs.macroReplayEnabled = it })
-        capCard.addView(switchRow(getString(R.string.cap_brain), prefs.phoneBrainEnabled) { prefs.phoneBrainEnabled = it })
-        capCard.addView(switchRow(getString(R.string.cap_fast_capture), prefs.fastScreenCapture) { prefs.fastScreenCapture = it })
+        capCard.addView(switchRow(getString(R.string.cap_teleport), prefs.teleportEnabled, getString(R.string.hint_teleport)) { prefs.teleportEnabled = it })
+        capCard.addView(switchRow(getString(R.string.cap_som), prefs.setOfMarks, getString(R.string.hint_som)) { prefs.setOfMarks = it })
+        capCard.addView(switchRow(getString(R.string.cap_macro), prefs.macroReplayEnabled, getString(R.string.hint_macro)) { prefs.macroReplayEnabled = it })
+        capCard.addView(switchRow(getString(R.string.cap_brain), prefs.phoneBrainEnabled, getString(R.string.hint_brain)) { prefs.phoneBrainEnabled = it })
+        capCard.addView(switchRow(getString(R.string.cap_fast_capture), prefs.fastScreenCapture, getString(R.string.hint_fast_capture)) { prefs.fastScreenCapture = it })
         capCard.addView(mutedText(getString(R.string.hint_fast_capture)), lp(bottom = 8))
         capCard.addView(setupLink(getString(R.string.test_repeat)) {
             setSettingsVisible(false, sync = false)
@@ -841,6 +871,7 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        activeActivity = this
         AgentService.onStateChanged = { runOnUiThread { refresh() } }
         memory.load()
         continueRestriction()
@@ -850,6 +881,7 @@ class MainActivity : Activity() {
 
     override fun onPause() {
         AgentService.onStateChanged = null
+        if (activeActivity === this) activeActivity = null
         super.onPause()
     }
 
@@ -865,7 +897,13 @@ class MainActivity : Activity() {
     private fun refresh() {
         val access = AgentService.instance != null
         val mic = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-        val on = AgentService.instance?.sessionOn == true
+        val service = AgentService.instance
+        val on = service?.sessionOn == true
+        voiceFlowView.visibility = if (prefs.voiceFlowEnabled) View.VISIBLE else View.GONE
+        voiceFlowView.setVoiceActivity(
+            isListening = on && service?.voice?.listening == true,
+            isSpeaking = on && service?.voice?.tts?.speaking == true
+        )
 
         (statusDot.background as GradientDrawable).setColor(when {
             on -> accentGreen
