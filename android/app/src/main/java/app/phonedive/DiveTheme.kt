@@ -34,17 +34,17 @@ import kotlin.math.sin
  */
 object DivePalette {
     // Typography & surfaces
-    const val INK = 0xFFF4EEFF.toInt()
-    const val DETAIL = 0xFFC7B6E5.toInt()
-    const val MUTED = 0xFF9A8BB7.toInt()
-    const val HAIRLINE = 0x66543A80
+    const val INK = 0xFF1B2430.toInt()
+    const val DETAIL = 0xFF5E6B7A.toInt()
+    const val MUTED = 0xFF8994A3.toInt()
+    const val HAIRLINE = 0xFFDDE4EC.toInt()
 
     // Sky canvas
-    const val SKY_TOP = 0xFF070511.toInt()
-    const val SKY_CALM_TOP = 0xFF0D081B.toInt()
-    const val SKY_SHEET = 0xFF090615.toInt()
-    const val CARD_FILL = 0xE6211733.toInt()
-    const val FIELD_FILL = 0xFF171027.toInt()
+    const val SKY_TOP = 0xFFFFFFFF.toInt()
+    const val SKY_CALM_TOP = 0xFFF8FAFF.toInt()
+    const val SKY_SHEET = 0xFFFFFFFF.toInt()
+    const val CARD_FILL = 0xF7FFFFFF.toInt()
+    const val FIELD_FILL = 0xFFF4F7FB.toInt()
 
     // App icon brand accents
     const val SKY_BLUE = 0xFF9B6CFF.toInt()
@@ -84,8 +84,8 @@ fun applyLightEdgeToEdge(activity: Activity) {
             try {
                 val lightBarFlags = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
                     WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
-                // Dark surfaces require light system-bar glyphs.
-                w.insetsController?.setSystemBarsAppearance(0, lightBarFlags)
+                // Light surfaces use dark system-bar glyphs.
+                w.insetsController?.setSystemBarsAppearance(lightBarFlags, lightBarFlags)
             } catch (_: Throwable) {
             }
         }
@@ -93,16 +93,16 @@ fun applyLightEdgeToEdge(activity: Activity) {
 }
 
 /** Applies airy blue-navy tinted shadow styling on API 28+ so frosted cards float cleanly on the sky. */
-fun View.applySkyElevation(elevationDp: Float, spotTint: Int = 0x33200D40) {
+fun View.applySkyElevation(elevationDp: Float, spotTint: Int = 0x1C64748B) {
     val d = resources.displayMetrics.density
     elevation = elevationDp * d
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-        outlineAmbientShadowColor = 0x16200D40
+        outlineAmbientShadowColor = 0x1464748B
         outlineSpotShadowColor = spotTint
     }
 }
 
-fun diveCardDrawable(d: Float, radiusDp: Float = 24f, strokeColor: Int = 0x66543A80, fillColor: Int = DivePalette.CARD_FILL): GradientDrawable =
+fun diveCardDrawable(d: Float, radiusDp: Float = 24f, strokeColor: Int = 0xFFDDE4EC.toInt(), fillColor: Int = DivePalette.CARD_FILL): GradientDrawable =
     GradientDrawable().apply {
         setColor(fillColor)
         cornerRadius = radiusDp * d
