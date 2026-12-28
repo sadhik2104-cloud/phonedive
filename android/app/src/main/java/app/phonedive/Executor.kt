@@ -80,7 +80,6 @@ class Executor(private val svc: AgentService) {
         "playstore" -> Teleport.playStoreSearch(svc, cmd.text ?: "")
         "websearch" -> Teleport.webSearch(svc, cmd.text ?: "")
         "whatsapp" -> whatsapp(cmd.text ?: "", cmd.word ?: "")
-        "telegram" -> telegram(cmd.text ?: "", cmd.word ?: "")
         "sms" -> Teleport.smsDraft(svc, cmd.text ?: "", cmd.word ?: "")
         "mail" -> Teleport.emailDraft(svc, cmd.text ?: "", cmd.word ?: "", cmd.extra ?: "")
         "call" -> Teleport.dialNumber(svc, cmd.text ?: "")
@@ -136,7 +135,6 @@ class Executor(private val svc: AgentService) {
             Outcome(true, "opened link")
         }.getOrElse { Outcome(false, "could not open the link") }
         "list_apps" -> Outcome(true, svc.apps.formatListResponse(cmd.text.orEmpty(), limit = 25))
-        "telegram" -> if (cmd.text.isNullOrBlank()) open("Telegram") else null
         "whatsapp" -> {
             val target = cmd.text ?: ""
             val digits = target.filter { it.isDigit() }
@@ -615,7 +613,7 @@ class Executor(private val svc: AgentService) {
             return hints.any { n == it || n.startsWith("$it ") || n.contains("search") || n.contains("بحث") }
         }
         // 1. If an editable search field is already visible, replace & submit right away!
-        val isMessagingApp = obs.pkg in setOf("com.whatsapp", "com.whatsapp.w4b", "org.telegram.messenger", "org.thunderdog.challegram")
+        val isMessagingApp = obs.pkg in setOf("com.whatsapp", "com.whatsapp.w4b")
         val existingField = obs.elements.firstOrNull {
             it.editable && (isSearchLabel(it.label) || it.viewId.contains("search", true) ||
                 (!isMessagingApp && obs.elements.count { e -> e.editable } == 1))
@@ -630,7 +628,7 @@ class Executor(private val svc: AgentService) {
         if (!tapRes.ok) return tapRes
         svc.awaitIdle(quietMs = 180, maxMs = 1000)
         val fresh = svc.screen.tree(forceFresh = true)
-        val field = if (fresh.pkg in setOf("com.whatsapp", "com.whatsapp.w4b", "org.telegram.messenger", "org.thunderdog.challegram")) {
+        val field = if (fresh.pkg in setOf("com.whatsapp", "com.whatsapp.w4b")) {
             fresh.elements.singleOrNull {
                 it.editable && (isSearchLabel(it.label) || it.viewId.contains("search", true))
             }
@@ -740,10 +738,6 @@ class Executor(private val svc: AgentService) {
         if (digits.length >= 7) return Teleport.whatsappNumber(svc, digits, message)
         return verifiedMessagingChat("WhatsApp", setOf("com.whatsapp", "com.whatsapp.w4b"), target, message)
     }
-
-    /** Telegram counterpart with the same exact-contact and draft-only safeguards as WhatsApp. */
-    private suspend fun telegram(target: String, message: String): Outcome =
-        verifiedMessagingChat("Telegram", setOf("org.telegram.messenger", "org.thunderdog.challegram"), target, message)
 
     private suspend fun verifiedMessagingChat(
         appName: String,
