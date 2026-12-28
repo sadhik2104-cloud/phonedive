@@ -266,8 +266,7 @@ class Voice(private val context: Context, private val prefs: Prefs, private val 
     }
 
     private fun geminiUsable(): Boolean =
-        prefs.micMode != "wake" &&
-            prefs.sttEngine == "gemini" && !prefs.geminiKey.isNullOrBlank() &&
+        prefs.sttEngine == "gemini" && !prefs.geminiKey.isNullOrBlank() &&
             SystemClock.elapsedRealtime() >= geminiBlockedUntil && online()
 
     private fun online(): Boolean = runCatching {

@@ -56,16 +56,9 @@ class AgentService : AccessibilityService(), Voice.Listener {
     @Volatile var pendingProjectionIntent: Intent? = null
     private var treeRefreshJob: kotlinx.coroutines.Job? = null
     private var screenOffRegistered = false
-    @Volatile private var wakeAsrActive = false
-    @Volatile private var wakeGreetingActive = false
     private val screenOffReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            if (!sessionOn) return
-            // Keep the user-started microphone foreground session alive when the display turns off.
-            // Android remains responsible for the visible foreground-service notification.
-            // Screen-dependent actions still pause while the device is locked.
-            if (projectionStream.isActive) projectionStream.stop()
-            L.i(TAG, "display off: keeping Hey Sky voice standby active")
+            if (sessionOn) endSession("screen locked")
         }
     }
     private var sessionId = 0L
@@ -426,40 +419,22 @@ class AgentService : AccessibilityService(), Voice.Listener {
         L.i(TAG, "settings applied (provider=${prefs.provider}, micMode=${prefs.micMode}, live model=${prefs.geminiLiveModel})")
     }
 
-    /**
-     * Keeps a user-started wake session ready in the background.
-     * Wake recognition uses Android SpeechRecognizer with its offline preference enabled;
-     * unlike a dedicated acoustic model, this may use more battery and depends on the device speech service.
-     */
+    /** Arms the offline "Hey Jarvis" detector when micMode == "wake" and the mic is otherwise idle. */
     fun armWakeIfEnabled() {
-        if (!sessionOn || prefs.micMode != "wake" || agent.busy || agent.waiting ||
-            memory.isRecording || wakeGreetingActive || voice.listening) return
+        if (!sessionOn || prefs.micMode != "wake" || agent.busy || agent.waiting || memory.isRecording || voice.listening) return
         if (agent.liveClient?.micStreaming == true) return
-        wake.stop()
-        wakeAsrActive = true
-        voice.start(oneShot = false)
+        wake.start()
         overlay.state(AgentState.WAKE)
     }
 
-    private fun onWakeWordDetected(command: String = "") {
+    private fun onWakeWordDetected() {
         if (!sessionOn || agent.busy || agent.waiting) return
-        wakeAsrActive = false
-        wakeGreetingActive = true
-        voice.stop()
-        overlay.state(AgentState.HEARING)
-        voice.say("Sadhik Basha", force = true) {
-            wakeGreetingActive = false
-            if (!sessionOn) return@say
-            if (command.isNotBlank()) {
-                if (agent.liveClient != null) agent.sendFollowUp(command)
-                else agent.onSpeech(command, final = true, nearField = true)
-            } else if (agent.liveClient != null) {
-                agent.liveClient?.setMicActive(true)
-                overlay.state(AgentState.LISTENING)
-            } else {
-                voice.start(oneShot = true)
-                overlay.state(AgentState.LISTENING)
-            }
+        if (agent.liveClient != null) {
+            agent.liveClient?.setMicActive(true)
+            overlay.state(AgentState.LISTENING)
+        } else {
+            voice.start(oneShot = true)
+            overlay.state(AgentState.LISTENING)
         }
     }
 
@@ -480,8 +455,6 @@ class AgentService : AccessibilityService(), Voice.Listener {
         if (reason != "service destroyed") prefs.resumeUntil = 0
         if (!sessionOn) return
         sessionOn = false
-        wakeAsrActive = false
-        wakeGreetingActive = false
         onStateChanged?.invoke()
         if (screenOffRegistered) {
             runCatching { unregisterReceiver(screenOffReceiver) }
@@ -520,36 +493,13 @@ class AgentService : AccessibilityService(), Voice.Listener {
     }
 
     // Voice.Listener
-    override fun onSpeechStart() {
-        if (!wakeAsrActive && !wakeGreetingActive) agent.onSpeechStart()
-    }
-
-    override fun onSpeech(text: String, final: Boolean, nearField: Boolean) {
-        // In wake standby, ignore all speech unless the utterance begins with the exact wake phrase.
-        if (prefs.micMode == "wake" && wakeAsrActive && !agent.busy && !agent.waiting) {
-            if (!final) return
-            val command = WakePhrase.extractCommand(text) ?: return
-            L.i(TAG, "Hey Sky recognized; starting SADHIK JARVIS")
-            overlay.userText("Hey Sky")
-            onWakeWordDetected(command)
-            return
-        }
-        agent.onSpeech(text, final, nearField)
-    }
-
-    override fun onLevel(rms: Float) {
-        if (!wakeAsrActive) overlay.level(rms)
-    }
-
-    override fun onSpeechEnd() {
-        if (!wakeAsrActive && overlay.state == AgentState.HEARING) overlay.state(AgentState.FINISHING)
-    }
-
+    override fun onSpeechStart() = agent.onSpeechStart()
+    override fun onSpeech(text: String, final: Boolean, nearField: Boolean) = agent.onSpeech(text, final, nearField)
+    override fun onLevel(rms: Float) { overlay.level(rms) }
+    override fun onSpeechEnd() { if (overlay.state == AgentState.HEARING) overlay.state(AgentState.FINISHING) }
     override fun onListening(on: Boolean, followUp: Boolean) {
-        if (!sessionOn || agent.busy || agent.waiting || memory.isRecording || wakeGreetingActive) return
-        if (wakeAsrActive) {
-            overlay.state(AgentState.WAKE)
-        } else if (on) {
+        if (!sessionOn || agent.busy || agent.waiting || memory.isRecording) return
+        if (on) {
             overlay.state(if (followUp) AgentState.FOLLOW_UP else AgentState.LISTENING)
         } else if (prefs.micMode == "wake") {
             armWakeIfEnabled()
