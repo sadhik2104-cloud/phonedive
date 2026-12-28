@@ -44,7 +44,14 @@ class VoiceFlowView(context: Context) : View(context) {
         if (listening == isListening && speaking == isSpeaking) return
         listening = isListening
         speaking = isSpeaking
-        if (!listening && !speaking) targetLevel = 0f
+        if (listening || speaking) {
+            startAnimator()
+        } else {
+            targetLevel = 0f
+            displayedLevel = 0f
+            stopAnimator()
+            phase = 0f
+        }
         invalidate()
     }
 
@@ -59,16 +66,16 @@ class VoiceFlowView(context: Context) : View(context) {
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        startAnimator()
+        if (listening || speaking) startAnimator()
     }
 
     override fun onWindowVisibilityChanged(visibility: Int) {
         super.onWindowVisibilityChanged(visibility)
-        if (visibility == VISIBLE) startAnimator() else stopAnimator()
+        if (visibility == VISIBLE && (listening || speaking)) startAnimator() else stopAnimator()
     }
 
     private fun startAnimator() {
-        if (!animationsAllowed() || visibility != VISIBLE || animator != null) return
+        if (!animationsAllowed() || visibility != VISIBLE || (!listening && !speaking) || animator != null) return
         animator = ValueAnimator.ofFloat(0f, (PI * 2.0).toFloat()).apply {
             duration = 1800L
             repeatCount = ValueAnimator.INFINITE
