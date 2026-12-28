@@ -906,7 +906,10 @@ class Agent(private val svc: AgentService) {
         taskJournal.begin(task)
         taskRunning = true
         log("task ${task.id.take(8)} via ${p.name}: $text")
-        sayTaskProgress("சரி, இப்போ வேலையைத் தொடங்குகிறேன்.", "Okay, I'm starting your task now.", announceNow = true)
+        if (!isLikelyAnswerOnlyQuestion(text)) {
+            sayTaskProgress("சரி, இப்போ வேலையைத் தொடங்குகிறேன்.",
+                "Okay, I'm starting your task now.", announceNow = true)
+        }
         taskJob = scope.launch {
             val started = SystemClock.uptimeMillis()
             var turn = 0
