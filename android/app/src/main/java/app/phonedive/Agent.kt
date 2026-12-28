@@ -738,6 +738,10 @@ class Agent(private val svc: AgentService) {
                     val cmd = Grammar.parse(line) ?: continue
                     if (cmd.verb == "scroll") lastScroll = cmd.raw
                     if (cmd.verb == "clear") { svc.overlay.clearMarks(); continue }
+                    if (lines.size > 1) {
+                        val (taProgress, enProgress) = progressForCommand(cmd)
+                        sayTaskProgress(taProgress, enProgress)
+                    }
                     val out = svc.executor.runFast(cmd) ?: run {
                         val currentObs = obs ?: svc.screen.tree().also { obs = it }
                         svc.executor.run(cmd, currentObs)
