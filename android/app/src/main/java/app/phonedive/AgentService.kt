@@ -378,8 +378,8 @@ class AgentService : AccessibilityService(), Voice.Listener {
             (prefs.provider == "gemini_live" && !prefs.geminiKey.isNullOrBlank()) ||
             (prefs.provider == "openai_realtime" && !prefs.openaiKey.isNullOrBlank())) {
             if (agent.startLiveIfSelected()) {
-                if (listenNow) agent.liveClient?.setMicActive(true)
-                else if (prefs.micMode == "wake") armWakeIfEnabled()
+                if (prefs.micMode == "wake") armWakeIfEnabled()
+                else if (listenNow) agent.liveClient?.setMicActive(true)
                 return
             }
         }
@@ -436,14 +436,29 @@ class AgentService : AccessibilityService(), Voice.Listener {
         if (!sessionOn || prefs.micMode != "wake" || agent.busy || agent.waiting ||
             memory.isRecording || wakeGreetingActive || voice.listening) return
         if (agent.liveClient?.micStreaming == true) return
+        val assistant = PhoneDiveVoiceInteractionService.instance
+        if (assistant != null) {
+            wake.stop()
+            wakeAsrActive = false
+            assistant.startNovaListener()
+            overlay.state(AgentState.WAKE)
+            return
+        }
         wake.stop()
         wakeAsrActive = true
         voice.start(oneShot = false)
         overlay.state(AgentState.WAKE)
     }
 
+    /** Wake invoked by Android's active default-assistant service. */
+    fun onExternalWake(command: String = "") = onWakeWordDetected(command)
+
     private fun onWakeWordDetected(command: String = "") {
-        if (!sessionOn || agent.busy || agent.waiting) return
+        if (!sessionOn || agent.busy || agent.waiting) {
+            PhoneDiveVoiceInteractionService.instance?.startNovaListener()
+            return
+        }
+        PhoneDiveVoiceInteractionService.instance?.pauseNovaListener()
         wakeAsrActive = false
         wakeGreetingActive = true
         voice.stop()
@@ -511,7 +526,9 @@ class AgentService : AccessibilityService(), Voice.Listener {
         } else {
             overlay.hide()
         }
-        stopService(Intent(this, VoiceService::class.java))
+        val assistant = PhoneDiveVoiceInteractionService.instance
+        if (assistant != null) assistant.startNovaListener()
+        else stopService(Intent(this, VoiceService::class.java))
         TileService.requestListeningState(this, ComponentName(this, StartTile::class.java))
         L.i(TAG, "session ended ($reason)")
     }
