@@ -48,7 +48,7 @@ import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.sin
 
-/** Minimal, clear pill states — IDLE and WAKE collapse into a sleek 44dp orb with zero text clutter. */
+/** Minimal, clear pill states — all states share one 70dp floating NOVA avatar with no text clutter. */
 enum class AgentState(val color: Int, val labelRes: Int) {
     IDLE(0xFF475569.toInt(), 0),
     WAKE(0xFF22C55E.toInt(), 0),
@@ -612,7 +612,8 @@ class Overlay(private val svc: AgentService) {
     }
     val state get() = pending ?: pill.state
 
-    fun detail(text: String?) = main.post { if (pending == null) pill.show(pill.state, text?.take(24)) }
+    /** Transcript/status text is intentionally hidden; the NOVA orb is the only persistent overlay. */
+    fun detail(text: String?) = Unit
     fun voiceActivity(speaking: Boolean) = main.post { pill.setVoiceSpeaking(speaking); canvasView.invalidate() }
     fun level(rms: Float) = main.post {
         pill.target = if (rms > 1f) ((rms + 2f) / 12f).coerceIn(0f, 1f) else rms.coerceIn(0f, 1f)
@@ -625,8 +626,8 @@ class Overlay(private val svc: AgentService) {
     fun arrow(x1: Float, y1: Float, x2: Float, y2: Float, label: String?) = main.post { canvasView.arrow(x1, y1, x2, y2, label) }
     fun inkStroke(colorName: String, widthDp: Float, pts: FloatArray) = main.post { canvasView.ink(colorName, widthDp, pts) }
     fun clearMarks() = main.post { canvasView.clearMarks() }
-    fun userText(text: String) = main.post { canvasView.bubble(text, user = true, holdMs = 3600) }
-    fun agentText(text: String, holdMs: Long = 5500) = main.post { canvasView.bubble(text, user = false, holdMs = holdMs) }
+    fun userText(text: String) = Unit
+    fun agentText(text: String, holdMs: Long = 5500) = Unit
 
     // ---- Full-Screen Skydive Canvas (Expressive Pointer, Boxes, Arrows, Vector Ink, Status Capsule) ----
 
@@ -700,7 +701,7 @@ class Overlay(private val svc: AgentService) {
                 recordTrail(sx, sy, lastMove)
             }
             animator = ValueAnimator.ofFloat(0f, 1f).apply {
-                duration = 140
+                duration = 76
                 interpolator = DecelerateInterpolator()
                 addUpdateListener {
                     val f = it.animatedFraction
@@ -715,7 +716,7 @@ class Overlay(private val svc: AgentService) {
             if (press) {
                 pressAnim?.cancel()
                 pressAnim = ValueAnimator.ofFloat(0.78f, 1.0f).apply {
-                    duration = 200
+                    duration = 115
                     interpolator = android.view.animation.OvershootInterpolator(2.3f)
                     addUpdateListener { cursorScale = it.animatedValue as Float; invalidate() }
                     start()
@@ -977,7 +978,8 @@ class Overlay(private val svc: AgentService) {
                 pill.getLocationOnScreen(pillAt)
                 pill.drawInto(canvas, (pillAt[0] + pill.width).toFloat(), pillAt[1].toFloat())
             }
-            if (again) postInvalidateOnAnimation()
+            if (shown && pill.width > 0) postInvalidateDelayed(40L)
+            else if (again) postInvalidateOnAnimation()
         }
 
         private fun pillLabel(canvas: Canvas, s: String, x: Float, y: Float) {
@@ -1023,12 +1025,7 @@ class Overlay(private val svc: AgentService) {
         private var dragged = false; private var swipedLeft = false
         private val longPress = Runnable { if (!dragged && !swipedLeft) svc.endSession("pill long press") }
 
-        private fun textOf(st: AgentState, d: String?): String {
-            if (st.labelRes == 0) return ""
-            val base = Strings.of(svc, svc.prefs).getString(st.labelRes)
-            if (base.isEmpty()) return ""
-            return d?.let { "$base · $it" } ?: base
-        }
+        private fun textOf(st: AgentState, d: String?): String = ""
         private fun widthOf(text: String) = if (text.isEmpty()) dp(PILL_H) else dp(PILL_H) + dp(8f) + label.measureText(text) + dp(16f)
 
         fun setVoiceSpeaking(value: Boolean) {
@@ -1068,7 +1065,8 @@ class Overlay(private val svc: AgentService) {
             val es = ease.getInterpolation(progress(tState))
             val h = dp(PILL_H); val w = right
             canvas.save()
-            canvas.translate(0f, top)
+            val floatY = sin(SystemClock.uptimeMillis() / 720.0).toFloat() * dp(2.2f)
+            canvas.translate(0f, top + floatY)
             val capW = fromW + (toW - fromW) * e
             val left = w - capW
             val color = evaluator.evaluate(es, fromColor, state.color) as Int
@@ -1154,7 +1152,7 @@ class Overlay(private val svc: AgentService) {
                 drawReactor(canvas, cx, cy, alpha, animated = false)
                 return
             }
-            val radius = dp(8.7f)
+            val radius = dp(25.2f)
             val save = canvas.save()
             val clip = Path().apply { addCircle(cx, cy, radius, Path.Direction.CW) }
             canvas.clipPath(clip)
@@ -1214,45 +1212,42 @@ class Overlay(private val svc: AgentService) {
             paint.alpha = 255
         }
 
+        /** One persistent NOVA avatar with slow orbital ribbons; state is visual, never text. */
         private fun drawIcon(canvas: Canvas, st: AgentState, cx: Float, cy: Float, alpha: Int) {
             if (alpha <= 0) return
-            drawAvatar(canvas, cx, cy, alpha)
             val now = SystemClock.uptimeMillis()
-            when (st) {
-                AgentState.WAKE -> drawReactor(canvas, cx, cy, alpha, animated = true, centerDot = false)
-                AgentState.IDLE -> Unit
-                AgentState.LISTENING, AgentState.FOLLOW_UP, AgentState.HEARING -> {
-                    val pulse = if (st == AgentState.HEARING) 0.72f + 0.28f * level else 0.9f
-                    drawStatusDot(canvas, cx, cy, 0xFF60A5FA.toInt(), alpha, pulse)
-                    ring.color = 0xFF93C5FD.toInt()
-                    ring.alpha = (alpha * (0.55f + 0.35f * pulse)).toInt().coerceIn(0, 255)
-                    canvas.drawCircle(cx, cy, dp(11.4f), ring)
-                }
-                AgentState.FINISHING -> {
-                    val step = (now / 240L) % 3L
-                    for (i in -1..1) {
-                        paint.color = 0xFFE0E7FF.toInt()
-                        paint.alpha = if (i + 1 == step.toInt()) alpha else alpha / 3
-                        canvas.drawCircle(cx + i * dp(4.5f), cy + dp(11f), dp(1.5f), paint)
-                    }
-                    paint.alpha = 255
-                }
-                AgentState.DONE -> drawStatusDot(canvas, cx, cy, 0xFF4ADE80.toInt(), alpha)
-                AgentState.THINKING -> {
-                    val a = (now % 1500L) / 1500f * 360f
-                    ring.color = 0xFFC4B5FD.toInt()
-                    ring.alpha = alpha
-                    canvas.drawArc(RectF(cx - dp(11.5f), cy - dp(11.5f), cx + dp(11.5f), cy + dp(11.5f)), a, 260f, false, ring)
-                }
-                AgentState.WAITING -> drawStatusDot(canvas, cx, cy, 0xFFFBBF24.toInt(), alpha, 0.9f + 0.1f * sin(now / 180.0).toFloat())
-                AgentState.ACTING -> drawStatusDot(canvas, cx, cy, 0xFF34D399.toInt(), alpha, 0.88f + 0.12f * sin(now / 180.0).toFloat())
-                AgentState.RECORDING -> drawStatusDot(canvas, cx, cy, 0xFFF87171.toInt(), alpha, 0.78f + 0.22f * sin(now / 150.0).toFloat())
-            }
+            drawAvatar(canvas, cx, cy, alpha)
+
+            val orbit = RectF(cx - dp(29f), cy - dp(10f), cx + dp(29f), cy + dp(10f))
+            ring.strokeWidth = dp(1.1f)
+            ring.color = 0xFFB69CFF.toInt()
+            ring.alpha = (alpha * if (voiceSpeaking) 0.82f else 0.56f).toInt().coerceIn(0, 255)
+            canvas.save()
+            canvas.rotate((now % 13_000L) / 13_000f * 360f, cx, cy)
+            canvas.drawArc(orbit, 198f, 126f, false, ring)
+            canvas.restore()
+
+            ring.color = 0xFF63DDFB.toInt()
+            ring.alpha = (alpha * if (voiceSpeaking) 0.78f else 0.42f).toInt().coerceIn(0, 255)
+            canvas.save()
+            canvas.rotate(-((now % 17_000L) / 17_000f * 360f) + 72f, cx, cy)
+            canvas.drawArc(orbit, 18f, 88f, false, ring)
+            canvas.restore()
+
+            // A tiny moving star makes the avatar feel alive without a status dot or label.
+            val angle = now / 1450.0
+            paint.color = 0xFFEDE9FE.toInt()
+            paint.alpha = (alpha * 0.92f).toInt().coerceIn(0, 255)
+            canvas.drawCircle(
+                cx + cos(angle).toFloat() * dp(28f),
+                cy + sin(angle).toFloat() * dp(9f),
+                dp(1.35f),
+                paint,
+            )
             paint.alpha = 255
             ring.alpha = 255
             ring.strokeWidth = dp(2.4f)
         }
-
         @SuppressLint("ClickableViewAccessibility")
         override fun onTouchEvent(e: MotionEvent): Boolean {
             when (e.actionMasked) {
@@ -1293,7 +1288,7 @@ class Overlay(private val svc: AgentService) {
     }
 
     private companion object {
-        const val PILL_H = 44f
+        const val PILL_H = 70f
         const val ANIM_MS = 240L
         const val MIN_DWELL_MS = 280L
         const val CURSOR_W_DP = 40f
