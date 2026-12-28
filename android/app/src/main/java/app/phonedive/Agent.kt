@@ -102,11 +102,9 @@ class Agent(private val svc: AgentService) {
         }
         val onUserCb: (String) -> Unit = { txt ->
             if (Words.hasArabic(txt)) userArabic = true
-            svc.overlay.userText(txt)
         }
-        val onAgentCb: (String) -> Unit = { txt ->
-            svc.overlay.showAnswer(txt, anchorBounds = null, onFollowUp = { sendFollowUp(it) })
-        }
+        // Live providers speak their reply directly; do not mirror the transcript on screen.
+        val onAgentCb: (String) -> Unit = { /* voice-only response */ }
         val onRmsCb: (Float) -> Unit = { rms -> svc.overlay.level(rms) }
         val onMicSleepCb: () -> Unit = {
             if (prefs.micMode == "wake") svc.armWakeIfEnabled() else svc.overlay.state(AgentState.IDLE)
@@ -213,7 +211,6 @@ class Agent(private val svc: AgentService) {
             if (busy || reply != null) stopTask(spoken = true)
             return
         }
-        svc.overlay.userText(text)
         if (!final) {
             // A task starts on the final text only. Partial text changes while the user speaks.
             if (reply == null && !busy && nearField) {
@@ -400,7 +397,6 @@ class Agent(private val svc: AgentService) {
     }
 
     private fun showLocalAnswer(ans: String) {
-        svc.overlay.showAnswer(ans, anchorBounds = null, onFollowUp = { sendFollowUp(it) })
         svc.voice.say(ans)
         enterFollowUpIfSmart()
     }
@@ -645,7 +641,6 @@ class Agent(private val svc: AgentService) {
             lastTaskSummary.isNotBlank() -> uiRes.getString(R.string.quick_status_last_fmt, lastTaskSummary.take(80))
             else -> uiRes.getString(R.string.quick_status_idle)
         }
-        svc.overlay.showAnswer(summary, anchorBounds = null, onFollowUp = { sendFollowUp(it) })
         svc.voice.say(summary)
     }
 
@@ -858,6 +853,7 @@ class Agent(private val svc: AgentService) {
         taskJournal.begin(task)
         taskRunning = true
         log("task ${task.id.take(8)} via ${p.name}: $text")
+        sayTaskProgress("சரி, இப்போ வேலையைத் தொடங்குகிறேன்.", "Okay, I'm starting your task now.", announceNow = true)
         taskJob = scope.launch {
             val started = SystemClock.uptimeMillis()
             var turn = 0
@@ -926,6 +922,8 @@ class Agent(private val svc: AgentService) {
                 taskJournal.finish(task, "failed", msg)
                 AgentService.recordFault(providerDisplayName(), msg)
                 svc.overlay.agentText(Prompt.problem(svc, userArabic, msg), 8000)
+                sayTaskProgress("வேலையில் ஒரு தடங்கல் வந்தது. பாதுகாப்பாக நிறுத்திவிட்டேன்.",
+                    "I hit a problem and stopped safely.", announceNow = true)
             } finally {
                 // Mark NOT busy BEFORE updating pill or re-arming WakeWord (fixes pill stuck on WAITING & WakeWord not re-arming!).
                 if (current === task) current = null
@@ -933,6 +931,10 @@ class Agent(private val svc: AgentService) {
                 svc.overlay.hideConfirm()
                 if (finished) {
                     svc.overlay.state(AgentState.DONE)
+                    if (task.lastAgentMessage.isNullOrBlank()) {
+                        sayTaskProgress("வேலை முடிந்தது. முடிவைச் சரிபார்த்துவிட்டேன்.",
+                            "The task is complete. I've checked the result.", announceNow = true)
+                    }
                     main.postDelayed({
                         if (!busy && reply == null) {
                             enterFollowUpIfSmart()
@@ -983,6 +985,43 @@ class Agent(private val svc: AgentService) {
         }
     }
 
+    private var lastProgressSpokenAt = 0L
+    private var lastProgressSpokenText = ""
+
+    /** Speaks short task updates without echoing the user's command or exposing typed content. */
+    private fun sayTaskProgress(tamil: String, english: String, announceNow: Boolean = false) {
+        if (!prefs.speakReplies) return
+        val message = if (VoiceLanguages.iso639Code(prefs.languageMode) == "ta" ||
+            prefs.languageMode == VoiceLanguages.AUTO_CODE) tamil else english
+        val now = SystemClock.uptimeMillis()
+        if (!announceNow) {
+            if (svc.voice.tts.speaking) return
+            if (message == lastProgressSpokenText || now - lastProgressSpokenAt < 3_600L) return
+        }
+        lastProgressSpokenAt = now
+        lastProgressSpokenText = message
+        svc.voice.say(message)
+    }
+
+    private fun progressForCommand(cmd: Cmd): Pair<String, String> = when (cmd.verb) {
+        "open", "settings", "default" ->
+            "இப்போ தேவையான app-ஐ திறக்கிறேன்." to "I'm opening the requested app."
+        "tap", "double", "long" ->
+            "இப்போ அடுத்த option-ஐ தேர்வு செய்கிறேன்." to "I'm selecting the next option."
+        "type", "type_enter", "replace" ->
+            "தேவையான தகவலை உள்ளிடுகிறேன்." to "I'm entering the required information."
+        "search", "appsearch" ->
+            "இப்போ தேடலைச் செய்கிறேன்." to "I'm running the search."
+        "scroll", "scroll_until", "swipe" ->
+            "screen-ல் தேவையான பகுதியைப் பார்க்கிறேன்." to "I'm moving to the relevant part of the screen."
+        "maps", "navigate" ->
+            "இப்போ வழியைத் திறக்கிறேன்." to "I'm opening the route."
+        "sms", "mail", "whatsapp", "call" ->
+            "அடுத்த communication step-ஐச் செய்கிறேன்." to "I'm handling the next communication step."
+        else ->
+            "அடுத்த படியைச் செய்கிறேன்." to "I'm performing the next step."
+    }
+
     private fun providerDisplayName(): String = when (prefs.provider) {
         "skydive" -> "Skydive"
         "gemini_live" -> "Gemini Live"
@@ -1021,6 +1060,8 @@ class Agent(private val svc: AgentService) {
         val p = planner ?: return@coroutineScope End.STOPPED
         val t0 = SystemClock.uptimeMillis()
         svc.overlay.state(AgentState.THINKING)
+        sayTaskProgress("இப்போ screen-ஐப் பார்த்து அடுத்த படியைத் திட்டமிடுகிறேன்.",
+            "I'm checking the current screen and planning the next step.")
         val ready = prefetch?.takeIf { n == 1 }
         prefetch = null
         var obs = ready?.let { runCatching { it.await() }.getOrNull() }
@@ -1152,6 +1193,8 @@ class Agent(private val svc: AgentService) {
 
         if (end == End.CONTINUE && informed && acted == 0) end = End.DONE
         if (end == End.CONTINUE && acted > 0) {
+            sayTaskProgress("செய்த செயல் சரியாக முடிந்ததா என்று இப்போ சரிபார்க்கிறேன்.",
+                "I'm checking that the last action worked.")
             svc.awaitIdle(quietMs = 190, maxMs = 1100)
             val after = svc.screen.tree()
             val diff = Observation.diff(obs, after)
@@ -1168,10 +1211,8 @@ class Agent(private val svc: AgentService) {
         when (cmd.verb) {
             "answer" -> {
                 val s = cmd.text ?: ""
-                val anchorBounds = cmd.ref?.let { obs.element(it)?.bounds }
                 log("answer: $s")
                 task.lastAgentMessage = s
-                svc.overlay.showAnswer(s, anchorBounds = anchorBounds, onFollowUp = { sendFollowUp(it) })
                 svc.voice.say(s)
                 task.log += "answered"
                 return null
@@ -1324,6 +1365,10 @@ class Agent(private val svc: AgentService) {
             task.pendingAction = cmd.raw
             taskJournal.checkpoint(task, "executing")
         }
+        if (cmd.mutating) {
+            val (taProgress, enProgress) = progressForCommand(cmd)
+            sayTaskProgress(taProgress, enProgress)
+        }
         val out = svc.executor.run(cmd, obs, allowSensitive = allowSensitive)
         task.pendingAction = null
         task.log += "${cmd.raw} -> ${out.note}"
@@ -1343,6 +1388,8 @@ class Agent(private val svc: AgentService) {
                 gridY = el?.let { obs.gridY(it.bounds.centerY()) } ?: -1,
             )
         } else {
+            sayTaskProgress("இந்த முயற்சி முடியவில்லை. இப்போ மாற்று வழியைப் பார்க்கிறேன்.",
+                "That attempt did not work. I'm checking another way.")
             val failures = task.recordFailure(cmd)
             task.log += "failure count for this exact action: $failures"
             taskJournal.checkpoint(task, "recovering")
