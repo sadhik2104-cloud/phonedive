@@ -472,7 +472,7 @@
     <string name="mic_smart_name">Tap to talk</string>
     <string name="mic_live_about">Talk any time. PhoneDive keeps listening.</string>
     <string name="mic_smart_about">Tap the orb or hold Volume down to talk.</string>
-    <string name="mic_wake_about">Say “Hey Sky” to wake SADHIK JARVIS. It replies “Sadhik Basha”, then listens.</string>
+    <string name="mic_wake_about">Say “Hey Nova” to wake SADHIK JARVIS. Keep its wake session active for hands-free access.</string>
     <string name="mic_type_about">The microphone stays off.</string>
     <string name="confirm_ask">Ask first</string>
     <string name="confirm_ask_about">You approve sensitive actions before they run.</string>
