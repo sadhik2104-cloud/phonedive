@@ -131,4 +131,6 @@ phonedive/
 └── tools/     # Android (dev.sh) and iOS (ios-build.sh, iphone.sh) developer CLI scripts
 ```
 
+See [SADHIK JARVIS capability matrix](docs/sadhik-jarvis-capability-matrix.md) for current implementation boundaries, required Android permissions and integrations that still need separate development.
+
 See [NOTICE.md](NOTICE.md) for attributions and bundled open-source models.
