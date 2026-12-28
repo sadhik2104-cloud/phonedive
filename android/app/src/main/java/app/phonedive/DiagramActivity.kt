@@ -27,6 +27,18 @@ import kotlin.math.sin
 
 /** Full-screen, touch-rotatable 3D-style diagram surface generated from a bounded scene spec. */
 class DiagramActivity : Activity() {
+    private var diagramView: DiagramCanvasView? = null
+
+    override fun onResume() {
+        super.onResume()
+        diagramView?.startAutoRotation()
+    }
+
+    override fun onPause() {
+        diagramView?.stopAutoRotation()
+        super.onPause()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (android.os.Build.VERSION.SDK_INT >= 30) {
@@ -80,6 +92,7 @@ class DiagramActivity : Activity() {
         root.addView(top, LinearLayout.LayoutParams(-1, -2))
 
         val drawing = DiagramCanvasView(this, spec)
+        diagramView = drawing
         root.addView(drawing, LinearLayout.LayoutParams(-1, 0, 1f))
 
         root.addView(TextView(this).apply {
@@ -114,6 +127,15 @@ private class DiagramCanvasView(context: Context, private val spec: DiagramSpec)
     private var zoom = 1f
     private var downX = 0f
     private var downY = 0f
+    private var autoRotationEnabled = false
+    private val rotationFrame = object : Runnable {
+        override fun run() {
+            if (!autoRotationEnabled || !isAttachedToWindow) return
+            yaw = (yaw + 0.0022f) % (2f * PI.toFloat())
+            invalidate()
+            postDelayed(this, 40L)
+        }
+    }
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -139,6 +161,27 @@ private class DiagramCanvasView(context: Context, private val spec: DiagramSpec)
             return true
         }
     })
+
+    fun startAutoRotation() {
+        if (autoRotationEnabled) return
+        autoRotationEnabled = true
+        if (isAttachedToWindow) post(rotationFrame)
+    }
+
+    fun stopAutoRotation() {
+        autoRotationEnabled = false
+        removeCallbacks(rotationFrame)
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        if (autoRotationEnabled) post(rotationFrame)
+    }
+
+    override fun onDetachedFromWindow() {
+        stopAutoRotation()
+        super.onDetachedFromWindow()
+    }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
         scaleDetector.onTouchEvent(event)
@@ -168,9 +211,7 @@ private class DiagramCanvasView(context: Context, private val spec: DiagramSpec)
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         canvas.drawColor(Color.rgb(248, 249, 253))
-        // Gentle automatic turntable rotation. A one-finger drag still provides direct control.
-        yaw += 0.0022f
-        postInvalidateDelayed(40L)
+        // Auto-rotation is scheduled only while the activity is resumed and this view is attached.
         val w = width.toFloat()
         val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
