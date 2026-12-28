@@ -139,6 +139,7 @@ class TtsEngine(private val context: Context, private val prefs: Prefs) {
         runCatching { activeTrack?.stop(); activeTrack?.release() }; activeTrack = null
         runCatching { sysTts?.stop() }
         speaking = false
+        onAudioLevelChanged?.let { callback -> main.post { callback(0f) } }
         onDone = null
     }
 
