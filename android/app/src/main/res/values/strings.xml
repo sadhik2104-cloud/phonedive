@@ -59,7 +59,7 @@
     <string name="setup_samsung_hint">On a Samsung phone, open Installed apps first.</string>
     <string name="setup_ai_chatgpt_about">Talks with you and sees your screen. Sign in with a ChatGPT plan that has Skydive, such as Pro.</string>
     <string name="setup_ai_free">Free tier</string>
-    <string name="setup_ai_gemini_about">Automatic replies and screen understanding with Gemini Flash. Use an eligible Google AI Studio Free Tier project with billing disabled; quotas vary. Free-tier prompts may be used to improve Google products.</string>
+    <string name="setup_ai_gemini_about">Automatic replies and screen understanding with Gemini Helium. Use an eligible Google AI Studio Free Tier project with billing disabled; quotas vary. Free-tier prompts may be used to improve Google products.</string>
     <string name="setup_key_refused">Google does not accept this key. Copy the whole key again.</string>
     <string name="setup_ai_more">More choices</string>
     <string name="setup_ai_single">ChatGPT, one request at a time</string>
@@ -481,7 +481,7 @@
     <string name="about_gemini_live">Live voice conversation from Google.</string>
     <string name="about_openai_realtime">Live voice conversation with an OpenAI key.</string>
     <string name="about_chatgpt">Step-by-step tasks with your ChatGPT plan.</string>
-    <string name="about_gemini_flash">Fast automatic step-by-step tasks. Google Free Tier availability and quotas depend on your project; prompts may be used to improve Google products.</string>
+    <string name="about_gemini_flash">Fast automatic step-by-step tasks with Gemini Helium. Google Free Tier availability and quotas depend on your project; prompts may be used to improve Google products.</string>
     <string name="about_deepseek">Fast, low-cost step-by-step tasks.</string>
     <string name="about_openrouter">Hundreds of models with one key.</string>
     <string name="about_claude">Runs through the Claude bridge on your computer.</string>
