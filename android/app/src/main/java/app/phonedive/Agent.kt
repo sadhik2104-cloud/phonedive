@@ -200,6 +200,8 @@ class Agent(private val svc: AgentService) {
     // ---- Voice, PTT, Touch & Pill Input ----
 
     fun onSpeechStart() {
+        earlyMediaCommand = null
+        earlyMediaCommandText = null
         if (!busy && reply == null) svc.overlay.state(AgentState.HEARING)
         // Prefetch only the accessibility tree while the user speaks. Screenshot capture is
         // deferred until the final request proves it needs visual understanding.
@@ -209,11 +211,31 @@ class Agent(private val svc: AgentService) {
     fun onSpeech(raw: String, final: Boolean, nearField: Boolean) {
         val text = raw.trim()
         if (text.isEmpty()) return
+        val normalized = Words.norm(text)
+        if (final && earlyMediaCommand != null) {
+            val pending = earlyMediaCommand
+            val matched = QuickCommandMatcher.match(text)
+            earlyMediaCommand = null
+            earlyMediaCommandText = null
+            if (matched == pending) return // The exact command already ran from the stable partial transcript.
+        }
         if (Words.isStop(text)) {
             if (busy || reply != null) stopTask(spoken = true)
             return
         }
         if (!final) {
+            // Exact media controls can run from the partial transcript; no screen tap or LLM round-trip.
+            val partialCommand = QuickCommandMatcher.match(text)
+            if (nearField && (partialCommand == QuickCommand.MediaPause || partialCommand == QuickCommand.MediaPlay)) {
+                if (earlyMediaCommand != partialCommand || earlyMediaCommandText != normalized) {
+                    earlyMediaCommand = partialCommand
+                    earlyMediaCommandText = normalized
+                    controlActiveMedia(play = partialCommand == QuickCommand.MediaPlay)
+                    prefetch?.cancel()
+                    prefetch = null
+                }
+                return
+            }
             // A task starts on the final text only. Partial text changes while the user speaks.
             if (reply == null && !busy && nearField) {
                 earlyOpen(text)
@@ -1042,6 +1064,8 @@ class Agent(private val svc: AgentService) {
 
     private var lastProgressSpokenAt = 0L
     private var lastProgressSpokenText = ""
+    private var earlyMediaCommand: QuickCommand? = null
+    private var earlyMediaCommandText: String? = null
 
     /** Speaks short task updates without echoing the user's command or exposing typed content. */
     private fun sayTaskProgress(tamil: String, english: String, announceNow: Boolean = false) {
