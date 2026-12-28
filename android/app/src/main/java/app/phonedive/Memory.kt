@@ -67,7 +67,7 @@ data class SkillMacro(
  * Local Skill Memory ("Do once -> instant forever") + "Teach by Showing" recorder + Per-App Notes.
  * Everything stays strictly on-device in filesDir.
  */
-class Memory(context: Context) {
+class Memory(context: Context, private val prefs: Prefs = Prefs(context)) {
     private val macrosFile = File(context.filesDir, "macros.json")
     private val notesFile = File(context.filesDir, "app_notes.json")
     private val profileFile = File(context.filesDir, "personal_memory.txt")
@@ -86,36 +86,66 @@ class Memory(context: Context) {
 
     @Synchronized fun load() {
         macros.clear()
+        val macroJson = loadEncryptedOrMigrate(prefs.savedSkillMacros, macrosFile) { prefs.savedSkillMacros = it }
         runCatching {
-            if (macrosFile.exists()) {
-                val arr = JSONArray(macrosFile.readText())
+            if (!macroJson.isNullOrBlank()) {
+                val arr = JSONArray(macroJson)
                 for (i in 0 until arr.length()) macros += SkillMacro.fromJson(arr.getJSONObject(i))
             }
         }
+
         appNotes.clear()
+        val noteJson = loadEncryptedOrMigrate(prefs.savedAppNotes, notesFile) { prefs.savedAppNotes = it }
         runCatching {
-            if (notesFile.exists()) {
-                val obj = JSONObject(notesFile.readText())
+            if (!noteJson.isNullOrBlank()) {
+                val obj = JSONObject(noteJson)
                 obj.keys().forEach { k -> appNotes[k] = obj.optString(k) }
             }
         }
-        personalProfile = runCatching {
-            if (profileFile.exists()) profileFile.readText().take(MAX_PERSONAL_MEMORY_CHARS) else ""
-        }.getOrDefault("")
+
+        personalProfile = loadEncryptedOrMigrate(prefs.savedPersonalMemory, profileFile) {
+            prefs.savedPersonalMemory = it
+        }.orEmpty().take(MAX_PERSONAL_MEMORY_CHARS)
+    }
+
+    /**
+     * Migrates legacy private-file data to Android Keystore-backed encrypted preferences.
+     * The plaintext file is deleted only after the encrypted write succeeds.
+     */
+    private fun loadEncryptedOrMigrate(
+        encrypted: String?,
+        legacyFile: File,
+        saveEncrypted: (String) -> Unit,
+    ): String? {
+        if (encrypted != null) {
+            runCatching { if (legacyFile.exists()) legacyFile.delete() }
+            return encrypted
+        }
+        val legacy = runCatching { if (legacyFile.exists()) legacyFile.readText() else null }.getOrNull()
+            ?: return null
+        return runCatching {
+            saveEncrypted(legacy)
+            legacyFile.delete()
+            legacy
+        }.onFailure {
+            L.w("PhoneDive", "Memory encryption migration failed; legacy data was retained: ${it.message}")
+        }.getOrNull() ?: legacy
     }
 
     @Synchronized private fun saveMacros() {
         runCatching {
             val arr = JSONArray().apply { macros.forEach { put(it.toJson()) } }
-            macrosFile.writeText(arr.toString(2))
-        }
+            prefs.savedSkillMacros = arr.toString()
+            if (macrosFile.exists()) macrosFile.delete()
+        }.onFailure { L.w("PhoneDive", "Encrypted skill memory save failed: ${it.message}") }
     }
 
     @Synchronized private fun saveNotes() {
         runCatching {
             val obj = JSONObject().apply { appNotes.forEach { (k, v) -> put(k, v) } }
-            notesFile.writeText(obj.toString(2))
-        }
+            prefs.savedAppNotes = obj.toString()
+            if (notesFile.exists()) notesFile.delete()
+        }.onFailure { L.w("PhoneDive", "Encrypted app notes save failed: ${it.message}") }
     }
 
     // ---- Long-term personal profile (separate from short-term conversation history) ----
@@ -127,8 +157,9 @@ class Memory(context: Context) {
         val clean = text.replace("\u0000", "").trim().take(MAX_PERSONAL_MEMORY_CHARS)
         personalProfile = clean
         runCatching {
-            if (clean.isBlank()) profileFile.delete() else profileFile.writeText(clean)
-        }.onFailure { L.w("PhoneDive", "Personal memory save failed: ${it.message}") }
+            prefs.savedPersonalMemory = clean
+            if (profileFile.exists()) profileFile.delete()
+        }.onFailure { L.w("PhoneDive", "Encrypted personal memory save failed: ${it.message}") }
     }
 
     @Synchronized fun clearPersonalMemory() = setPersonalMemory("")
