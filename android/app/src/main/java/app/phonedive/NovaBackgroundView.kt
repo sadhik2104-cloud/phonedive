@@ -22,7 +22,7 @@ class NovaBackgroundView(context: Context) : View(context) {
 
     private val imagePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
     private val washPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0x2FFFFFFF
+        color = 0x2FFFFFFF.toInt()
     }
     private val destination = RectF()
 
