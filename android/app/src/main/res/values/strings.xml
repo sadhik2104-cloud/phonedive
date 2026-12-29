@@ -205,7 +205,7 @@
     <string name="hint_voice_speed">Applies to Android/Sherpa spoken replies. Live Gemini/OpenAI voice pace is guided by the selected conversation style and provider.</string>
     <string name="label_listening">Listening</string>
     <string name="mic_smart">Smart</string>
-    <string name="mic_smart_full">Smart PTT</string>
+    <string name="mic_smart_full">Smart Always-On</string>
     <string name="mic_wake">Hey Nova</string>
     <string name="mic_live">Live</string>
     <string name="mic_live_full">Hands-Free</string>
@@ -214,7 +214,7 @@
     <string name="mic_hint_wake">Hey Nova voice activation · Android speech recognition standby</string>
     <string name="mic_hint_live">Always listening with noise gate</string>
     <string name="mic_hint_type">Mic muted · tap orb to type</string>
-    <string name="mic_hint_smart">Mic off at rest · tap orb or hold Vol−</string>
+    <string name="mic_hint_smart">Always listening while session is active · say Stop to stop a task</string>
     <string name="label_voice_language">Voice &amp; AI Language</string>
     <string name="lang_hint_locked_fmt">%1$s only · stays strictly in %1$s even when mentioning foreign app names</string>
     <string name="lang_hint_auto">Auto-detects any language per turn without mixing languages in one reply</string>
