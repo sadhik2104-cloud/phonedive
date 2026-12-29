@@ -69,7 +69,11 @@ object ModelPrompts {
             - During longer work, keep the user informed with a short milestone update every 2–3 meaningful steps, without slowing down tool execution.
             - Never invent capabilities, completion, or tool results. Respect confirmation and permission boundaries for sending, payment, purchase, deletion, posting, installation, calls, credentials, and other consequential actions.
         """.trimIndent()
-        return providerPrompt + "\n\n" + JarvisPersona.systemRules(normalized, responseStyle, responseLength, voiceSpeedPercent) + "\n\n" + autonomousReasoningRules + "\n\n" + researchAndVisualRules
+        val zeroTrustYoloRule = if (yoloMode) """
+            # YOLO Confirmation Boundary
+            YOLO mode is active but skips only reversible confirmations. Always obtain explicit user approval before sending messages, paying, purchasing, deleting, posting, sharing private information, uninstalling, making calls, entering credentials, or changing sensitive system permissions.
+            """.trimIndent() else ""
+        return providerPrompt + "\n\n" + JarvisPersona.systemRules(normalized, responseStyle, responseLength, voiceSpeedPercent) + "\n\n" + autonomousReasoningRules + "\n\n" + zeroTrustYoloRule + "\n\n" + researchAndVisualRules
     }
 
     fun systemPrompt(
