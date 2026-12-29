@@ -220,13 +220,19 @@ class Executor(private val svc: AgentService) {
                 editable = element.editable,
             )
         }
+        val queryCore = Words.norm(query).removeSuffix(" songs").removeSuffix(" song").trim()
+        fun queryVisible(snapshot: Observation): Boolean = snapshot.elements.any { element ->
+            val label = Words.norm(element.label)
+            queryCore.isNotEmpty() && (label.contains(queryCore) || queryCore.split(' ').any { it.length >= 3 && label.contains(it) })
+        }
         fun spotifyAlreadyPlaying(snapshot: Observation): Boolean =
             snapshot.elements.any { Words.norm(it.label) in setOf("pause", "pause playback", "pause track") }
 
-        if (!musicWasActive && runCatching { audio?.isMusicActive == true }.getOrDefault(false)) {
+        val audioActiveNow = runCatching { audio?.isMusicActive == true }.getOrDefault(false)
+        if (!musicWasActive && audioActiveNow) {
             return Outcome(true, "Spotify started playing $query.")
         }
-        if (spotifyAlreadyPlaying(obs) && runCatching { audio?.isMusicActive == true }.getOrDefault(false)) {
+        if (spotifyAlreadyPlaying(obs) && audioActiveNow && queryVisible(obs)) {
             return Outcome(true, "Spotify playback is active for $query.")
         }
 
