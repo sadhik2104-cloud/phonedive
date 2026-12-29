@@ -144,7 +144,7 @@ object Prompt {
     fun no(ctx: Context, arabic: Boolean): String =
         Strings.of(ctx, arabic).getString(R.string.prompt_no)
 
-    private val visual = Regex("(?i)\\b(see|look|image|photo|picture|color|colour|icon|screen|video|draw|sketch|doodle|paint|canvas|illustrate|diagram|3d|model|render|visualize|visualise)\\b|صوره|صورة|شوف|شكل|لون|الشاشه|الشاشة|فيديو|ارسم|رسم|تلوين|خربش|ثلاثي الابعاد")
+    private val visual = Regex("(?i)\\b(see|seeing|look|looking|visible|view|camera|object|image|photo|picture|color|colour|icon|screen|video|draw|sketch|doodle|paint|canvas|illustrate|diagram|3d|model|render|visualize|visualise)\\b|what is in front|what can you see|paak|paakura|paakkura|theriyu|theriyuthu|kaamikuthu|enna theriyuthu|صوره|صورة|شوف|شكل|لون|الشاشه|الشاشة|فيديو|ارسم|رسم|تلوين|خربش|ثلاثي الابعاد")
     private val drawingRx = Regex("(?i)\\b(draw|sketch|doodle|paint|canvas|illustrate)\\b|ارسم|رسم|تلوين|خربش")
     private val visualAppRx = Regex("(?i)draw|sketch|paint|canvas|ibis|procreate|infinitepainter|krita|artflow|mediabang|concepts|whiteboard")
     fun visual(text: String) = visual.containsMatchIn(text)
