@@ -1524,7 +1524,6 @@ class MainActivity : Activity() {
         val modes = listOf(
             Triple("live", R.string.mic_live_full, R.string.mic_live_about) to R.drawable.ic_mic,
             Triple("smart", R.string.mic_smart_name, R.string.mic_smart_about) to R.drawable.ic_tap,
-            Triple("wake", R.string.mic_wake, R.string.mic_wake_about) to R.drawable.ic_wake,
             Triple("type", R.string.mic_type_full, R.string.mic_type_about) to R.drawable.ic_keyboard,
         )
         val (mode, modeIcon) = modes.firstOrNull { it.first.first == prefs.micMode } ?: modes.first()
@@ -1977,7 +1976,6 @@ class MainActivity : Activity() {
         micBar.removeAllViews()
         listOf(
             "smart" to getString(R.string.mic_smart),
-            "wake" to getString(R.string.mic_wake),
             "live" to getString(R.string.mic_live),
             "type" to getString(R.string.mic_type),
         ).forEach { (id, label) ->
@@ -1988,7 +1986,6 @@ class MainActivity : Activity() {
             })
         }
         micHint.text = getString(when (prefs.micMode) {
-            "wake" -> R.string.mic_hint_wake
             "live" -> R.string.mic_hint_live
             "type" -> R.string.mic_hint_type
             else -> R.string.mic_hint_smart
