@@ -17,6 +17,7 @@ class NewFeaturesTest {
         assertEquals("mgr songs", SpotifyVoiceCommand.parse("Hey Spotify kku poi MGR song play pannunu"))
         assertEquals("mgr songs", SpotifyVoiceCommand.parse("Spotify la MGR songs play pannu"))
         assertEquals("mgr songs", SpotifyVoiceCommand.parse("Play MGR songs on Spotify"))
+        assertEquals("mgr songs", Grammar.parse("spotify \"mgr songs\"")?.text)
         assertNull(SpotifyVoiceCommand.parse("Open Spotify"))
         assertNull(SpotifyVoiceCommand.parse("Search for MGR songs"))
     }
