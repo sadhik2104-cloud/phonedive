@@ -186,7 +186,7 @@ struct ContentView: View {
             case .success:
                 syncStatus = "Encrypted sync file exported. Import it on the other device using the same passphrase."
             case .failure(let error):
-                syncStatus = "Export failed: \\(error.localizedDescription)"
+                syncStatus = "Export failed: \(error.localizedDescription)"
             }
             showSyncResult = true
         }
@@ -199,7 +199,7 @@ struct ContentView: View {
                 pendingSyncPayload = try PortableSyncBundle.decrypt(data, passphrase: syncPassphrase)
                 showSyncImportConfirmation = true
             } catch {
-                syncStatus = "Import failed: \\(error.localizedDescription)"
+                syncStatus = "Import failed: \(error.localizedDescription)"
                 showSyncResult = true
             }
         }
@@ -803,7 +803,7 @@ struct ContentView: View {
                     showSyncExporter = true
                 }
             } catch {
-                syncStatus = "Could not encrypt sync data: \\(error.localizedDescription)"
+                syncStatus = "Could not encrypt sync data: \(error.localizedDescription)"
                 showSyncPasswordSheet = false
                 showSyncResult = true
             }
