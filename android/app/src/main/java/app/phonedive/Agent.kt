@@ -110,6 +110,7 @@ class Agent(private val svc: AgentService) {
         }
         val onUserCb: (String) -> Unit = { txt ->
             if (Words.hasArabic(txt)) userArabic = true
+            svc.overlay.userText(txt)
         }
         // Keep the latest live voice reply visible while preserving spoken playback.
         val onAgentCb: (String) -> Unit = { txt -> svc.overlay.agentText(txt, 7000L) }
@@ -934,6 +935,7 @@ class Agent(private val svc: AgentService) {
             lastTaskSummary.isNotBlank() -> uiRes.getString(R.string.quick_status_last_fmt, lastTaskSummary.take(80))
             else -> uiRes.getString(R.string.quick_status_idle)
         }
+        svc.overlay.agentText(summary, 5000L)
         svc.voice.say(summary)
     }
 
