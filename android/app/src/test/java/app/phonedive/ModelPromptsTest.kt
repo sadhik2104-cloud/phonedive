@@ -125,6 +125,12 @@ class ModelPromptsTest {
         assertTrue(AdaptiveThinking.shouldThink("auto", turnNumber = 1, stuckCount = 0, elementCount = 3, lastLog = null))
         assertTrue(AdaptiveThinking.shouldThink("auto", turnNumber = 2, stuckCount = 0, elementCount = 12, lastLog = "tap #5 -> element #5 not found"))
 
+        // Think early for complex/multi-step requests, while single quick commands remain fast.
+        assertFalse(AdaptiveThinking.shouldThink("auto", turnNumber = 1, stuckCount = 0, elementCount = 15, lastLog = null, taskContext = "open YouTube"))
+        assertTrue(AdaptiveThinking.shouldThink("auto", turnNumber = 1, stuckCount = 0, elementCount = 15, lastLog = null, taskContext = "research and compare three laptop models"))
+        assertTrue(AdaptiveThinking.shouldThink("auto", turnNumber = 1, stuckCount = 0, elementCount = 15, lastLog = null, taskContext = "Open Settings and then enable Bluetooth"))
+        assertTrue(AdaptiveThinking.shouldThink("auto", turnNumber = 1, stuckCount = 0, elementCount = 15, lastLog = null, taskContext = "YouTube திறந்து search பண்ணிட்டு video play பண்ணு"))
+
         // Explicit overrides
         assertFalse(AdaptiveThinking.shouldThink("off", turnNumber = 10, stuckCount = 3, elementCount = 0, lastLog = "failed"))
         assertTrue(AdaptiveThinking.shouldThink("low", turnNumber = 1, stuckCount = 0, elementCount = 30, lastLog = null))
