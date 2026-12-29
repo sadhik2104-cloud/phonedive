@@ -16,6 +16,11 @@ class PhoneDiveVoiceInteractionService : VoiceInteractionService() {
         instance = this
     }
 
+    // Compatibility no-ops: the always-on wake-word listener has been removed.
+    fun startNovaListener() = Unit
+    fun pauseNovaListener() = Unit
+    fun shutdownNovaListener() = Unit
+
     override fun onShutdown() {
         if (instance === this) instance = null
         super.onShutdown()
