@@ -5,10 +5,14 @@ import android.accessibilityservice.GestureDescription
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.app.SearchManager
+import android.media.AudioManager
 import android.graphics.Path
 import android.graphics.Rect
 import android.graphics.Region
 import android.net.Uri
+import android.provider.MediaStore
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
@@ -77,6 +81,8 @@ class Executor(private val svc: AgentService) {
         "navigate" -> Teleport.mapsSearch(svc, cmd.text ?: "", navigate = true)
         "yt_home" -> Teleport.openYoutube(svc)
         "yt" -> Teleport.youtubeSearch(svc, cmd.text ?: "")
+        "spotify" -> spotifyPlay(cmd.text ?: "")
+        "spotify" -> spotifyPlay(cmd.text ?: "")
         "playstore" -> Teleport.playStoreSearch(svc, cmd.text ?: "")
         "websearch" -> Teleport.webSearch(svc, cmd.text ?: "")
         "whatsapp" -> whatsapp(cmd.text ?: "", cmd.word ?: "")
@@ -141,6 +147,121 @@ class Executor(private val svc: AgentService) {
             if (digits.length >= 7) Teleport.whatsappNumber(svc, digits, cmd.word ?: "") else null
         }
         else -> null
+    }
+
+    /**
+     * Spotify voice playback fast path:
+     * 1. Try Android's standard play-from-search intent targeted only to Spotify.
+     * 2. Fall back to Spotify's native search URI.
+     * 3. If Spotify only shows results, select the first actionable row under Songs.
+     * 4. Confirm active audio before reporting success.
+     */
+    private suspend fun spotifyPlay(rawQuery: String): Outcome {
+        val query = rawQuery.trim()
+        if (query.isEmpty()) return Outcome(false, "Spotify command needs a song or artist name.")
+
+        val spotifyPackage = "com.spotify.music"
+        val installed = runCatching {
+            svc.packageManager.getPackageInfo(spotifyPackage, 0)
+        }.isSuccess
+        if (!installed) return Outcome(false, "Spotify is not installed on this phone.")
+
+        val audio = svc.getSystemService(AudioManager::class.java)
+        val musicWasActive = runCatching { audio?.isMusicActive == true }.getOrDefault(false)
+        val mediaSearch = Intent(MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH).apply {
+            setPackage(spotifyPackage)
+            putExtra(MediaStore.EXTRA_MEDIA_FOCUS, "vnd.android.cursor.item/*")
+            putExtra(SearchManager.QUERY, query)
+            putExtra(Intent.EXTRA_REFERRER, Uri.parse("android-app://${svc.packageName}"))
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        val launchedByMediaSearch = runCatching {
+            if (svc.packageManager.resolveActivity(mediaSearch, PackageManager.MATCH_DEFAULT_ONLY) == null) {
+                false
+            } else {
+                svc.startActivity(mediaSearch)
+                true
+            }
+        }.getOrDefault(false)
+
+        suspend fun waitForSpotify(timeoutMs: Long): Boolean {
+            val deadline = SystemClock.uptimeMillis() + timeoutMs
+            while (SystemClock.uptimeMillis() < deadline) {
+                if (svc.rootInActiveWindow?.packageName?.toString() == spotifyPackage) return true
+                delay(45)
+            }
+            return svc.rootInActiveWindow?.packageName?.toString() == spotifyPackage
+        }
+
+        if (!waitForSpotify(if (launchedByMediaSearch) 2600L else 0L)) {
+            val deepLink = Teleport.openSpotifySearch(svc, query)
+            if (!deepLink.ok) return deepLink
+            if (!waitForSpotify(4200L)) {
+                return Outcome(false, "Spotify did not open. I have not marked the song as playing.")
+            }
+        }
+
+        svc.awaitIdle(quietMs = 160, maxMs = 900)
+        var obs = svc.screen.tree(forceFresh = true)
+        if (obs.pkg != spotifyPackage) {
+            return Outcome(false, "Spotify is not the active app. Playback was not confirmed.")
+        }
+
+        fun rows(snapshot: Observation) = snapshot.elements.map { element ->
+            SpotifyUiRow(
+                id = element.id,
+                label = element.label,
+                role = element.role,
+                top = element.bounds.top,
+                bottom = element.bounds.bottom,
+                width = element.bounds.width(),
+                height = element.bounds.height(),
+                interactive = element.node.isClickable || clickable(element.node) != null,
+                editable = element.editable,
+            )
+        }
+        fun spotifyAlreadyPlaying(snapshot: Observation): Boolean =
+            snapshot.elements.any { Words.norm(it.label) in setOf("pause", "pause playback", "pause track") }
+
+        if (!musicWasActive && runCatching { audio?.isMusicActive == true }.getOrDefault(false)) {
+            return Outcome(true, "Spotify started playing $query.")
+        }
+        if (spotifyAlreadyPlaying(obs) && runCatching { audio?.isMusicActive == true }.getOrDefault(false)) {
+            return Outcome(true, "Spotify playback is active for $query.")
+        }
+
+        var targetId = SpotifyTrackSelector.firstSongRow(rows(obs), obs.width, obs.height)
+        // Search results can arrive after the Spotify activity has opened; retry briefly without a full-screen capture.
+        for (attempt in 0 until 5) {
+            if (targetId != null) break
+            svc.awaitIdle(quietMs = 120, maxMs = 500)
+            delay(120)
+            obs = svc.screen.tree(forceFresh = true)
+            if (obs.pkg == spotifyPackage) {
+                targetId = SpotifyTrackSelector.firstSongRow(rows(obs), obs.width, obs.height)
+            }
+        }
+        val target = targetId?.let(obs::element)
+            ?: return Outcome(false, "Spotify search opened, but I could not identify a song row under Songs. Playback was not started.")
+        val tap = pointer(Cmd("tap", ref = target.id, raw = "tap Spotify song row #${target.id}"), obs)
+        if (!tap.ok) return Outcome(false, "Spotify showed a song result, but I could not select it: ${tap.note}")
+
+        val playbackDeadline = SystemClock.uptimeMillis() + 6500L
+        var active = false
+        while (SystemClock.uptimeMillis() < playbackDeadline) {
+            val packageNow = svc.rootInActiveWindow?.packageName?.toString()
+            val audioNow = runCatching { audio?.isMusicActive == true }.getOrDefault(false)
+            if (audioNow && packageNow == spotifyPackage) {
+                active = true
+                break
+            }
+            delay(120)
+        }
+        return if (active) {
+            Outcome(true, "Spotify is playing $query.")
+        } else {
+            Outcome(false, "I selected a Spotify song, but playback did not become active. I have not marked it as playing.")
+        }
     }
 
     private fun openDiagram(json: String): Outcome {
