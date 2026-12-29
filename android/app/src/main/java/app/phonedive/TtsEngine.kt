@@ -284,7 +284,7 @@ class TtsEngine(private val context: Context, private val prefs: Prefs) {
         val model = prefs.geminiTtsModel
         val url = "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$key"
         val body = JSONObject()
-            .put("contents", JSONArray().put(JSONObject().put("parts", JSONArray().put(JSONObject().put("text", text)))))
+            .put("contents", JSONArray().put(JSONObject().put("parts", JSONArray().put(JSONObject().put("text", "Say this naturally and conversationally, with subtle context-appropriate emotion, varied intonation and relaxed pacing. Use a quiet breath, sigh, chuckle or laugh only when it genuinely fits; never force these sounds or read these instructions aloud. Speak these exact words: $text")))))
             .put("generationConfig", JSONObject()
                 .put("responseModalities", JSONArray().put("AUDIO"))
                 .put("speechConfig", JSONObject()
