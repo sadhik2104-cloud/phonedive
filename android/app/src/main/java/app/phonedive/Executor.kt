@@ -879,7 +879,7 @@ class Executor(private val svc: AgentService) {
         val match = fresh.findByLabel(thenTapLabel)
             ?: return Outcome(false, "opened ${component.packageName}, no unique enabled target")
         val cmd = Cmd("tap", ref = match.id, raw = "tap #${match.id}")
-        if (!svc.prefs.yoloMode && Safety.risk(cmd, fresh, svc) != null) return Outcome(false, "request the tap separately for confirmation")
+        if (Safety.risk(cmd, fresh, svc) != null) return Outcome(false, "sensitive target requires the main JARVIS approval flow; no tap was performed")
         val tapRes = pointer(cmd, fresh)
         return Outcome(tapRes.ok, "opened ${component.packageName}, ${tapRes.note}")
     }
