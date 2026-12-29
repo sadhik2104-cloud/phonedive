@@ -237,11 +237,27 @@ class Executor(private val svc: AgentService) {
         }
 
         var targetId = SpotifyTrackSelector.firstSongRow(rows(obs), obs.width, obs.height)
+        // MEDIA_PLAY_FROM_SEARCH is not implemented by every Spotify build. If it only opens
+        // Spotify's home/search shell, switch to Spotify's own search deep link.
+        if (targetId == null && launchedByMediaSearch) {
+            val deepLink = Teleport.openSpotifySearch(svc, query)
+            if (!deepLink.ok) return deepLink
+            if (!waitForSpotify(1800L)) {
+                return Outcome(false, "Spotify search could not be opened; playback was not started.")
+            }
+            svc.awaitIdle(quietMs = 180, maxMs = 1000)
+            obs = svc.screen.tree(forceFresh = true)
+            if (obs.pkg == spotifyPackage && !musicWasActive &&
+                runCatching { audio?.isMusicActive == true }.getOrDefault(false)) {
+                return Outcome(true, "Spotify started playing $query.")
+            }
+            targetId = SpotifyTrackSelector.firstSongRow(rows(obs), obs.width, obs.height)
+        }
         // Search results can arrive after the Spotify activity has opened; retry briefly without a full-screen capture.
-        for (attempt in 0 until 5) {
+        for (attempt in 0 until 8) {
             if (targetId != null) break
-            svc.awaitIdle(quietMs = 120, maxMs = 500)
-            delay(120)
+            svc.awaitIdle(quietMs = 110, maxMs = 450)
+            delay(110)
             obs = svc.screen.tree(forceFresh = true)
             if (obs.pkg == spotifyPackage) {
                 targetId = SpotifyTrackSelector.firstSongRow(rows(obs), obs.width, obs.height)
