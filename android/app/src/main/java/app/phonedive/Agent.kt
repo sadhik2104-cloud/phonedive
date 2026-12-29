@@ -501,6 +501,14 @@ class Agent(private val svc: AgentService) {
             return
         }
 
+        // A live-camera visual question must use the fresh CameraX frame, not a screenshot of its Surface.
+        if (isLikelyAnswerOnlyQuestion(trimmed) && Prompt.visual(trimmed)) {
+            svc.liveCameraFrameForVision()?.let { frame ->
+                answerCameraFrame(frame, trimmed)
+                return
+            }
+        }
+
         // If a Live session (Skydive / Gemini Live / OpenAI Realtime) is running and user typed a request, route straight into it.
         if (liveClient != null && (prefs.provider == "skydive" || prefs.provider == "gemini_live" || prefs.provider == "openai_realtime")) {
             val activeLive = liveClient
@@ -691,6 +699,76 @@ class Agent(private val svc: AgentService) {
     fun warm() {
         planner = makePlanner()
         scope.launch(Dispatchers.IO) { planner?.warm(Prompt.systemPrompt(prefs.provider, prefs.languageMode, prefs.yoloMode)) }
+    }
+
+    /** Sends one fresh live-camera frame to a vision-capable planner for read-only Q&A. */
+    fun answerCameraFrame(frameBase64: String, question: String) {
+        if (frameBase64.isBlank()) {
+            svc.overlay.agentText("The live camera frame is not ready yet. Wait for CAMERA ACTIVE and try again.", 3000)
+            return
+        }
+        val visionPlanner = listOf(prefs.provider, "gemini_flash", "openrouter", "chatgpt", "claude", "deepseek")
+            .distinct()
+            .firstNotNullOfOrNull { provider -> makeSinglePlanner(provider) }
+        if (visionPlanner == null) {
+            svc.overlay.agentText("Configure a vision-capable AI provider (Gemini, OpenRouter, ChatGPT or Claude) to analyse camera frames.", 4500)
+            return
+        }
+        scope.launch {
+            val response = StringBuilder()
+            val live = liveClient
+            try {
+                live?.setMicActive(false)
+                svc.overlay.state(AgentState.THINKING)
+                val system = Prompt.systemPrompt(
+                    provider = prefs.provider,
+                    languageMode = prefs.languageMode,
+                    yoloMode = false,
+                    responseStyle = prefs.responseStyle,
+                    responseLength = prefs.responseLength,
+                    voiceSpeedPercent = (prefs.voiceSpeed * 100f).toInt()
+                ) + "\n\nThis is a live camera frame captured directly from CameraX, not a screenshot. Answer only from visible evidence. Never claim the frame is black unless it is actually black. Do not perform phone actions."
+                visionPlanner.stream(
+                    Turn(
+                        "camera-${UUID.randomUUID()}",
+                        system,
+                        question,
+                        frameBase64,
+                        thinking = false
+                    )
+                ) { chunk ->
+                    if (response.length < 6000) response.append(chunk)
+                }
+                val answer = response.toString().trim().take(1800)
+                if (answer.isBlank()) {
+                    svc.overlay.agentText("I could not analyse this camera frame. Try again with better lighting.", 3500)
+                } else {
+                    conversation.record(ConversationTurn(
+                        userText = question,
+                        app = "JARVIS Live Camera",
+                        summary = "analysed the current CameraX frame",
+                        agentMessage = answer
+                    ))
+                    svc.overlay.agentText(answer, 10_000)
+                    if (prefs.speakReplies && !prefs.quietAfterActions) {
+                        val spoken = CompletableDeferred<Unit>()
+                        svc.voice.say(answer, force = true) { spoken.complete(Unit) }
+                        withTimeoutOrNull(45_000L) { spoken.await() }
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                log("camera vision failed: ${e.message ?: e.javaClass.simpleName}")
+                svc.overlay.agentText("Camera analysis failed: ${e.message ?: "unknown error"}", 4000)
+            } finally {
+                if (liveClient === live) live?.setMicActive(true)
+                else if (svc.sessionOn && prefs.micMode != "type" && !svc.voice.listening) {
+                    svc.voice.start(oneShot = false)
+                }
+                svc.overlay.state(restState())
+            }
+        }
     }
 
     private fun restState(): AgentState = when {
@@ -1286,14 +1364,22 @@ class Agent(private val svc: AgentService) {
     private suspend fun look(task: Task?, n: Int): Observation {
         val obs = svc.screen.tree()
         val answerOnly = task?.let { isLikelyAnswerOnlyQuestion(it.text) } == true
-        val wantImage = when (prefs.screenshots) {
+        // CameraX frames are captured from the camera stream itself; Android window screenshots can
+        // show a black Surface on some OEM devices even while the live preview is moving.
+        val cameraFrame = if (prefs.screenshots != "never" && task != null && Prompt.visual(task.text)) {
+            svc.liveCameraFrameForVision()
+        } else null
+        val wantImage = cameraFrame != null || when (prefs.screenshots) {
             "always" -> true
             "never" -> false
             else -> !answerOnly && (task == null || task.lookNext || task.stuck > 0 || obs.labelled < 3 ||
                 Prompt.isVisualApp(obs.pkg, obs.app) ||
                 Prompt.drawing(task.text) || (n == 1 && Prompt.visual(task.text)))
         }
-        if (wantImage) {
+        if (cameraFrame != null) {
+            obs.image = cameraFrame
+            obs.somAnnotated = false
+        } else if (wantImage) {
             val useSom = prefs.setOfMarks && (obs.labelled < 8 || (task?.stuck ?: 0) > 0)
             obs.image = svc.screen.captureClean(maxDim = 960, quality = 78, somFor = if (useSom) obs else null)
             obs.somAnnotated = useSom && obs.image != null
