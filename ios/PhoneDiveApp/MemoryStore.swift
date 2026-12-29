@@ -103,6 +103,13 @@ final class MemoryStore {
         if let specific = appNotes[appName.lowercased()], !parts.contains(specific) { parts.append(specific) }
         return parts.isEmpty ? nil : parts.joined(separator: "\n")
     }
+
+    /// Merge only user-authored notes from a decrypted, user-selected portable sync bundle.
+    func importAppNotes(_ notes: [String: String]) {
+        for (app, note) in notes {
+            setAppNote(app: app, note: note)
+        }
+    }
 }
 
 /// Opt-in iOS Phone Brain: Clipboard context + automatic 4–8 digit OTP extraction.
