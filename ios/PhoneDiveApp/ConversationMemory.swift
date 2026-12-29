@@ -55,6 +55,19 @@ struct ConversationMemory: Sendable {
             + lines.reversed().joined()
     }
 
+    /// Local relevance-ranked retrieval for historical conversation context.
+    func relevantContext(query: String) -> String {
+        let documents = turns.enumerated().map { index, turn in
+            LocalContextDocument(
+                id: "turn-\\(index)-\\(Int(turn.at.timeIntervalSince1970))",
+                source: "recent conversation",
+                text: [turn.userText, turn.appHint, turn.summary, turn.agentMessage ?? ""]
+                    .filter { !$0.isEmpty }.joined(separator: " | ")
+            )
+        }
+        return LocalContextRag.retrieve(query: query, documents: documents, limit: 3, maxCharacters: 800)
+    }
+
     private static func line(_ t: ConversationTurn, detailed: Bool) -> String {
         func clip(_ s: String, _ n: Int) -> String {
             String(s.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespaces).prefix(n))
