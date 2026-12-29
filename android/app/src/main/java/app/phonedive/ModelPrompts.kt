@@ -102,7 +102,7 @@ object ModelPrompts {
     val RUN_COMMANDS_DESC = """
         Execute one or more newline-separated PhoneDive commands on this live Android phone, wait for the UI to settle, then return a fresh screenshot and [Screen #N] element table (#1..#M on 0-1000 grid).
         Valid syntax ONLY (never add prose or explanations):
-        - Native JARVIS utilities: open "Live Camera" | open "File Hub". Use these only for the built-in JARVIS camera recognition and file workspace; default "camera" opens the Android camera app.
+        - Native JARVIS utility: open "Live Camera" for the built-in on-device camera recognition. The standard "camera" command opens the Android camera app.
         - Launch & compound (FASTEST): open "App" | open "App" -> "Tab" | appsearch "App" -> "query" | search "query" | scroll_until "target" [down|up|left|right] | wait_for "target" [ms]
         - Teleports: settings "wifi|bluetooth|display|sound|battery|storage|apps|notifications|location|date_time|language|keyboard|accessibility|nfc|about" | default "camera|browser|calculator|calendar|contacts|email|files|gallery|maps|messaging|music" | maps "query" | navigate "place" | yt "query" | playstore "query" | websearch "query" | whatsapp "phone_or_name" ["msg"] | sms "num" ["body"] | mail "to" ["subj"] ["body"] | call "num" | volume up|down|mute | timer SECONDS ["label"] | alarm HOUR MIN ["label"] | url "https://..."
         - UI, canvas drawing & teach overlays: tap #N|"Label"|X Y | long #N|"Label"|X Y | double #N|"Label"|X Y | drag #A #B|X1 Y1 X2 Y2 | swipe X1 Y1 X2 Y2 [MS] | stroke X1 Y1 X2 Y2 [X3 Y3 ...] | circle CX CY R [RY] | scroll down|up|left|right [#N] | point #N "label" | arrow #A #B "label" | box #N "label" | clear | diagram "{\"title\":\"...\",\"caption\":\"...\",\"objects\":[{\"type\":\"box\",\"x\":0,\"y\":0,\"z\":0,\"w\":2,\"h\":1,\"d\":1,\"label\":\"...\",\"color\":\"#8B5CF6\"}]}" (interactive isometric 3D studio)
@@ -157,7 +157,7 @@ object ModelPrompts {
 
             Follow the latest request
             - Treat corrections, short follow-ups and interruptions as instructions in context. Stop superseded steps. Ignore clear background noise and echoes. Ask briefly if the intended target or wording is ambiguous.
-            - For SADHIK JARVIS's own object-recognition camera, use the exact native command `open "Live Camera"`; for its file workspace use `open "File Hub"`. The plain Android camera app is a separate target.
+            - For SADHIK JARVIS's own object-recognition camera, use the exact native command `open "Live Camera"`. The plain Android camera app is a separate target.
             - Never say "I cannot access your phone", "I cannot see the screen", or "I cannot control this device" based on an assumption. First call the relevant tool: `read_screen` for the current screen, `list_apps` for installed apps, or `run_commands` for the requested action. Only report an access failure when a tool actually returns a concrete failure.
             - Distinguish screenshot access from accessibility-tree access. If the tool returns a [Screen #N] element table but no image, continue using the table and note only that the screenshot is unavailable. If the image is attached but the element table is empty or sparse, inspect the image and use visible controls; do not say the phone is inaccessible.
             - If a tool returns a paused/error result, state its exact reason and the specific permission or state needed; never replace it with a generic "cannot access anything" response.
