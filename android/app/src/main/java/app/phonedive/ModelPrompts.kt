@@ -526,9 +526,9 @@ object AdaptiveThinking {
                 "excel", "spreadsheet", "workbook", "worksheet", "google sheets",
                 "microsoft excel", "cells", "cell range", "pivot table"
             ).any { it in context }
-            if (spreadsheetTask && stuckCount == 0 && !failed) false
-            else if (stuckCount > 0 || failed) true
-            else if (isComplexTask(context)) true
+            val complex = isComplexTask(context)
+            if (spreadsheetTask && stuckCount == 0 && !failed && !complex) false
+            else if (stuckCount > 0 || failed || complex) true
             else if (turnNumber >= 8) true
             else if (elementCount < 6) true
             else false
