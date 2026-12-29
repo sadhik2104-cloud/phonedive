@@ -9,7 +9,7 @@ class LocalContextRagTest {
         val docs = listOf(
             ContextDocument("bike", "saved note", "Honda Unicorn bike documents and Rapido bike taxi plan"),
             ContextDocument("exam", "saved note", "Mechanical engineering semester thermodynamics exam revision"),
-            ContextDocument("camera", "saved note", "CameraX preview black screen reconnect camera"),
+            ContextDocument("camera", "saved note", "CameraX preview black screen reconnect camera")
         )
         val result = LocalContextRag.retrieve("camera black preview not working", docs)
         assertTrue(result.contains("CameraX"))
