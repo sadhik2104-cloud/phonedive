@@ -180,6 +180,9 @@ class Agent(private val svc: AgentService) {
             onError = onErrCb,
             conversationContext = { contextMemoryBlock() },
             onTurnRecorded = conversation::record,
+            onUserTurnEnded = { text ->
+                if (isLikelyAnswerOnlyQuestion(text)) answerWhileBusy(text)
+            },
         ).also { it.start() }
         return true
     }

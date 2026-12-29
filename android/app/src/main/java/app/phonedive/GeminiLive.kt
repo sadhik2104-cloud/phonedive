@@ -65,6 +65,8 @@ class GeminiLiveClient(
     private val conversationContext: () -> String,
     /** A turn has new content. The same turn can arrive more than one time while it grows. */
     private val onTurnRecorded: (ConversationTurn) -> Unit,
+    /** Called with a complete side-question spoken while a phone tool is still running. */
+    private val onUserTurnEnded: (String) -> Unit = {},
 ) : LiveSession {
     private val recorder = LiveTurnRecorder()
     private fun recordTurn() { recorder.turn(lastObservedTree?.app.orEmpty())?.let(onTurnRecorded) }
@@ -118,6 +120,32 @@ class GeminiLiveClient(
     @Volatile private var confirmHeardStart = false
     private val cancelledToolCallIds = java.util.Collections.synchronizedSet(HashSet<String>())
     @Volatile private var activeToolCallId: String? = null
+    @Volatile private var sideQuestionDuringTool = false
+    @Volatile private var sideQuestionDelivered = false
+    private val sideUtterance = StringBuilder()
+    private var sideQuestionEnd: Runnable? = null
+
+    /** Debounces streaming transcription so the separate planner receives one complete utterance. */
+    private fun scheduleSideQuestion() {
+        if (!sideQuestionDuringTool || toolsRunning == 0 || confirmBox != null || sideQuestionDelivered) return
+        sideQuestionEnd?.let(main::removeCallbacks)
+        val callback = Runnable {
+            sideQuestionEnd = null
+            deliverSideQuestionIfNeeded()
+        }
+        sideQuestionEnd = callback
+        main.postDelayed(callback, 850L)
+    }
+
+    private fun deliverSideQuestionIfNeeded() {
+        if (!sideQuestionDuringTool || confirmBox != null || sideQuestionDelivered) return
+        val text = synchronized(sideUtterance) { sideUtterance.toString().trim() }
+        if (text.isNotBlank()) {
+            sideQuestionDelivered = true
+            L.i(TAG, "live: answering a side-question independently while phone action continues")
+            onUserTurnEnded(text)
+        }
+    }
 
     override fun start() {
         closed = false
@@ -457,6 +485,11 @@ class GeminiLiveClient(
                     userSpeakingSince = now
                     // An answer to the confirm card is not a new request.
                     freshUtterance = confirmBox == null
+                    if (toolsRunning > 0 && confirmBox == null) {
+                        sideQuestionDuringTool = true
+                        sideQuestionDelivered = false
+                        synchronized(sideUtterance) { sideUtterance.setLength(0) }
+                    }
                     // A spoken answer counts only when the user starts to speak after the question is on the screen.
                     if (confirmBox != null && now - confirmShownAt > 500) {
                         confirmHeardStart = true
@@ -464,7 +497,10 @@ class GeminiLiveClient(
                         turnEnded = false
                         recorder.begin(isConfirmAnswer = true)
                     }
-                } else if (type == "ACTIVITY_END") userSpeaking = false
+                } else if (type == "ACTIVITY_END") {
+                    userSpeaking = false
+                    scheduleSideQuestion()
+                }
             }
             msg.optJSONObject("toolCallCancellation")?.let { cancel ->
                 val arr = cancel.optJSONArray("ids") ?: cancel.optJSONArray("functionIds")
@@ -474,7 +510,11 @@ class GeminiLiveClient(
                         val cid = arr.optString(i)
                         if (cid.isNotBlank()) {
                             ids += cid
-                            cancelledToolCallIds.add(cid)
+                            if (sideQuestionDuringTool && toolsRunning > 0) {
+                                L.i(TAG, "live: preserving active phone tool after user side-question ($cid)")
+                            } else {
+                                cancelledToolCallIds.add(cid)
+                            }
                         }
                     }
                     if (cancelledToolCallIds.size > 200) {
@@ -505,11 +545,27 @@ class GeminiLiveClient(
             if (sc.optBoolean("interrupted", false)) {
                 quietAudio.reset()
                 stopPlayback()
-                if (confirmBox == null) { intentRevision.incrementAndGet(); agentTurn.setLength(0) }
+                if (confirmBox == null && toolsRunning == 0) {
+                    intentRevision.incrementAndGet()
+                    agentTurn.setLength(0)
+                } else if (toolsRunning > 0) {
+                    // A user side-question must not cancel the phone action already in progress.
+                    L.i(TAG, "live: keeping phone tool execution active after spoken interruption")
+                }
             }
             sc.optJSONObject("inputTranscription")?.optStringOrNull("text")?.takeIf { it.isNotEmpty() }?.let { piece ->
                 lastActivityAt = now
-                if (freshUtterance) { freshUtterance = false; actionMode = false; quietAudio.reset() }
+                if (freshUtterance) {
+                    freshUtterance = false
+                    if (toolsRunning == 0) {
+                        actionMode = false
+                        quietAudio.reset()
+                    }
+                }
+                if (sideQuestionDuringTool && confirmBox == null) {
+                    synchronized(sideUtterance) { sideUtterance.append(piece) }
+                    scheduleSideQuestion()
+                }
                 if (turnEnded) {
                     userTurn.setLength(0)
                     turnEnded = false
@@ -698,6 +754,10 @@ class GeminiLiveClient(
                 tools.decrementAndGet()
                 lastActivityAt = SystemClock.uptimeMillis()
                 if (toolsRunning == 0) {
+                    sideQuestionEnd?.let(main::removeCallbacks)
+                    sideQuestionEnd = null
+                    deliverSideQuestionIfNeeded()
+                    sideQuestionDuringTool = false
                     onState(if (modelBusy) AgentState.THINKING else if (micStreaming) AgentState.LISTENING else AgentState.IDLE, null)
                 }
             }
