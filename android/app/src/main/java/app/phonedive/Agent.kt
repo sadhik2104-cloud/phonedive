@@ -120,7 +120,11 @@ class Agent(private val svc: AgentService) {
         }
         val onErrCb: (String) -> Unit = { err ->
             AgentService.recordFault(providerDisplayName(), err)
-            svc.overlay.agentText(err, 6000)
+            if (liveClient != null && prefs.micMode != "type") {
+                svc.voice.say(err, force = true)
+            } else {
+                svc.overlay.agentText(err, 6000)
+            }
             svc.overlay.state(AgentState.IDLE)
             if (prefs.micMode == "wake") svc.armWakeIfEnabled()
         }
