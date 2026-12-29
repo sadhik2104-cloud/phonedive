@@ -1,6 +1,6 @@
 package app.phonedive
 
-import android.util.Base64
+import java.util.Base64
 import org.json.JSONObject
 import java.security.SecureRandom
 import javax.crypto.Cipher
@@ -31,8 +31,8 @@ object PortableSyncBundle {
             .put("version", VERSION)
             .put("kdf", "PBKDF2-HMAC-SHA256")
             .put("iterations", ITERATIONS)
-            .put("salt", Base64.encodeToString(salt, Base64.NO_WRAP))
-            .put("combined", Base64.encodeToString(combined, Base64.NO_WRAP))
+            .put("salt", Base64.getEncoder().withoutPadding().encodeToString(salt))
+            .put("combined", Base64.getEncoder().withoutPadding().encodeToString(combined))
         return envelope.toString(2).toByteArray(Charsets.UTF_8)
     }
 
@@ -45,8 +45,8 @@ object PortableSyncBundle {
         require(envelope.optString("kdf") == "PBKDF2-HMAC-SHA256") { "Unsupported sync encryption format." }
         val iterations = envelope.optInt("iterations", -1)
         require(iterations in 100_000..1_000_000) { "Invalid sync encryption parameters." }
-        val salt = Base64.decode(envelope.getString("salt"), Base64.NO_WRAP)
-        val combined = Base64.decode(envelope.getString("combined"), Base64.NO_WRAP)
+        val salt = Base64.getDecoder().decode(envelope.getString("salt"))
+        val combined = Base64.getDecoder().decode(envelope.getString("combined"))
         require(salt.size == SALT_BYTES && combined.size > NONCE_BYTES + 16) { "Sync bundle is corrupted." }
         val nonce = combined.copyOfRange(0, NONCE_BYTES)
         val ciphertextAndTag = combined.copyOfRange(NONCE_BYTES, combined.size)
