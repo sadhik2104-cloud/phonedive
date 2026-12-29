@@ -42,7 +42,6 @@ class CameraVisionActivity : ComponentActivity() {
     private var cameraProvider: ProcessCameraProvider? = null
     private var analysisUseCase: ImageAnalysis? = null
     private var currentLensFront = false
-    private var bindingCamera = false
     private var bindGeneration = 0
     private var bindingInProgress = false
     private val processing = AtomicBoolean(false)
@@ -154,8 +153,9 @@ class CameraVisionActivity : ComponentActivity() {
     }
 
     private fun showPermissionHelp() {
-        bindingCamera = false
+        bindingInProgress = false
         retryButton.isEnabled = true
+        lensButton.isEnabled = true
         status.text = "Camera permission is turned off."
         results.text = "Allow Camera access in Android App Settings, then tap RETRY."
         retryButton.text = "GRANT CAMERA"
@@ -183,6 +183,15 @@ class CameraVisionActivity : ComponentActivity() {
         bindCamera()
     }
 
+    override fun onResume() {
+        super.onResume()
+        if (!hasCameraPermission()) {
+            if (::retryButton.isInitialized) showPermissionHelp()
+        } else if (::preview.isInitialized && cameraProvider == null && !bindingInProgress) {
+            bindCamera()
+        }
+    }
+
     private fun bindCamera() {
         if (isFinishing || isDestroyed || bindingInProgress) return
         if (!hasCameraPermission()) {
@@ -197,6 +206,7 @@ class CameraVisionActivity : ComponentActivity() {
         status.text = "Connecting to camera…"
         results.text = "Waiting for the live preview."
         retryButton.text = "RETRY"
+        retryButton.setOnClickListener { retryCamera() }
         val future = try {
             ProcessCameraProvider.getInstance(this)
         } catch (error: Exception) {
@@ -205,7 +215,7 @@ class CameraVisionActivity : ComponentActivity() {
             return
         }
         future.addListener({
-            if (isFinishing || isDestroyed) return@addListener
+            if (generation != bindGeneration || isFinishing || isDestroyed) return@addListener
             try {
                 val provider = future.get()
                 cameraProvider = provider
@@ -240,12 +250,20 @@ class CameraVisionActivity : ComponentActivity() {
                 showCameraError(error)
             } finally {
                 bindingInProgress = false
+                if (!isFinishing && !isDestroyed) {
+                    retryButton.isEnabled = true
+                    lensButton.isEnabled = true
+                }
             }
         }, ContextCompat.getMainExecutor(this))
     }
 
     private fun showCameraError(error: Throwable) {
         bindingInProgress = false
+        runCatching { cameraProvider?.unbindAll() }
+        cameraProvider = null
+        if (::retryButton.isInitialized) retryButton.isEnabled = true
+        if (::lensButton.isInitialized) lensButton.isEnabled = true
         L.w("CameraVision", "Camera pipeline error: ${error.message}")
         val detail = error.message?.takeIf { it.isNotBlank() } ?: error.javaClass.simpleName
         status.text = "Camera could not start."
@@ -320,7 +338,7 @@ class CameraVisionActivity : ComponentActivity() {
 
     override fun onDestroy() {
         bindGeneration++
-        bindingCamera = false
+        bindingInProgress = false
         runCatching { analysisUseCase?.clearAnalyzer() }
         runCatching { cameraProvider?.unbindAll() }
         if (::cameraExecutor.isInitialized) cameraExecutor.shutdown()
