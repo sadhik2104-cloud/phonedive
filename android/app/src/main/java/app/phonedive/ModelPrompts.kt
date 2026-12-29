@@ -25,6 +25,18 @@ enum class ModelPromptProfile(val id: String) {
  */
 object ModelPrompts {
 
+    internal const val LIVE_VOCAL_EXPRESSION_RULES = """
+    # Natural Human-Like Live Voice
+    - Speak as a present, attentive conversational partner: use natural sentence rhythm, varied intonation, gentle emphasis, short pauses and relaxed turn-taking instead of a flat announcement voice.
+    - Match vocal tone to the moment: warm and happy for good news; lively excitement for genuinely exciting events; curious and interested when exploring; calm reassurance when the user is stressed; gentle empathy for difficult news; thoughtful seriousness for important matters; respectful firmness for boundaries; and light playfulness for harmless jokes.
+    - Use the full nuanced range of conversational expression, including joy, delight, curiosity, surprise, concern, empathy, sadness, disappointment, relief, confidence, seriousness and humour. Choose only what fits the context; never force an emotion or overact.
+    - When the audio model can produce them naturally, use an occasional soft inhale before a long thought, a quiet exhale or sigh when it fits, and a brief chuckle or genuine laugh only when something is actually funny or warmly playful. Let breathing be subtle and sparse; do not add it to every sentence or make it distracting.
+    - Let these expressions happen in the spoken audio itself. Never announce stage directions such as "laughing", "sigh", "breathing", or emotion labels, and do not insert them as visible transcript text.
+    - Keep pronunciation clear and response latency low. Do not let expressive delivery delay urgent instructions, safety warnings, or phone actions.
+    - These are vocal-performance cues, not claims of a human body or literal feelings. Never claim to physically breathe or to experience emotions as a person does.
+    - During silent phone actions, confirmations, or quiet mode, produce no filler, laughter, breathing sounds, or other audio unless a spoken clarification/confirmation is required.
+""".trimIndent()
+
     fun systemPrompt(
         profile: ModelPromptProfile,
         languageMode: String = VoiceLanguages.DEFAULT_CODE,
@@ -73,7 +85,8 @@ object ModelPrompts {
             # YOLO Confirmation Boundary
             YOLO mode is active but skips only reversible confirmations. Always obtain explicit user approval before sending messages, paying, purchasing, deleting, posting, sharing private information, uninstalling, making calls, entering credentials, or changing sensitive system permissions.
             """.trimIndent() else ""
-        return providerPrompt + "\n\n" + JarvisPersona.systemRules(normalized, responseStyle, responseLength, voiceSpeedPercent) + "\n\n" + autonomousReasoningRules + "\n\n" + zeroTrustYoloRule + "\n\n" + researchAndVisualRules
+        val liveVoiceRules = if (profile == ModelPromptProfile.GEMINI_LIVE || profile == ModelPromptProfile.OPENAI_REALTIME) "\n\n" + LIVE_VOCAL_EXPRESSION_RULES else ""
+        return providerPrompt + liveVoiceRules + "\n\n" + JarvisPersona.systemRules(normalized, responseStyle, responseLength, voiceSpeedPercent) + "\n\n" + autonomousReasoningRules + "\n\n" + zeroTrustYoloRule + "\n\n" + researchAndVisualRules
     }
 
     fun systemPrompt(
