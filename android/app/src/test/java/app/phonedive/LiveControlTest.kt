@@ -73,17 +73,8 @@ class LiveControlTest {
         assertFalse(ExecutionHealthGate.check(screenReady = true, inputReady = true, voiceRequired = true, micHealthy = false).isReady)
         assertFalse(ExecutionHealthGate.check(screenReady = false, inputReady = true, voiceRequired = false, micHealthy = true).isReady)
 
-        assertTrue(ExecutionHealthGate.screenReady(
-            accessibilityConnected = true, activeRootPresent = false,
-            applicationWindowRootPresent = true, projectionActive = false
-        ))
-        assertTrue(ExecutionHealthGate.screenReady(
-            accessibilityConnected = true, activeRootPresent = false,
-            applicationWindowRootPresent = false, projectionActive = true
-        ))
-        assertFalse(ExecutionHealthGate.screenReady(
-            accessibilityConnected = false, activeRootPresent = false,
-            applicationWindowRootPresent = true, projectionActive = true
-        ))
+        // An empty active root must not pre-block a real screenshot/direct-tool attempt.
+        assertTrue(ExecutionHealthGate.canAttemptScreenAccess(accessibilityConnected = true))
+        assertFalse(ExecutionHealthGate.canAttemptScreenAccess(accessibilityConnected = false))
     }
 }
