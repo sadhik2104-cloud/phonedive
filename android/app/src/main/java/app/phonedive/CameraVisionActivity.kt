@@ -41,10 +41,12 @@ class CameraVisionActivity : ComponentActivity() {
     private var cameraProvider: ProcessCameraProvider? = null
     private var analysisUseCase: ImageAnalysis? = null
     private var currentLensFront = false
+    private var bindingInProgress = false
     private val processing = AtomicBoolean(false)
     private val detectorDelegate = lazy(LazyThreadSafetyMode.NONE) {
         val options = ObjectDetectorOptions.Builder()
             .setDetectorMode(ObjectDetectorOptions.STREAM_MODE)
+            .enableMultipleObjects()
             .enableClassification()
             .build()
         ObjectDetection.getClient(options)
@@ -61,6 +63,17 @@ class CameraVisionActivity : ComponentActivity() {
         applyLightEdgeToEdge(this)
         cameraExecutor = Executors.newSingleThreadExecutor()
         buildUi()
+        preview.previewStreamState.observe(this) { streamState ->
+            if (isFinishing || isDestroyed) return@observe
+            when (streamState) {
+                PreviewView.StreamState.STREAMING -> status.text = "CAMERA ACTIVE · On-device AI vision"
+                PreviewView.StreamState.IDLE -> {
+                    if (cameraProvider != null && !bindingInProgress) {
+                        status.text = "Camera paused. Tap RETRY to reconnect."
+                    }
+                }
+            }
+        }
         if (hasCameraPermission()) bindCamera() else permissionRequest.launch(Manifest.permission.CAMERA)
     }
 
@@ -164,17 +177,19 @@ class CameraVisionActivity : ComponentActivity() {
     }
 
     private fun bindCamera() {
-        if (isFinishing || isDestroyed) return
+        if (isFinishing || isDestroyed || bindingInProgress) return
         if (!hasCameraPermission()) {
             showPermissionHelp()
             return
         }
+        bindingInProgress = true
         status.text = "Connecting to camera…"
         results.text = "Waiting for the live preview."
         retryButton.text = "RETRY"
         val future = try {
             ProcessCameraProvider.getInstance(this)
         } catch (error: Exception) {
+            bindingInProgress = false
             showCameraError(error)
             return
         }
@@ -198,6 +213,7 @@ class CameraVisionActivity : ComponentActivity() {
                     .build()
                     .also { it.setSurfaceProvider(preview.surfaceProvider) }
                 val analysis = ImageAnalysis.Builder()
+                    .setTargetRotation(preview.display?.rotation ?: Surface.ROTATION_0)
                     .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                     .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_YUV_420_888)
                     .build()
@@ -207,14 +223,18 @@ class CameraVisionActivity : ComponentActivity() {
                 analysisUseCase = analysis
                 lensButton.text = if (currentLensFront) "USE BACK CAMERA" else "USE FRONT CAMERA"
                 status.text = "LIVE · On-device object detection"
-                results.text = "Camera is connected. Move an object into view."
+                results.text = "Camera is connected. Move one or more objects into view."
             } catch (error: Exception) {
                 showCameraError(error)
+            } finally {
+                bindingInProgress = false
             }
         }, ContextCompat.getMainExecutor(this))
     }
 
     private fun showCameraError(error: Throwable) {
+        bindingInProgress = false
+        L.w("CameraVision", "Camera pipeline error: ${error.message}")
         val detail = error.message?.takeIf { it.isNotBlank() } ?: error.javaClass.simpleName
         status.text = "Camera could not start."
         results.text = "$detail\nCheck that another app is not using the camera, then tap RETRY."
@@ -245,8 +265,13 @@ class CameraVisionActivity : ComponentActivity() {
                     }
                 }
                 .addOnFailureListener { error ->
+                    L.w("CameraVision", "ML Kit object detection failed: ${error.message}")
                     runOnUiThread {
-                        if (!isFinishing && !isDestroyed) status.text = "Object detection error: " + (error.message ?: "unknown")
+                        if (!isFinishing && !isDestroyed) {
+                            status.text = "Object detection error."
+                            results.text = (error.message ?: "Unknown ML Kit error") +
+                                "\nTap RETRY to restart camera analysis."
+                        }
                     }
                 }
                 .addOnCompleteListener {
