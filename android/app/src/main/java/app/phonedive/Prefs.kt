@@ -30,6 +30,19 @@ class Prefs(context: Context) {
             }
             sp.edit().putBoolean("free_gemini_provider_migrated", true).apply()
         }
+        // Move the user's requested default to Gemini 4 Live, with balanced low reasoning and spoken progress.
+        if (!sp.getBoolean("gemini4_live_migrated", false)) {
+            sp.edit()
+                .putString("provider", "gemini_live")
+                .putString("gemini_live_model", "gemini-4-live")
+                .putString("gemini_live_reasoning", "LOW")
+                .putBoolean("quiet_after_actions", false)
+                .putString("tts_mode", if (sp.contains("tts_mode")) sp.getString("tts_mode", "system") else "system")
+                .putBoolean("speak_replies", true)
+                .putInt("voice_speed_percent", 120)
+                .putBoolean("gemini4_live_migrated", true)
+                .apply()
+        }
     }
 
     private fun str(name: String, default: String) = sp.getString(name, default) ?: default
@@ -69,8 +82,8 @@ class Prefs(context: Context) {
         set(v) = put("backup_provider", v)
 
     // ---- Models per provider ----
-    var geminiLiveReasoning: String get() = str("gemini_live_reasoning", "MINIMAL"); set(v) = put("gemini_live_reasoning", v)
-    var geminiLiveModel: String get() = str("gemini_live_model", "gemini-live-1"); set(v) = put("gemini_live_model", v)
+    var geminiLiveReasoning: String get() = str("gemini_live_reasoning", "LOW"); set(v) = put("gemini_live_reasoning", v)
+    var geminiLiveModel: String get() = str("gemini_live_model", "gemini-4-live"); set(v) = put("gemini_live_model", v)
     var openaiRealtimeModel: String
         get() = when (val m = str("openai_realtime_model", "gpt-realtime-2.1")) {
             "", "gpt-realtime" -> "gpt-realtime-2.1"
@@ -88,7 +101,7 @@ class Prefs(context: Context) {
     var geminiTtsModel: String get() = str("gemini_tts_model", "gemini-3.8-flash-tts"); set(v) = put("gemini_tts_model", v)
     var geminiVoice: String get() = str("gemini_voice", "Charon").let { if (it == "Kore") "Charon" else it }; set(v) = put("gemini_voice", v)
     /** Gemini Live: true = no speech after a phone action (speak only for a question). */
-    var quietAfterActions: Boolean get() = bool("quiet_after_actions", true); set(v) = put("quiet_after_actions", v)
+    var quietAfterActions: Boolean get() = bool("quiet_after_actions", false); set(v) = put("quiet_after_actions", v)
     /** Microphone for Live mode: "mic" (default — clean full-gain wideband mic, muted while model speaks) | "comm" (VoIP AEC). */
     var liveMicSource: String get() = str("live_mic_source", "mic"); set(v) = put("live_mic_source", v)
     var chatGptModel: String get() = str("chatgpt_model", ChatGptAuth.DEFAULT_MODEL); set(v) = put("chatgpt_model", v)
@@ -145,7 +158,7 @@ class Prefs(context: Context) {
     var responseLength: String get() = str("response_length", "balanced"); set(v) = put("response_length", v)
     /** Android TTS speed; live neural provider speech also receives pace instructions. */
     var voiceSpeed: Float
-        get() = int("voice_speed_percent", 112).coerceIn(85, 130) / 100f
+        get() = int("voice_speed_percent", 120).coerceIn(85, 130) / 100f
         set(v) = put("voice_speed_percent", (v.coerceIn(0.85f, 1.30f) * 100f).toInt())
     var voiceFlowEnabled: Boolean get() = bool("voice_flow_enabled", true); set(v) = put("voice_flow_enabled", v)
     var cameraPermissionAsked: Boolean get() = bool("camera_permission_asked", false); set(v) = put("camera_permission_asked", v)
