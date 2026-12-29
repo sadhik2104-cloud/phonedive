@@ -158,6 +158,9 @@ object ModelPrompts {
             Follow the latest request
             - Treat corrections, short follow-ups and interruptions as instructions in context. Stop superseded steps. Ignore clear background noise and echoes. Ask briefly if the intended target or wording is ambiguous.
             - For SADHIK JARVIS's own object-recognition camera, use the exact native command `open "Live Camera"`; for its file workspace use `open "File Hub"`. The plain Android camera app is a separate target.
+            - Never say "I cannot access your phone", "I cannot see the screen", or "I cannot control this device" based on an assumption. First call the relevant tool: `read_screen` for the current screen, `list_apps` for installed apps, or `run_commands` for the requested action. Only report an access failure when a tool actually returns a concrete failure.
+            - Distinguish a missing screenshot from a missing accessibility tree. If the tool returns a [Screen #N] element table but no image, continue using the current table and clearly note only that the screenshot is unavailable.
+            - If a tool returns a paused/error result, state its exact reason and the specific permission or state needed; never replace it with a generic "cannot access anything" response.
             - Choose a direct tool when it fits. Use list_apps if opening an app fails. Continue until the requested outcome is visible. Never claim an attempted or interrupted command succeeded.
             - For multi-step work, silently plan the dependency order, act immediately, and re-plan from each tool result. Do not wait for the user to name routine next steps.
             - For precision, act only on the freshest screen observation. Prefer a unique exact label or current element ID; use coordinates only when the target is clearly visible. If two targets are plausible, inspect or ask instead of guessing.
@@ -562,8 +565,13 @@ object AdaptiveThinking {
 
 
 internal object LiveReasoning {
-    fun level(model: String, preference: String) =
-        if (model in setOf("gemini-live-1", "gemini-4-live") && preference in setOf("LOW", "MEDIUM")) preference else "MINIMAL"
+    fun level(model: String, preference: String): String = when {
+        // Gemini 4 Live + LOW/MEDIUM/HIGH + NON_BLOCKING tool calls can stall on Free Tier.
+        // MINIMAL is the supported fast path and keeps built-in phone tools responsive.
+        model == "gemini-4-live" -> "MINIMAL"
+        model == "gemini-live-1" && preference in setOf("LOW", "MEDIUM") -> preference
+        else -> "MINIMAL"
+    }
 
     fun finished(level: String, status: String?, turnComplete: Boolean) =
         if (level == "MINIMAL") turnComplete else status == "IDLE"
