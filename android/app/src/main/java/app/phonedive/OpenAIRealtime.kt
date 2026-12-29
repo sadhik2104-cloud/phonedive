@@ -48,6 +48,8 @@ interface LiveSession {
     fun confirmTapped(yes: Boolean)
     fun pushScreenIfChanged(force: Boolean = false)
     fun stopPlayback()
+    /** Marks the current user turn as handled locally; any matching Live tool call is suppressed. */
+    fun suppressCurrentTurnForLocalCommand()
     /** Android just hid the front app from the screen share. */
     fun onHiddenFromShare() {}
     fun close()
@@ -136,6 +138,7 @@ class OpenAIRealtimeClient(
     private val userTurn = StringBuilder()
     private val agentTurn = StringBuilder()
     @Volatile private var actionMode = false
+    @Volatile private var locallyHandledCommandTurn = false
     private var freshUtterance = false
     @Volatile private var confirmBox: CompletableDeferred<Boolean>? = null
     @Volatile private var confirmShownAt = 0L
@@ -240,6 +243,13 @@ class OpenAIRealtimeClient(
                 .toString())
             b64.length * 3 / 4
         } else 0
+    }
+
+    override fun suppressCurrentTurnForLocalCommand() {
+        locallyHandledCommandTurn = true
+        actionMode = true
+        stopPlayback()
+        if (modelBusy) send("{\"type\":\"response.cancel\"}")
     }
 
     override fun stopPlayback() {
@@ -459,6 +469,7 @@ class OpenAIRealtimeClient(
                     userSpeakingSince = now
                     stopPlayback()
                     freshUtterance = confirmBox == null
+                    if (freshUtterance) locallyHandledCommandTurn = false
                     recorder.begin(isConfirmAnswer = confirmBox != null)
                     if (confirmBox != null && now - confirmShownAt > 500) {
                         confirmHeardStart = true
@@ -525,6 +536,16 @@ class OpenAIRealtimeClient(
                     val name = ev.optString("name")
                     val argsStr = ev.optString("arguments", "{}")
                     if (callId.isBlank() || name.isBlank()) return
+                    if (locallyHandledCommandTurn && name == "run_commands") {
+                        send(JSONObject()
+                            .put("type", "conversation.item.create")
+                            .put("item", JSONObject()
+                                .put("type", "function_call_output")
+                                .put("call_id", callId)
+                                .put("output", "The Spotify request was already handled locally by the Android fast path. Do not repeat it."))
+                            .toString())
+                        return
+                    }
                     if (svc.prefs.quietAfterActions && isPhoneAction(name, argsStr) && !actionMode) {
                         actionMode = true
                         stopPlayback()
