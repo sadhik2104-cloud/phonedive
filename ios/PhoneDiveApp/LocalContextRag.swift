@@ -31,7 +31,8 @@ enum LocalContextRag {
         let total = Double(indexed.count)
         let ranked = indexed.compactMap { document, words -> (LocalContextDocument, Double)? in
             guard !words.isEmpty else { return nil }
-            let frequency = Dictionary(words.map { ($0, 1) }, uniquingKeysWith: +)
+            var frequency: [String: Int] = [:]
+            for word in words { frequency[word, default: 0] += 1 }
             let normalizer = Double(words.count) / 80
             var score = 0.0
             for term in queryTerms {
