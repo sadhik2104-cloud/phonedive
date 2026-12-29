@@ -512,9 +512,12 @@ object AdaptiveThinking {
     private fun isComplexTask(context: String): Boolean {
         val clean = context.trim()
         if (clean.isEmpty()) return false
-        val lower = clean.lowercase()
-        if (complexTaskHints.any { it in lower }) return true
-        return multiStepPattern.containsMatchIn(clean) || actionPattern.findAll(clean).count() >= 2
+        // Match complete words/phrases: "book" must not classify an Excel "workbook" as a hotel booking.
+        val hasComplexHint = complexTaskHints.any { hint ->
+            Regex("(?i)\\b${Regex.escape(hint)}\\b").containsMatchIn(clean)
+        }
+        return hasComplexHint || multiStepPattern.containsMatchIn(clean) ||
+            actionPattern.findAll(clean).count() >= 2
     }
 
     fun shouldThink(
