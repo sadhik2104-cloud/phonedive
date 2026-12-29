@@ -220,20 +220,9 @@ class Executor(private val svc: AgentService) {
                 editable = element.editable,
             )
         }
-        val queryCore = Words.norm(query).removeSuffix(" songs").removeSuffix(" song").trim()
-        fun queryVisible(snapshot: Observation): Boolean = snapshot.elements.any { element ->
-            val label = Words.norm(element.label)
-            queryCore.isNotEmpty() && (label.contains(queryCore) || queryCore.split(' ').any { it.length >= 3 && label.contains(it) })
-        }
-        fun spotifyAlreadyPlaying(snapshot: Observation): Boolean =
-            snapshot.elements.any { Words.norm(it.label) in setOf("pause", "pause playback", "pause track") }
-
         val audioActiveNow = runCatching { audio?.isMusicActive == true }.getOrDefault(false)
         if (!musicWasActive && audioActiveNow) {
             return Outcome(true, "Spotify started playing $query.")
-        }
-        if (spotifyAlreadyPlaying(obs) && audioActiveNow && queryVisible(obs)) {
-            return Outcome(true, "Spotify playback is active for $query.")
         }
 
         var targetId = SpotifyTrackSelector.firstSongRow(rows(obs), obs.width, obs.height)
@@ -265,15 +254,24 @@ class Executor(private val svc: AgentService) {
         }
         val target = targetId?.let(obs::element)
             ?: return Outcome(false, "Spotify search opened, but I could not identify a song row under Songs. Playback was not started.")
+        val beforeTapFingerprint = obs.fingerprint
         val tap = pointer(Cmd("tap", ref = target.id, raw = "tap Spotify song row #${target.id}"), obs)
         if (!tap.ok) return Outcome(false, "Spotify showed a song result, but I could not select it: ${tap.note}")
 
         val playbackDeadline = SystemClock.uptimeMillis() + 6500L
         var active = false
+        var screenChanged = false
+        var lastVerifyAt = 0L
         while (SystemClock.uptimeMillis() < playbackDeadline) {
+            val now = SystemClock.uptimeMillis()
             val packageNow = svc.rootInActiveWindow?.packageName?.toString()
             val audioNow = runCatching { audio?.isMusicActive == true }.getOrDefault(false)
-            if (audioNow && packageNow == spotifyPackage) {
+            if (now - lastVerifyAt >= 300L) {
+                lastVerifyAt = now
+                val afterTap = svc.screen.tree(forceFresh = true)
+                screenChanged = afterTap.pkg == spotifyPackage && afterTap.fingerprint != beforeTapFingerprint
+            }
+            if (audioNow && packageNow == spotifyPackage && screenChanged) {
                 active = true
                 break
             }
