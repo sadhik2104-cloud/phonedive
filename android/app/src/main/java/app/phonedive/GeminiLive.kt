@@ -210,6 +210,7 @@ class GeminiLiveClient(
         if (!force && obs.fingerprint == lastFrameFingerprint) return@withContext 0
         lastFrameAt = SystemClock.uptimeMillis()
         val b64 = svc.screen.captureClean(maxDim = 768, quality = 75, somFor = if (svc.prefs.setOfMarks && snapshot != null) obs else null)
+        if (b64 == null) L.w(TAG, "live: screenshot capture returned no frame; accessibility tree remains available")
         if (b64 != null && !closed && sourceSocket == sockId && svc.windowSerial == obs.windowSerial && (force || toolsRunning == 0)) {
             lastFrameFingerprint = obs.fingerprint
             send("{\"realtimeInput\":{\"video\":{\"mimeType\":\"image/jpeg\",\"data\":\"$b64\"}}}")
@@ -327,7 +328,10 @@ class GeminiLiveClient(
     private val quietAudio = java.io.ByteArrayOutputStream()
 
     private fun buildSetupFrame(): String {
-        val behavior = if (reasoning == "MINIMAL") "BLOCKING" else "NON_BLOCKING"
+        // Run phone tools synchronously: a tool call must finish before Gemini continues the user turn.
+        // Gemini 4 Live Free Tier can stall with LOW + NON_BLOCKING and emit no toolCall at all.
+        val behavior = if (model == "gemini-4-live") "BLOCKING"
+            else if (reasoning == "MINIMAL") "BLOCKING" else "NON_BLOCKING"
         val sys = LivePrompt.systemInstruction(
             ModelPromptProfile.GEMINI_LIVE, svc.prefs.quietAfterActions, svc.prefs.languageMode, svc.prefs.yoloMode,
             svc.prefs.responseStyle, svc.prefs.responseLength, (svc.prefs.voiceSpeed * 100f).toInt()
@@ -651,10 +655,15 @@ class GeminiLiveClient(
                         onState(AgentState.ACTING, name)
                         when (name) {
                             "read_screen" -> {
-                                val obs = svc.screen.tree()
-                                pushScreenNow(force = true, snapshot = obs)
+                                val obs = svc.screen.tree(forceFresh = true)
+                                val imageBytes = pushScreenNow(force = true, snapshot = obs)
                                 val sid = stampScreen(obs)
-                                "[Screen #$sid] App: ${obs.app} (${obs.pkg}), keyboard=${obs.keyboard}\n${obs.describe()}"
+                                val visualStatus = if (imageBytes > 0) {
+                                    "A fresh screenshot was attached."
+                                } else {
+                                    "Screenshot unavailable; use the fresh accessibility element table below. Do not claim the whole phone is inaccessible when this table contains controls."
+                                }
+                                "[Screen #$sid] App: ${obs.app} (${obs.pkg}), keyboard=${obs.keyboard}. $visualStatus\n${obs.describe()}"
                             }
                             "list_apps" -> svc.apps.formatListResponse(args.optString("query"), limit = 25)
                             "device_info" -> LocalTools.deviceSummary(svc, svc.screen.tree().app)
