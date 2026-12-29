@@ -13,6 +13,14 @@ This document records the implementation boundary for the v1.8 upgrade.
 - **Cross-platform transfer:** Android and iOS can export/import the same .sjx bundle using PBKDF2-HMAC-SHA256 and AES-256-GCM. It is user-initiated file transfer, not background cloud sync. Only profile, app notes and language/adaptive preferences are included. API keys, sign-in tokens, permissions, action scripts and activity logs are excluded.
 - **File Hub removal:** the File Hub UI, activity, voice route, manifest registration, storage dependency and documentation references were removed. This does not delete files or folders stored on the phone.
 
+## Autonomous operator and voice UX update
+
+- **Hands-free Smart conversation:** while a voice session is active, Smart mode keeps Android speech recognition open during tasks and between completed tasks. The user can issue a follow-up request without tapping the avatar again. Ending the session stops listening; Wake and Type modes retain their own behavior.
+- **Autonomous task operation:** each spoken or typed request is routed through the existing planner, native tools, AccessibilityService and supported research paths. The agent chooses the route, performs dependent steps, observes the changed screen, verifies results and retries with a different safe route when appropriate.
+- **Visible progress and answers:** task-stage details, recognized requests, status replies and AI answers are displayed as short text bubbles. The voice response remains enabled according to the user's voice settings.
+- **No tap ripple indicator:** automated tap gestures no longer draw the expanding circular touch ripple. Accessibility gestures and their verification are unchanged.
+- **Safety boundary remains:** payments, sending messages, deletion, calling, password entry and system permission decisions still require explicit approval. Missing accounts, permissions or provider configuration are reported rather than bypassed.
+
 ## Validation still required
 
 - Physical-device camera motion, frame freshness, lens switching and reconnection must be checked on the target Vivo handset. CI cannot substitute for the camera hardware test.
