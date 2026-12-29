@@ -39,10 +39,18 @@ enum Prompt {
         obs: ScreenObservation,
         turnNumber: Int,
         appNote: String? = nil,
-        conversation: String = ""
+        conversation: String = "",
+        retrievedContext: String = "",
+        adaptiveGuidance: String = ""
     ) -> String {
         // The conversation stays the same during a task, so it comes first: the provider can cache it.
         var out = conversation.isEmpty ? "" : conversation + "\n"
+        if !retrievedContext.isEmpty {
+            out += retrievedContext + "\n"
+        }
+        if !adaptiveGuidance.isEmpty {
+            out += adaptiveGuidance + "\n"
+        }
         if let appNote, !appNote.isEmpty {
             out += "User notes for \(obs.appHint):\n\(appNote)\n\n"
         }
