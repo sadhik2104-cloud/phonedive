@@ -565,6 +565,11 @@ class MainActivity : Activity() {
         capCard.addView(switchRow(getString(R.string.cap_macro), prefs.macroReplayEnabled, getString(R.string.hint_macro)) { prefs.macroReplayEnabled = it })
         capCard.addView(switchRow(getString(R.string.cap_brain), prefs.phoneBrainEnabled, getString(R.string.hint_brain)) { prefs.phoneBrainEnabled = it })
         capCard.addView(switchRow(getString(R.string.cap_fast_capture), prefs.fastScreenCapture, getString(R.string.hint_fast_capture)) { prefs.fastScreenCapture = it })
+        capCard.addView(switchRow(
+            "Adaptive response style",
+            prefs.affectiveAdaptationEnabled,
+            "Adjusts wording to the current text request. No voice-tone, face or biometric emotion analysis."
+        ) { prefs.affectiveAdaptationEnabled = it })
 
         capCard.addView(setupLink(getString(R.string.test_repeat)) {
             setSettingsVisible(false, sync = false)
