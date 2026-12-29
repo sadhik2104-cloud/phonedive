@@ -10,6 +10,31 @@ import org.junit.Test
 
 class NewFeaturesTest {
 
+    // ---- Spotify Voice Fast Path ----
+
+    @Test
+    fun spotifyVoiceCommandParsesEnglishAndTanglishRequests() {
+        assertEquals("mgr songs", SpotifyVoiceCommand.parse("Hey Spotify kku poi MGR song play pannunu"))
+        assertEquals("mgr songs", SpotifyVoiceCommand.parse("Spotify la MGR songs play pannu"))
+        assertEquals("mgr songs", SpotifyVoiceCommand.parse("Play MGR songs on Spotify"))
+        assertNull(SpotifyVoiceCommand.parse("Open Spotify"))
+        assertNull(SpotifyVoiceCommand.parse("Search for MGR songs"))
+    }
+
+    @Test
+    fun spotifySelectorChoosesFirstSongRowAndIgnoresTopResultControls() {
+        val rows = listOf(
+            SpotifyUiRow(1, "Top result", "text", 170, 210, 900, 40, false, false),
+            SpotifyUiRow(2, "MGR", "button", 230, 310, 940, 80, true, false),
+            SpotifyUiRow(3, "Songs", "text", 440, 480, 900, 40, false, false),
+            SpotifyUiRow(4, "MGR Hits", "button", 500, 590, 980, 90, true, false),
+            SpotifyUiRow(5, "More options", "button", 610, 670, 100, 60, true, false),
+            SpotifyUiRow(6, "MGR Best Songs", "button", 700, 790, 980, 90, true, false),
+        )
+        assertEquals(4, SpotifyTrackSelector.firstSongRow(rows, 1080, 2400))
+        assertNull(SpotifyTrackSelector.firstSongRow(rows.drop(3), 1080, 2400))
+    }
+
     // ---- Split-Screen Awareness ----
 
     @Test
