@@ -1,7 +1,7 @@
 package app.phonedive
 
 /** Explicit voice-command aliases for native JARVIS tools. */
-enum class JarvisBuiltInTool { CAMERA_VISION, FILE_HUB }
+enum class JarvisBuiltInTool { CAMERA_VISION }
 
 object JarvisBuiltInToolRouter {
     fun match(raw: String): JarvisBuiltInTool? {
@@ -18,8 +18,6 @@ object JarvisBuiltInToolRouter {
             "jarvis camera start pannu", "jarvis live camera", "live camera open pannu",
             "live camera start pannu", "live camera", "jarvis camera vision",
             "open live camera", "start live camera" -> JarvisBuiltInTool.CAMERA_VISION
-            "file hub", "jarvis file hub", "jarvis files", "jarvis file manager",
-            "open file hub", "open jarvis files" -> JarvisBuiltInTool.FILE_HUB
             else -> null
         }
     }
