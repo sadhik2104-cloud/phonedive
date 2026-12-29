@@ -26,10 +26,17 @@ class LiveControlTest {
     @Test fun reasoningLifecycle() {
         assertEquals("MINIMAL", LiveReasoning.level("unknown", "LOW"))
         assertEquals("MEDIUM", LiveReasoning.level("gemini-live-1", "MEDIUM"))
+        assertEquals("LOW", LiveReasoning.level("gemini-4-live", "LOW"))
+        assertEquals("MINIMAL", LiveReasoning.level("gemini-4-live", "MINIMAL"))
         assertTrue(LiveReasoning.finished("MINIMAL", null, true))
         assertFalse(LiveReasoning.finished("LOW", "IN_PROGRESS", true))
         assertTrue(LiveReasoning.finished("MEDIUM", "IDLE", false))
-        val prompt = ModelPrompts.systemPrompt(ModelPromptProfile.GEMINI_LIVE, languageMode = "auto")
+        val prompt = ModelPrompts.systemPrompt(
+            ModelPromptProfile.GEMINI_LIVE, languageMode = "auto", quietAfterActions = false
+        )
+        assertTrue(prompt.contains("ACTIVE PROGRESS"))
+        assertTrue(prompt.contains("every 2–3 meaningful tool batches"))
+        assertTrue(prompt.contains("freshest screen observation"))
         assertTrue(prompt.contains("mixed-language"))
         assertFalse(prompt.contains("NO MIXING"))
         val rtPrompt = ModelPrompts.systemPrompt(ModelPromptProfile.OPENAI_REALTIME, languageMode = "en")
