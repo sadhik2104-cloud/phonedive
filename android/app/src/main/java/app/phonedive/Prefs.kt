@@ -30,12 +30,23 @@ class Prefs(context: Context) {
             }
             sp.edit().putBoolean("free_gemini_provider_migrated", true).apply()
         }
-        // Move the user's requested default to Gemini 4 Live, with balanced low reasoning and spoken progress.
+        // Gemini 4 Live Free Tier: LOW + NON_BLOCKING tool declarations can stall without emitting toolCall.
+        // Use MINIMAL for fast, reliable phone-tool execution. Keep a short 400 ms speech endpoint by default.
+        if (!sp.getBoolean("gemini4_live_fast_tools_migrated", false)) {
+            val liveModel = sp.getString("gemini_live_model", "gemini-4-live")
+            if (liveModel == "gemini-4-live") {
+                sp.edit().putString("gemini_live_reasoning", "MINIMAL").apply()
+            }
+            if (!sp.contains("pause_ms")) sp.edit().putInt("pause_ms", 400).apply()
+            sp.edit().putBoolean("gemini4_live_fast_tools_migrated", true).apply()
+        }
+
+        // Move the user's requested default to Gemini 4 Live, with fast tool execution and spoken progress.
         if (!sp.getBoolean("gemini4_live_migrated", false)) {
             sp.edit()
                 .putString("provider", "gemini_live")
                 .putString("gemini_live_model", "gemini-4-live")
-                .putString("gemini_live_reasoning", "LOW")
+                .putString("gemini_live_reasoning", "MINIMAL")
                 .putBoolean("quiet_after_actions", false)
                 .putBoolean("yolo_mode", false)
                 .putString("tts_mode", "system")
@@ -83,7 +94,7 @@ class Prefs(context: Context) {
         set(v) = put("backup_provider", v)
 
     // ---- Models per provider ----
-    var geminiLiveReasoning: String get() = str("gemini_live_reasoning", "LOW"); set(v) = put("gemini_live_reasoning", v)
+    var geminiLiveReasoning: String get() = str("gemini_live_reasoning", "MINIMAL"); set(v) = put("gemini_live_reasoning", v)
     var geminiLiveModel: String get() = str("gemini_live_model", "gemini-4-live"); set(v) = put("gemini_live_model", v)
     var openaiRealtimeModel: String
         get() = when (val m = str("openai_realtime_model", "gpt-realtime-2.1")) {
@@ -177,7 +188,7 @@ class Prefs(context: Context) {
     var sttEngine: String get() = str("stt_engine", "gemini"); set(v) = put("stt_engine", v)
     var sttModel: String get() = str("stt_model", "gemini-transcribe-live-1"); set(v) = put("stt_model", v)
     /** Silence that ends an utterance, in milliseconds. Used by the Gemini speech-to-text. */
-    var pauseMs: Int get() = int("pause_ms", 500); set(v) = put("pause_ms", v.coerceIn(400, 5000))
+    var pauseMs: Int get() = int("pause_ms", 400); set(v) = put("pause_ms", v.coerceIn(400, 5000))
 
     // ---- Natural Voice Output (TTS) ----
     // "off" (quiet, text card only) | "gemini_tts" (free Gemini neural Arabic+English) | "system" (Android / Sherpa-ONNX engine)
