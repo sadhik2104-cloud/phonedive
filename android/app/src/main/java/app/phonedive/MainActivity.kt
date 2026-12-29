@@ -689,6 +689,18 @@ class MainActivity : Activity() {
         profileCard.addView(profileActions)
         advancedBody.addView(profileCard)
 
+        // User-initiated encrypted cross-device transfer. No cloud account or background sync.
+        val syncCard = card()
+        syncCard.addView(rowLabel("ENCRYPTED CROSS-DEVICE SYNC"), lp(bottom = 6))
+        syncCard.addView(
+            mutedText("Transfer personal memory, app notes and response preferences between Android and iPhone with a shared passphrase. API keys, sign-in tokens and device permissions are excluded."),
+            lp(bottom = 8)
+        )
+        syncCard.addView(pillButton("Open encrypted sync", accentBlue) {
+            startActivity(Intent(this@MainActivity, SyncBundleActivity::class.java))
+        })
+        advancedBody.addView(syncCard, lp(top = 14))
+
         settingsPage.addView(advancedBody)
         settingsPage.addView(setupLink(getString(R.string.update_check, BuildConfig.VERSION_NAME)) { checkForUpdate(asked = true) }, lp(top = 14))
         root.addView(settingsPage)
