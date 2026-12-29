@@ -17,8 +17,8 @@ android {
         applicationId = "app.phonedive"
         minSdk = 30
         targetSdk = 36
-        versionCode = 20
-        versionName = "1.7.0"
+        versionCode = 21
+        versionName = "1.8.0"
         // Phones only. The x86 libraries are for emulators and added more than 110 MB.
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
         buildConfigField("String", "SEED_GEMINI_KEY", "\"${localStr("phonedive.gemini.key")}\"")
@@ -63,7 +63,6 @@ dependencies {
     implementation("androidx.core:core-ktx:1.20.0")
     implementation("androidx.browser:browser:1.10.0")
     implementation("androidx.activity:activity-ktx:1.10.1")
-    implementation("androidx.documentfile:documentfile:1.1.0")
     implementation("androidx.camera:camera-camera2:1.4.2")
     implementation("androidx.camera:camera-lifecycle:1.4.2")
     implementation("androidx.camera:camera-view:1.4.2")
