@@ -491,13 +491,14 @@ object AdaptiveThinking {
     private val complexTaskHints = listOf(
         "research", "compare", "analyse", "analyze", "troubleshoot", "debug", "configure",
         "set up", "setup", "migrate", "backup", "transfer", "book", "schedule", "organize",
-        "plan", "design", "prepare", "create", "complete the whole", "end to end", "step by step"
+        "plan", "design", "prepare", "create", "solve", "fix", "repair", "diagnose", "workflow",
+        "automation", "automate", "build", "develop", "complete the whole", "end to end", "step by step"
     )
     private val multiStepPattern = Regex(
         "(?i)\\b(and then|then|after that|afterwards|before that|once .*|step by step)\\b|அப்புறம்|அதுக்கப்புறம்|பிறகு|பின்னர்|முடிச்சிட்டு|பண்ணிட்டு"
     )
     private val actionPattern = Regex(
-        "(?i)\\b(open|launch|search|find|scroll|tap|click|type|enter|send|reply|save|download|upload|install|configure|create|edit|delete|compare|research|book|schedule|fill|submit|share|transfer|backup|move|rename)\\b"
+        "(?i)\\b(open|launch|search|find|scroll|tap|click|type|enter|send|reply|save|download|upload|install|configure|create|edit|delete|compare|research|book|schedule|fill|submit|share|transfer|backup|move|rename|play|watch|pause|resume|enable|disable|fix|repair|solve|diagnose|update|turn on|turn off)\\b"
     )
 
     private fun isComplexTask(context: String): Boolean {
