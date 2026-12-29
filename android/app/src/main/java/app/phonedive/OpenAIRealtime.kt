@@ -34,6 +34,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URLEncoder
 import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.sqrt
 
@@ -244,6 +245,7 @@ class OpenAIRealtimeClient(
     override fun stopPlayback() {
         playQueue.clear()
         playbackEndsAt = 0L
+        setOutputSpeaking(false)
         runCatching {
             audioTrack?.pause()
             audioTrack?.flush()
@@ -258,6 +260,7 @@ class OpenAIRealtimeClient(
         recorderJob?.cancel()
         watchdogJob?.cancel()
         disconnect()
+        setOutputSpeaking(false)
         playThread?.interrupt()
         playThread = null
         runCatching { audioTrack?.stop(); audioTrack?.release() }
@@ -826,11 +829,43 @@ class OpenAIRealtimeClient(
         playThread = Thread({
             try {
                 while (!closed) {
-                    val bytes = playQueue.take()
+                    val bytes = playQueue.poll(40, TimeUnit.MILLISECONDS)
+                    if (bytes == null) {
+                        if (outputSpeaking && SystemClock.uptimeMillis() >= playbackEndsAt + 100L) setOutputSpeaking(false)
+                        continue
+                    }
+                    setOutputSpeaking(true)
+                    svc.overlay.level(audioOutputLevel(bytes))
                     runCatching { track.write(bytes, 0, bytes.size) }
                 }
             } catch (_: InterruptedException) {}
         }, "PhoneDive-OaiAudio").apply { start() }
+    }
+
+    @Volatile private var outputSpeaking = false
+
+    private fun setOutputSpeaking(value: Boolean) {
+        if (outputSpeaking == value) return
+        outputSpeaking = value
+        main.post {
+            if (!closed) {
+                svc.overlay.voiceActivity(value)
+                if (!value) svc.overlay.level(0f)
+            }
+        }
+    }
+
+    private fun audioOutputLevel(bytes: ByteArray): Float {
+        var sum = 0.0
+        var count = 0
+        var i = 0
+        while (i + 1 < bytes.size) {
+            val sample = ((bytes[i + 1].toInt() shl 8) or (bytes[i].toInt() and 0xff)).toShort().toDouble()
+            sum += sample * sample
+            count++
+            i += 2
+        }
+        return if (count == 0) 0f else (sqrt(sum / count) / 1800.0).toFloat().coerceIn(0f, 1f)
     }
 
     private fun playPcm(bytes: ByteArray) {
