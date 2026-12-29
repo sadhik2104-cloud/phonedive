@@ -168,6 +168,7 @@ class Executor(private val svc: AgentService) {
 
         val audio = svc.getSystemService(AudioManager::class.java)
         val musicWasActive = runCatching { audio?.isMusicActive == true }.getOrDefault(false)
+        val spotifyWasForeground = svc.rootInActiveWindow?.packageName?.toString() == spotifyPackage
         val mediaSearch = Intent(MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH).apply {
             setPackage(spotifyPackage)
             putExtra(MediaStore.EXTRA_MEDIA_FOCUS, "vnd.android.cursor.item/*")
@@ -175,7 +176,7 @@ class Executor(private val svc: AgentService) {
             putExtra(Intent.EXTRA_REFERRER, Uri.parse("android-app://${svc.packageName}"))
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        val launchedByMediaSearch = runCatching {
+        val launchedByMediaSearch = if (spotifyWasForeground) false else runCatching {
             if (svc.packageManager.resolveActivity(mediaSearch, PackageManager.MATCH_DEFAULT_ONLY) == null) {
                 false
             } else {
@@ -221,7 +222,10 @@ class Executor(private val svc: AgentService) {
             )
         }
         val audioActiveNow = runCatching { audio?.isMusicActive == true }.getOrDefault(false)
-        if (!musicWasActive && audioActiveNow) {
+        val spotifyPauseVisible = obs.elements.any {
+            Words.norm(it.label) in setOf("pause", "pause playback", "pause track", "pause song")
+        }
+        if (!musicWasActive && audioActiveNow && spotifyPauseVisible) {
             return Outcome(true, "Spotify started playing $query.")
         }
 
