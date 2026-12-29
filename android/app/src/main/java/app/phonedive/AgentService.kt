@@ -120,8 +120,19 @@ class AgentService : AccessibilityService(), Voice.Listener {
         if (!isDeviceInteractiveAndUnlocked()) {
             return ExecutionHealthVerdict.Paused("screen is locked or off")
         }
+        val applicationWindowRootPresent = runCatching {
+            windows.any { window ->
+                window.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION &&
+                    window.root != null
+            }
+        }.getOrDefault(false)
         return ExecutionHealthGate.check(
-            screenReady = instance != null && (rootInActiveWindow != null || projectionStream.isActive),
+            screenReady = ExecutionHealthGate.screenReady(
+                accessibilityConnected = instance != null,
+                activeRootPresent = rootInActiveWindow != null,
+                applicationWindowRootPresent = applicationWindowRootPresent,
+                projectionActive = projectionStream.isActive,
+            ),
             inputReady = instance != null && sessionOn,
             voiceRequired = voiceRequired,
             micHealthy = micHealthy,
