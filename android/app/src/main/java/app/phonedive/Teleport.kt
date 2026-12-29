@@ -87,6 +87,53 @@ internal object SpotifyTrackSelector {
     }
 }
 
+/** Parse explicit YouTube playback phrases for a no-LLM local route. */
+internal object YouTubeVoiceCommand {
+    private val patterns = listOf(
+        Regex("""^(?:play|watch|find) (.+?) (?:on|in) youtube$"""),
+        Regex("""^(?:hey )?(?:open|launch) youtube (?:and )?(?:play|watch) (.+)$"""),
+        Regex("""^(?:hey )?youtube (?:and )?(?:play|watch) (.+)$"""),
+        Regex("""^(?:hey )?youtube(?: app)?(?: kku| ku)(?: poi| po)? (.+?) play (?:pannu|pannunga|pannidu|panne|pannunu|panunga)$"""),
+        Regex("""^(?:hey )?youtube(?: app)? la (.+?) play (?:pannu|pannunga|pannidu|panne|pannunu|panunga)$"""),
+        Regex("""^youtube open panni (.+?) play (?:pannu|panne|pannidu|pannunga)$"""),
+        Regex("""^(.+?) youtube la play (?:pannu|panne|pannidu|pannunga)$"""),
+    )
+    fun parse(raw: String): String? {
+        val normalized = Words.norm(LocalTools.arabicDigitsToLatin(raw))
+        return patterns.firstNotNullOfOrNull { it.matchEntire(normalized)?.groupValues?.getOrNull(1) }
+            ?.trim()?.replace(Regex("\\s+"), " ")?.takeIf { it.length in 2..140 }
+    }
+}
+
+internal data class YouTubeUiRow(
+    val id: Int, val label: String, val contentDescription: String, val viewId: String,
+    val role: String, val top: Int, val bottom: Int, val width: Int, val height: Int,
+    val interactive: Boolean, val enabled: Boolean,
+)
+
+internal object YouTubeVideoSelector {
+    private val adMarkers = setOf("ad", "ads", "sponsored", "promoted", "advertisement", "advert")
+    private val skipLabels = setOf("skip", "skip ad", "skip ads")
+    fun firstVideoRow(rows: List<YouTubeUiRow>, query: String, screenWidth: Int, screenHeight: Int): Int? {
+        if (screenWidth <= 0 || screenHeight <= 0) return null
+        val terms = Words.norm(query).split(Regex("\\s+")).filter { it.length >= 3 }.distinct()
+        if (terms.isEmpty()) return null
+        return rows.asSequence().filter { row ->
+            val label = Words.norm(row.label + " " + row.contentDescription)
+            val id = row.viewId.lowercase()
+            val tokens = label.split(Regex("\\s+")).toSet()
+            val matches = terms.count { term -> tokens.any { it.contains(term) || (term.contains(it) && it.length >= 4) } }
+            val sponsored = adMarkers.any { it in tokens } || id.contains("ad_") ||
+                id.contains("advert") || skipLabels.any { it in label }
+            val enoughMatch = matches >= ((terms.size + 1) / 2).coerceAtLeast(1)
+            row.id > 0 && row.interactive && row.enabled && row.role != "text" &&
+                row.width >= screenWidth * 0.55 && row.height >= 24 &&
+                row.height <= screenHeight * 0.34 && row.top >= screenHeight * 0.08 &&
+                row.bottom <= screenHeight * 0.92 && label.length >= 6 && enoughMatch && !sponsored
+        }.sortedWith(compareBy<YouTubeUiRow> { it.top }.thenByDescending { it.width }).firstOrNull()?.id
+    }
+}
+
 /**
  * Android Intent Teleportation Engine (10x-30x faster than tapping UI).
  * Direct deep links, 19 Android Settings pages, 11 Default App Roles, Alarms/Timers, Maps, YouTube, Play Store.
@@ -416,6 +463,9 @@ object Teleport {
         }
         SpotifyVoiceCommand.parse(rawText)?.let { q ->
             return TeleportMatch("spotify ${Observation.quote(q)}", true)
+        }
+        YouTubeVoiceCommand.parse(rawText)?.let { q ->
+            return TeleportMatch("yt_play ${Observation.quote(q)}", true)
         }
         ytOpenRx.matchEntire(norm)?.let {
             return TeleportMatch("yt_home", true)

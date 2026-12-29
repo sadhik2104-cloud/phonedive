@@ -44,14 +44,14 @@ data class Cmd(
             "tap", "long", "double", "drag", "swipe", "stroke", "circle", "scroll", "scroll_until", "wait_for",
             "type", "replace", "type_enter", "search", "appsearch", "key", "enter", "hide_keyboard",
             "back", "home", "recents", "notifications", "quicksettings", "screenshot",
-            "open", "settings", "default", "maps", "navigate", "yt", "yt_home", "spotify", "playstore", "websearch",
+            "open", "settings", "default", "maps", "navigate", "yt", "yt_play", "yt_home", "spotify", "playstore", "websearch",
             "whatsapp", "sms", "mail", "call", "set_clip", "volume", "timer", "alarm", "url", "diagram"
         )
         val DRAWING = setOf("stroke", "circle")
         val SCREEN_CHANGING = setOf(
             "tap", "long", "double", "drag", "swipe", "scroll", "scroll_until", "type_enter", "search", "appsearch",
             "enter", "hide_keyboard", "back", "home", "recents", "notifications", "quicksettings", "screenshot",
-            "open", "settings", "default", "maps", "navigate", "yt", "yt_home", "spotify", "playstore", "websearch",
+            "open", "settings", "default", "maps", "navigate", "yt", "yt_play", "yt_home", "spotify", "playstore", "websearch",
             "whatsapp", "sms", "mail", "call", "timer", "alarm", "url", "diagram"
         )
     }
@@ -109,7 +109,7 @@ object Grammar {
         "yt_home", "clear", "look", "ignore", "read_notifs", "read_clip", "device_info"
     )
     private val stringVerbs = setOf(
-        "url", "settings", "default", "maps", "navigate", "yt", "spotify", "playstore", "websearch", "diagram",
+        "url", "settings", "default", "maps", "navigate", "yt", "yt_play", "spotify", "playstore", "websearch", "diagram",
         "search", "set_clip", "call", "volume", "ask", "confirm", "done", "note", "key"
     )
     private val bullet = Regex("^(?:[-*•]+|\\d+[.)])\\s+")

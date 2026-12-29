@@ -36,6 +36,29 @@ class NewFeaturesTest {
         assertNull(SpotifyTrackSelector.firstSongRow(rows.drop(3), 1080, 2400))
     }
 
+    // ---- YouTube Direct Playback & Safe Accessibility ----
+
+    @Test
+    fun youtubeVoiceCommandParsesEnglishAndTanglishPlaybackRequests() {
+        assertEquals("mgr songs", YouTubeVoiceCommand.parse("Play MGR songs on YouTube"))
+        assertEquals("mgr song", YouTubeVoiceCommand.parse("Hey YouTube kku poi MGR song play pannu"))
+        assertEquals("mgr song", YouTubeVoiceCommand.parse("YouTube la MGR song play pannu"))
+        assertNull(YouTubeVoiceCommand.parse("Search YouTube for MGR songs"))
+        assertEquals("yt_play", Grammar.parse("yt_play \"mgr songs\"")?.verb)
+    }
+
+    @Test
+    fun youtubeSelectorChoosesMatchingVideoAndRejectsSponsoredRows() {
+        val rows = listOf(
+            YouTubeUiRow(1, "Sponsored MGR songs", "", "com.google.android.youtube:id/ad_video", "button", 200, 500, 1000, 300, true, true),
+            YouTubeUiRow(2, "MGR Greatest Hits full video", "", "com.google.android.youtube:id/video_title", "button", 540, 900, 1000, 320, true, true),
+            YouTubeUiRow(3, "Shorts", "", "com.google.android.youtube:id/shorts", "button", 920, 1040, 1000, 120, true, true),
+            YouTubeUiRow(4, "Settings", "", "com.google.android.youtube:id/settings", "button", 1200, 1300, 200, 100, true, true),
+        )
+        assertEquals(2, YouTubeVideoSelector.firstVideoRow(rows, "MGR songs", 1080, 2400))
+        assertNull(YouTubeVideoSelector.firstVideoRow(rows.drop(1), "MGR songs", 1080, 2400))
+    }
+
     // ---- Split-Screen Awareness ----
 
     @Test

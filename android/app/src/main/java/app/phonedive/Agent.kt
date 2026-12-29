@@ -204,6 +204,37 @@ class Agent(private val svc: AgentService) {
     private fun onLiveUserTranscript(text: String) {
         if (Words.hasArabic(text)) userArabic = true
         svc.overlay.userText(text)
+        val youtubeQuery = YouTubeVoiceCommand.parse(text)
+        if (youtubeQuery != null) {
+            if (youtubeQuery == liveYouTubeHandledQuery) return
+            if (youtubeQuery == liveYouTubeCandidate && liveYouTubeJob?.isActive == true) return
+            liveYouTubeCandidate = youtubeQuery
+            liveYouTubeJob?.cancel()
+            liveYouTubeJob = scope.launch {
+                delay(140L)
+                if (liveYouTubeCandidate != youtubeQuery || liveYouTubeHandledQuery == youtubeQuery) return@launch
+                liveYouTubeHandledQuery = youtubeQuery
+                val live = liveClient ?: return@launch
+                liveYouTubeExecuting = true
+                log("Live YouTube fast lane: $youtubeQuery")
+                live.suppressCurrentTurnForLocalCommand()
+                live.setMicActive(false)
+                try {
+                    val outcome = try {
+                        svc.executor.runFast(Cmd("yt_play", text = youtubeQuery, raw = "yt_play ${Observation.quote(youtubeQuery)}"))
+                            ?: Outcome(false, "YouTube fast path was unavailable.")
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Outcome(false, "YouTube playback failed: ${e.message ?: e.javaClass.simpleName}")
+                    }
+                    speakYouTubeOutcome(youtubeQuery, outcome)
+                } finally {
+                    liveYouTubeExecuting = false
+                }
+            }
+            return
+        }
         val query = SpotifyVoiceCommand.parse(text)
         if (query == null) {
             if (!liveSpotifyExecuting) {
@@ -212,11 +243,23 @@ class Agent(private val svc: AgentService) {
                 liveSpotifyJob?.cancel()
                 liveSpotifyJob = null
             }
+            if (!liveYouTubeExecuting) {
+                liveYouTubeCandidate = null
+                liveYouTubeHandledQuery = null
+                liveYouTubeJob?.cancel()
+                liveYouTubeJob = null
+            }
             return
         }
         if (query == liveSpotifyHandledQuery) return
         if (query == liveSpotifyCandidate && liveSpotifyJob?.isActive == true) return
 
+        if (!liveYouTubeExecuting) {
+            liveYouTubeCandidate = null
+            liveYouTubeHandledQuery = null
+            liveYouTubeJob?.cancel()
+            liveYouTubeJob = null
+        }
         liveSpotifyCandidate = query
         liveSpotifyJob?.cancel()
         liveSpotifyJob = scope.launch {
@@ -248,6 +291,9 @@ class Agent(private val svc: AgentService) {
         liveSpotifyJob?.cancel()
         liveSpotifyJob = null
         liveSpotifyExecuting = false
+        liveYouTubeJob?.cancel()
+        liveYouTubeJob = null
+        liveYouTubeExecuting = false
         liveClient?.close()
         liveClient = null
     }
@@ -585,7 +631,12 @@ class Agent(private val svc: AgentService) {
             }
         }
 
-        // Spotify playback is deterministic and must bypass Live/LLM planning.
+        // Deterministic media playback bypasses Live/LLM planning.
+        YouTubeVoiceCommand.parse(trimmed)?.let { query ->
+            log("youtube fast route: $query")
+            runInstant(listOf("yt_play ${Observation.quote(query)}"))
+            return
+        }
         SpotifyVoiceCommand.parse(trimmed)?.let { query ->
             log("spotify fast route: $query")
             runInstant(listOf("spotify ${Observation.quote(query)}"))
@@ -1124,6 +1175,8 @@ class Agent(private val svc: AgentService) {
                     log("instant ${cmd.raw} -> ${out.note} in ${SystemClock.uptimeMillis() - t0} ms")
                     if (cmd.verb == "spotify") {
                         speakSpotifyOutcome(cmd.text.orEmpty(), out)
+                    } else if (cmd.verb == "yt_play") {
+                        speakYouTubeOutcome(cmd.text.orEmpty(), out)
                     } else if (!out.ok) {
                         svc.overlay.agentText(out.note, 2500)
                     }
@@ -1141,6 +1194,22 @@ class Agent(private val svc: AgentService) {
                 delay(160)
                 if (!busy && reply == null) enterFollowUpIfSmart()
             }
+        }
+    }
+
+    /** Speaks only verified YouTube playback results; mute Live input during TTS to prevent echo. */
+    private fun speakYouTubeOutcome(query: String, outcome: Outcome) {
+        val message = if (outcome.ok) "YouTube-la $query play aaguthu." else "YouTube-la play panna mudiyala. ${outcome.note}"
+        val live = liveClient
+        if (live != null) {
+            live.setMicActive(false)
+            svc.voice.say(message, force = true) {
+                if (liveClient === live && prefs.micMode != "type") live.setMicActive(true)
+            }
+        } else if (prefs.speakReplies) {
+            svc.voice.say(message, force = true)
+        } else {
+            svc.overlay.agentText(message, 3000L)
         }
     }
 
@@ -1432,6 +1501,10 @@ class Agent(private val svc: AgentService) {
     private var liveSpotifyCandidate: String? = null
     private var liveSpotifyHandledQuery: String? = null
     @Volatile private var liveSpotifyExecuting = false
+    private var liveYouTubeJob: Job? = null
+    private var liveYouTubeCandidate: String? = null
+    private var liveYouTubeHandledQuery: String? = null
+    @Volatile private var liveYouTubeExecuting = false
 
     /** Shows every task update; throttles only speech so progress remains visible in silent mode. */
     private fun sayTaskProgress(tamil: String, english: String, announceNow: Boolean = false) {

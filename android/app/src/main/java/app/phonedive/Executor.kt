@@ -81,6 +81,7 @@ class Executor(private val svc: AgentService) {
         "navigate" -> Teleport.mapsSearch(svc, cmd.text ?: "", navigate = true)
         "yt_home" -> Teleport.openYoutube(svc)
         "yt" -> Teleport.youtubeSearch(svc, cmd.text ?: "")
+        "yt_play" -> youtubePlay(cmd.text ?: "")
         "spotify" -> spotifyPlay(cmd.text ?: "")
         "playstore" -> Teleport.playStoreSearch(svc, cmd.text ?: "")
         "websearch" -> Teleport.webSearch(svc, cmd.text ?: "")
@@ -125,6 +126,7 @@ class Executor(private val svc: AgentService) {
         "navigate" -> Teleport.mapsSearch(svc, cmd.text ?: "", navigate = true)
         "yt_home" -> Teleport.openYoutube(svc)
         "yt" -> Teleport.youtubeSearch(svc, cmd.text ?: "")
+        "yt_play" -> youtubePlay(cmd.text ?: "")
         "spotify" -> spotifyPlay(cmd.text ?: "")
         "playstore" -> Teleport.playStoreSearch(svc, cmd.text ?: "")
         "websearch" -> Teleport.webSearch(svc, cmd.text ?: "")
@@ -298,6 +300,61 @@ class Executor(private val svc: AgentService) {
         }
     }
 
+
+    /** YouTube voice playback: search, select a matching accessible result, and verify playback. */
+    private suspend fun youtubePlay(query: String): Outcome {
+        val clean = query.trim()
+        if (clean.isEmpty()) return Outcome(false, "YouTube command needs a video or song name.")
+        val youtubePackage = "com.google.android.youtube"
+        if (runCatching { svc.packageManager.getPackageInfo(youtubePackage, 0) }.isFailure) {
+            return Outcome(false, "YouTube is not installed on this phone.")
+        }
+        val search = Teleport.youtubeSearch(svc, clean)
+        if (!search.ok) return search
+        val openDeadline = SystemClock.uptimeMillis() + 4800L
+        while (SystemClock.uptimeMillis() < openDeadline &&
+            svc.rootInActiveWindow?.packageName?.toString() != youtubePackage) delay(90)
+        if (svc.rootInActiveWindow?.packageName?.toString() != youtubePackage) {
+            return Outcome(false, "YouTube search did not open in the YouTube app.")
+        }
+        svc.awaitIdle(quietMs = 160, maxMs = 900)
+        fun rows(snapshot: Observation) = snapshot.elements.map { e ->
+            YouTubeUiRow(
+                id = e.id, label = e.label, contentDescription = e.node.contentDescription?.toString().orEmpty(),
+                viewId = e.viewId, role = e.role, top = e.bounds.top, bottom = e.bounds.bottom,
+                width = e.bounds.width(), height = e.bounds.height(),
+                interactive = e.node.isClickable || clickable(e.node) != null,
+                enabled = e.node.isEnabled && e.node.isVisibleToUser,
+            )
+        }
+        var obs = svc.screen.tree(forceFresh = true)
+        var targetId = YouTubeVideoSelector.firstVideoRow(rows(obs), clean, obs.width, obs.height)
+        var attempts = 0
+        while (targetId == null && attempts++ < 12) {
+            delay(180)
+            obs = svc.screen.tree(forceFresh = true)
+            if (obs.pkg == youtubePackage) targetId = YouTubeVideoSelector.firstVideoRow(rows(obs), clean, obs.width, obs.height)
+        }
+        val target = targetId?.let(obs::element)
+            ?: return Outcome(false, "YouTube search opened, but no safe matching video result was exposed. I did not tap a random item.")
+        val before = obs.fingerprint
+        val tap = pointer(Cmd("tap", ref = target.id, raw = "semantic YouTube result click"), obs)
+        if (!tap.ok) return Outcome(false, "YouTube result could not be activated safely: ${tap.note}")
+        val deadline = SystemClock.uptimeMillis() + 14_000L
+        while (SystemClock.uptimeMillis() < deadline) {
+            val after = svc.screen.tree(forceFresh = true)
+            val audioActive = runCatching { svc.getSystemService(AudioManager::class.java)?.isMusicActive == true }.getOrDefault(false)
+            val labels = after.elements.map { Words.norm(it.label + " " + it.node.contentDescription?.toString().orEmpty()) }
+            val pauseVisible = labels.any { it in setOf("pause", "pause video", "pause playback") }
+            val skipVisible = labels.any { it in setOf("skip", "skip ad", "skip ads") }
+            if (after.pkg == youtubePackage && after.fingerprint != before && pauseVisible && audioActive && !skipVisible) {
+                return Outcome(true, "YouTube is playing $clean.")
+            }
+            delay(180)
+        }
+        return Outcome(false, "I selected the YouTube result, but active video playback was not confirmed. I have not marked it as playing.")
+    }
+
     private fun openDiagram(json: String): Outcome {
         val spec = DiagramSpecParser.parse(json)
             ?: return Outcome(false, "diagram data was invalid or contained no supported 3D objects")
@@ -345,15 +402,16 @@ class Executor(private val svc: AgentService) {
         if (obs.sensitiveSystemDialog) return Outcome(false, "blocked over system permission/install dialog")
         if (!svc.isDeviceInteractiveAndUnlocked()) return Outcome(false, "screen is locked or off")
         val (x, y) = refreshPoint(cmd, obs) ?: return Outcome(false, "target missing, ambiguous, disabled or changed. Inspect the latest screen.")
-        // Prefer Android's semantic click for standard controls: it completes without a timed screen gesture.
-        // If the node does not expose a working click action, fall back to the coordinate gesture below.
+        // Label / element clicks must use the view's accessibility action. Never tap the centre
+        // of a text label when that point may sit outside its actual clickable parent.
+        val semanticOnly = cmd.verb == "tap" && cmd.nums.isEmpty() && (cmd.ref != null || cmd.text != null)
         if (cmd.verb == "tap") {
             val target = when {
                 cmd.ref != null -> obs.element(cmd.ref)
                 cmd.text != null -> obs.findByLabel(cmd.text)
                 else -> null
             }
-            val clickNode = target?.node?.let(::clickable)
+            val clickNode = target?.node?.let(::clickable) ?: target?.node
             val clicked = clickNode?.let { node ->
                 runCatching {
                     node.refresh() && node.isEnabled && node.isVisibleToUser &&
@@ -362,10 +420,12 @@ class Executor(private val svc: AgentService) {
             } == true
             if (clicked) {
                 lastGestureEnd = SystemClock.uptimeMillis()
-                return Outcome(true, "tap done")
+                return Outcome(true, "semantic tap done")
             }
+            if (semanticOnly) return Outcome(false, "the item exposes no working accessibility click; no coordinate tap was attempted")
         }
-        // Coordinate gesture remains as a reliable fallback for custom or non-semantic controls.
+        if (semanticOnly) return Outcome(false, "the item could not be safely activated")
+        // Coordinate gestures are reserved for commands that explicitly provide coordinates.
         svc.overlay.cursorTo(x, y, press = true)
         val gap = MIN_TAP_GAP_MS - (SystemClock.uptimeMillis() - lastGestureEnd)
         if (gap > 0) {

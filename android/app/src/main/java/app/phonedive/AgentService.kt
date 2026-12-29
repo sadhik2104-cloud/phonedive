@@ -57,6 +57,8 @@ class AgentService : AccessibilityService(), Voice.Listener {
     @Volatile private var liveCameraActive = false
     @Volatile private var liveCameraFrameBase64: String? = null
     @Volatile private var liveCameraFrameAtMs = 0L
+    @Volatile private var lastYouTubeAdSkipScanAt = 0L
+    @Volatile private var lastYouTubeAdSkipClickAt = 0L
 
     /** Camera frames stay in memory and are exposed only while the native camera screen is visible. */
     fun setLiveCameraActive(active: Boolean) {
@@ -286,8 +288,55 @@ class AgentService : AccessibilityService(), Voice.Listener {
         return super.onKeyEvent(event)
     }
 
+    private fun maybeSkipVisibleYouTubeAd() {
+        val now = SystemClock.uptimeMillis()
+        if (now - lastYouTubeAdSkipScanAt < 180L) return
+        lastYouTubeAdSkipScanAt = now
+        if (now - lastYouTubeAdSkipClickAt < 850L) return
+        val root = rootInActiveWindow ?: return
+        if (root.packageName?.toString() != "com.google.android.youtube") return
+
+        val pending = ArrayList<android.view.accessibility.AccessibilityNodeInfo>()
+        pending += root
+        var visited = 0
+        while (pending.isNotEmpty() && visited++ < 900) {
+            val node = pending.removeAt(pending.lastIndex)
+            val labels = listOf(node.text?.toString().orEmpty(), node.contentDescription?.toString().orEmpty())
+                .map { Words.norm(it).trim() }
+            val viewId = node.viewIdResourceName.orEmpty().lowercase()
+            val exactSkipLabel = labels.any { it in setOf(
+                "skip ad", "skip ads", "skip advertisement", "skip advertisements",
+                "تخطي الإعلان", "تخطي الإعلانات", "विज्ञापन छोड़ें", "விளம்பரத்தைத் தவிர்",
+            ) }
+            val adSkipId = viewId.contains("skip_ad") || viewId.contains("skip_ads") || viewId.contains("ad_skip")
+            if ((exactSkipLabel || (adSkipId && labels.any { it == "skip" || it == "skip ad" || it == "skip ads" })) &&
+                node.isVisibleToUser && node.isEnabled) {
+                var clickTarget: android.view.accessibility.AccessibilityNodeInfo? = node
+                var depth = 0
+                while (clickTarget != null && depth < 6 && !clickTarget.isClickable) {
+                    clickTarget = clickTarget.parent
+                    depth++
+                }
+                if (clickTarget != null && clickTarget.isEnabled && clickTarget.isVisibleToUser &&
+                    clickTarget.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)) {
+                    lastYouTubeAdSkipClickAt = now
+                    L.i(TAG, "YouTube ad skip activated through accessibility")
+                    return
+                }
+            }
+            for (index in 0 until node.childCount) {
+                val child = runCatching { node.getChild(index) }.getOrNull()
+                if (child != null) pending += child
+            }
+        }
+    }
+
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
         val pkg = event.packageName?.toString().orEmpty()
+        if (pkg == "com.google.android.youtube" &&
+            event.eventType in setOf(AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED, AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED)) {
+            maybeSkipVisibleYouTubeAd()
+        }
         if (pkg == packageName) return
         lastEventAt = SystemClock.uptimeMillis()
         when (event.eventType) {
