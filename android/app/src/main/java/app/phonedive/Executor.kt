@@ -190,7 +190,27 @@ class Executor(private val svc: AgentService) {
         if (obs.sensitiveSystemDialog) return Outcome(false, "blocked over system permission/install dialog")
         if (!svc.isDeviceInteractiveAndUnlocked()) return Outcome(false, "screen is locked or off")
         val (x, y) = refreshPoint(cmd, obs) ?: return Outcome(false, "target missing, ambiguous, disabled or changed. Inspect the latest screen.")
-        // Zero-delay tap dispatch (Joyride pattern): cursor animates in parallel instead of stalling 60ms before every tap.
+        // Prefer Android's semantic click for standard controls: it completes without a timed screen gesture.
+        // If the node does not expose a working click action, fall back to the coordinate gesture below.
+        if (cmd.verb == "tap") {
+            val target = when {
+                cmd.ref != null -> obs.element(cmd.ref)
+                cmd.text != null -> obs.findByLabel(cmd.text)
+                else -> null
+            }
+            val clickNode = target?.node?.let(::clickable)
+            val clicked = clickNode?.let { node ->
+                runCatching {
+                    node.refresh() && node.isEnabled && node.isVisibleToUser &&
+                        node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+                }.getOrDefault(false)
+            } == true
+            if (clicked) {
+                lastGestureEnd = SystemClock.uptimeMillis()
+                return Outcome(true, "tap done")
+            }
+        }
+        // Coordinate gesture remains as a reliable fallback for custom or non-semantic controls.
         svc.overlay.cursorTo(x, y, press = true)
         val gap = MIN_TAP_GAP_MS - (SystemClock.uptimeMillis() - lastGestureEnd)
         if (gap > 0) {

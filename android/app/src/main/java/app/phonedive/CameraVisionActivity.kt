@@ -434,7 +434,7 @@ class CameraVisionActivity : ComponentActivity() {
     /** Converts CameraX YUV_420_888 into a rotated, bounded JPEG for the vision model. */
     private fun updateLatestCameraFrame(proxy: androidx.camera.core.ImageProxy) {
         val now = SystemClock.elapsedRealtime()
-        if (now - lastCameraFrameEncodedAt < 900L) return
+        if (now - lastCameraFrameEncodedAt < 500L) return
         lastCameraFrameEncodedAt = now
         val encoded = runCatching { encodeCameraFrame(proxy) }
             .onFailure { L.w("CameraVision", "Could not encode live camera frame: ${it.message}") }
