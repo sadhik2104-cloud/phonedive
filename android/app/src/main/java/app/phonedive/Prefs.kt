@@ -37,6 +37,7 @@ class Prefs(context: Context) {
                 .putString("gemini_live_model", "gemini-4-live")
                 .putString("gemini_live_reasoning", "LOW")
                 .putBoolean("quiet_after_actions", false)
+                .putBoolean("yolo_mode", false)
                 .putString("tts_mode", "system")
                 .putBoolean("speak_replies", true)
                 .putInt("voice_speed_percent", 120)
