@@ -39,7 +39,7 @@ class LiveControlTest {
         assertTrue(prompt.contains("every 2–3 meaningful tool batches"))
         assertTrue(prompt.contains("freshest screen observation"))
         assertTrue(prompt.contains("Never say \"I cannot access your phone\""))
-        assertTrue(prompt.contains("Distinguish a missing screenshot from a missing accessibility tree"))
+        assertTrue(prompt.contains("Distinguish screenshot access from accessibility-tree access"))
         assertTrue(prompt.contains("mixed-language"))
         assertFalse(prompt.contains("NO MIXING"))
         val rtPrompt = ModelPrompts.systemPrompt(ModelPromptProfile.OPENAI_REALTIME, languageMode = "en")
