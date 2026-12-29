@@ -59,6 +59,9 @@ object PortableSyncBundle {
         val payload = JSONObject(clear.toString(Charsets.UTF_8))
         require(payload.optInt("version", -1) == VERSION) { "Sync payload version is not supported." }
         require(payload.optJSONObject("app_notes") != null) { "Sync bundle is missing its notes section." }
+        require(payload.has("personal_memory") && payload.has("language_mode") && payload.has("affective_adaptation")) {
+            "Sync bundle is missing required portable preferences."
+        }
         return payload
     }
 
