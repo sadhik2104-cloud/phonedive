@@ -848,14 +848,8 @@ class Executor(private val svc: AgentService) {
      */
     private fun openBuiltInTool(rawName: String): Outcome? {
         val tool = JarvisBuiltInToolRouter.match(rawName) ?: return null
-        val destination = when (tool) {
-            JarvisBuiltInTool.CAMERA_VISION -> CameraVisionActivity::class.java
-            JarvisBuiltInTool.FILE_HUB -> FileHubActivity::class.java
-        }
-        val label = when (tool) {
-            JarvisBuiltInTool.CAMERA_VISION -> "Live Camera"
-            JarvisBuiltInTool.FILE_HUB -> "File Hub"
-        }
+        val destination = CameraVisionActivity::class.java
+        val label = "Live Camera"
         return runCatching {
             svc.startActivity(Intent(svc, destination).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             Outcome(true, "opened $label")
