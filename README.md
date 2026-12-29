@@ -27,7 +27,7 @@
 - **Universal Voice & UI Languages:**
   - **Voice & AI Language:** English (default), Auto-detect (no mid-reply language mixing), 16+ built-in global presets (Arabic, Spanish, French, German, Italian, Portuguese, Turkish, Russian, Hindi, Urdu, Chinese, Japanese, Korean, Indonesian, Dutch, Polish), plus any custom BCP-47 code.
   - **App UI Language:** English (default) & Arabic (`العربية`) with instant runtime switching and full RTL/LTR layout support.
-- **Local tools and confirmations.** Run shortcuts, calculations and routines locally. The Camera Lab uses the bundled on-device object detector; File Hub works only in folders you explicitly grant through Android SAF. When PhoneDive requests confirmation, silence declines the action. Supervise sensitive tasks and stop before entering private details.
+- **Local tools and confirmations.** Run shortcuts, calculations and routines locally. The Camera Lab uses the bundled on-device object detector and direct CameraX frames for live visual questions. When PhoneDive requests confirmation, silence declines the action. Supervise sensitive tasks and stop before entering private details.
 
 ---
 
@@ -124,7 +124,7 @@ See [ios/README.md](ios/README.md) for detailed iOS build options and [docs/term
 ```text
 phonedive/
 ├── .github/   # GitHub Actions CI & signed APK Release workflow
-├── android/   # Kotlin Android app (AccessibilityService, AEC, Split-Screen, Vision/SoM, CameraX/ML Kit, SAF File Hub, 8 providers)
+├── android/   # Kotlin Android app (AccessibilityService, AEC, Split-Screen, Vision/SoM, CameraX/ML Kit, 8 providers)
 ├── ios/       # Swift 6 iOS app, Live Activity widget, loopback tunnel & Rust idevice FFI
 ├── bridge/    # Optional localhost bridge for your own Claude Code CLI login
 ├── docs/      # Parity matrix, Termux guide & brand assets
