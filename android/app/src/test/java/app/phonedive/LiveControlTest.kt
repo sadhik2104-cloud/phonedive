@@ -26,7 +26,8 @@ class LiveControlTest {
     @Test fun reasoningLifecycle() {
         assertEquals("MINIMAL", LiveReasoning.level("unknown", "LOW"))
         assertEquals("MEDIUM", LiveReasoning.level("gemini-live-1", "MEDIUM"))
-        assertEquals("LOW", LiveReasoning.level("gemini-4-live", "LOW"))
+        assertEquals("MINIMAL", LiveReasoning.level("gemini-4-live", "LOW"))
+        assertEquals("MINIMAL", LiveReasoning.level("gemini-4-live", "MEDIUM"))
         assertEquals("MINIMAL", LiveReasoning.level("gemini-4-live", "MINIMAL"))
         assertTrue(LiveReasoning.finished("MINIMAL", null, true))
         assertFalse(LiveReasoning.finished("LOW", "IN_PROGRESS", true))
@@ -37,6 +38,8 @@ class LiveControlTest {
         assertTrue(prompt.contains("ACTIVE PROGRESS"))
         assertTrue(prompt.contains("every 2–3 meaningful tool batches"))
         assertTrue(prompt.contains("freshest screen observation"))
+        assertTrue(prompt.contains("Never say \"I cannot access your phone\""))
+        assertTrue(prompt.contains("Distinguish a missing screenshot from a missing accessibility tree"))
         assertTrue(prompt.contains("mixed-language"))
         assertFalse(prompt.contains("NO MIXING"))
         val rtPrompt = ModelPrompts.systemPrompt(ModelPromptProfile.OPENAI_REALTIME, languageMode = "en")
@@ -69,5 +72,18 @@ class LiveControlTest {
         assertEquals(ExecutionHealthVerdict.Ready, ExecutionHealthGate.check(screenReady = true, inputReady = true, voiceRequired = false, micHealthy = false))
         assertFalse(ExecutionHealthGate.check(screenReady = true, inputReady = true, voiceRequired = true, micHealthy = false).isReady)
         assertFalse(ExecutionHealthGate.check(screenReady = false, inputReady = true, voiceRequired = false, micHealthy = true).isReady)
+
+        assertTrue(ExecutionHealthGate.screenReady(
+            accessibilityConnected = true, activeRootPresent = false,
+            applicationWindowRootPresent = true, projectionActive = false
+        ))
+        assertTrue(ExecutionHealthGate.screenReady(
+            accessibilityConnected = true, activeRootPresent = false,
+            applicationWindowRootPresent = false, projectionActive = true
+        ))
+        assertFalse(ExecutionHealthGate.screenReady(
+            accessibilityConnected = false, activeRootPresent = false,
+            applicationWindowRootPresent = true, projectionActive = true
+        ))
     }
 }
