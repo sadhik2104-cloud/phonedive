@@ -111,8 +111,8 @@ class Agent(private val svc: AgentService) {
         val onUserCb: (String) -> Unit = { txt ->
             if (Words.hasArabic(txt)) userArabic = true
         }
-        // Live providers speak their reply directly; do not mirror the transcript on screen.
-        val onAgentCb: (String) -> Unit = { /* voice-only response */ }
+        // Keep the latest live voice reply visible while preserving spoken playback.
+        val onAgentCb: (String) -> Unit = { txt -> svc.overlay.agentText(txt, 7000L) }
         val onRmsCb: (Float) -> Unit = { rms -> svc.overlay.level(rms) }
         val onMicSleepCb: () -> Unit = {
             if (prefs.micMode == "wake") svc.armWakeIfEnabled() else svc.overlay.state(AgentState.IDLE)
@@ -222,6 +222,7 @@ class Agent(private val svc: AgentService) {
     fun onSpeech(raw: String, final: Boolean, nearField: Boolean) {
         val text = raw.trim()
         if (text.isEmpty()) return
+        if (final) svc.overlay.userText(text)
         val normalized = Words.norm(text)
         if (final && earlyMediaCommand != null) {
             val pending = earlyMediaCommand
@@ -584,11 +585,11 @@ class Agent(private val svc: AgentService) {
         enterFollowUpIfSmart()
     }
 
-    /** Smart mode normally listens for one command. Keep the mic open during longer tasks so the user can ask questions or steer. */
+    /** Smart mode remains hands-free while the session is active, including between tasks. */
     private fun keepListeningDuringTask() {
-        if (prefs.micMode == "smart" && svc.sessionOn && liveClient == null) {
+        if (VoiceContinuityPolicy.shouldKeepListening(prefs.micMode, svc.sessionOn) && liveClient == null) {
             svc.wake.stop()
-            svc.voice.start(oneShot = false)
+            if (!svc.voice.listening) svc.voice.start(oneShot = false)
         }
     }
 
@@ -689,9 +690,8 @@ class Agent(private val svc: AgentService) {
         if (prefs.micMode == "wake" && svc.sessionOn) {
             svc.voice.stop()
             svc.armWakeIfEnabled()
-        } else if (prefs.micMode == "live" && svc.sessionOn) {
-            if (!svc.voice.listening) svc.voice.start(oneShot = false)
-            svc.overlay.state(AgentState.LISTENING)
+        } else if (VoiceContinuityPolicy.shouldKeepListening(prefs.micMode, svc.sessionOn)) {
+            enterFollowUpIfSmart()
         } else {
             svc.overlay.state(restState())
         }
@@ -790,12 +790,10 @@ class Agent(private val svc: AgentService) {
 
     private fun enterFollowUpIfSmart() {
         if (liveClient != null) return
-        if (prefs.micMode == "live" && svc.sessionOn) {
+        if (VoiceContinuityPolicy.shouldKeepListening(prefs.micMode, svc.sessionOn)) {
+            svc.wake.stop()
             if (!svc.voice.listening) svc.voice.start(oneShot = false)
             svc.overlay.state(AgentState.LISTENING)
-        } else if ((prefs.micMode == "smart" || prefs.micMode == "wake") && prefs.followUpSeconds > 0 && svc.sessionOn) {
-            svc.wake.stop()
-            svc.voice.start(oneShot = true, followUpMs = prefs.followUpSeconds * 1000L)
         } else if (prefs.micMode == "wake" && svc.sessionOn) {
             svc.armWakeIfEnabled()
         } else {
@@ -897,7 +895,12 @@ class Agent(private val svc: AgentService) {
         svc.voice.quiet()
         svc.overlay.hideConfirm()
         svc.overlay.agentText(uiRes.getString(R.string.quick_paused_say_continue), 3500)
-        svc.overlay.state(restState())
+        if (VoiceContinuityPolicy.shouldKeepListening(prefs.micMode, svc.sessionOn) && liveClient == null) {
+            if (!svc.voice.listening) svc.voice.start(oneShot = false)
+            svc.overlay.state(AgentState.LISTENING)
+        } else {
+            svc.overlay.state(restState())
+        }
     }
 
     private fun setSpokenQuiet(quiet: Boolean) {
@@ -1260,6 +1263,10 @@ class Agent(private val svc: AgentService) {
                 svc.overlay.hideConfirm()
                 if (finished) {
                     svc.overlay.state(AgentState.DONE)
+                    svc.overlay.agentText(
+                        if (userArabic) "வேலை முடிந்தது. முடிவைச் சரிபார்த்துவிட்டேன்." else "Task completed and the result was verified.",
+                        6500L
+                    )
                     if (task.lastAgentMessage.isNullOrBlank()) {
                         sayTaskProgress("வேலை முடிந்தது. முடிவைச் சரிபார்த்துவிட்டேன்.",
                             "The task is complete. I've checked the result.", announceNow = true)
@@ -1269,7 +1276,7 @@ class Agent(private val svc: AgentService) {
                             enterFollowUpIfSmart()
                         }
                     }, 160)
-                } else if (svc.sessionOn && (prefs.micMode == "live" || (prefs.micMode == "smart" && prefs.followUpSeconds > 0))) {
+                } else if (svc.sessionOn && (prefs.micMode == "live" || prefs.micMode == "smart")) {
                     // Seamless mic continuity: keep Hands-Free listening or open Smart follow-up even after ignored background noise.
                     main.postDelayed({
                         if (!busy && reply == null) enterFollowUpIfSmart()
@@ -1400,6 +1407,7 @@ class Agent(private val svc: AgentService) {
         val p = planner ?: return@coroutineScope End.STOPPED
         val t0 = SystemClock.uptimeMillis()
         svc.overlay.state(AgentState.THINKING)
+        svc.overlay.detail(if (userArabic) "أفحص الشاشة وأخطط للخطوة التالية." else "Planning the next step and checking the current screen.")
         if (!isLikelyAnswerOnlyQuestion(task.text)) {
             sayTaskProgress("இப்போ screen-ஐப் பார்த்து அடுத்த படியைத் திட்டமிடுகிறேன்.",
                 "I'm checking the current screen and planning the next step.")
@@ -1572,6 +1580,7 @@ class Agent(private val svc: AgentService) {
                 val s = cmd.text ?: ""
                 log("answer: $s")
                 task.lastAgentMessage = s
+                svc.overlay.agentText(s, 10_000L)
                 svc.voice.say(s)
                 task.log += "answered"
                 return null
@@ -1848,6 +1857,12 @@ class Agent(private val svc: AgentService) {
         const val MAX_TASK_MS = 15 * 60_000L
         const val EARLY_OPEN_STABLE_MS = 300L
     }
+}
+
+/** Smart and Live modes keep listening continuously while the foreground session is active. */
+internal object VoiceContinuityPolicy {
+    fun shouldKeepListening(micMode: String, sessionOn: Boolean): Boolean =
+        sessionOn && (micMode == "smart" || micMode == "live")
 }
 
 /** Requires explicit approval before irreversible actions (send, pay, delete, post, call, uninstall). Reversible app installs proceed smoothly without confirmation. */
