@@ -488,6 +488,25 @@ object AdaptiveThinking {
     private val failureHints = listOf(
         "not found", "failed", "could not", "refused", "skipped", "invalid", "nothing was typed", "no text field"
     )
+    private val complexTaskHints = listOf(
+        "research", "compare", "analyse", "analyze", "troubleshoot", "debug", "configure",
+        "set up", "setup", "migrate", "backup", "transfer", "book", "schedule", "organize",
+        "plan", "design", "prepare", "create", "complete the whole", "end to end", "step by step"
+    )
+    private val multiStepPattern = Regex(
+        "(?i)\\b(and then|then|after that|afterwards|before that|once .*|step by step)\\b|அப்புறம்|அதுக்கப்புறம்|பிறகு|பின்னர்|முடிச்சிட்டு|பண்ணிட்டு"
+    )
+    private val actionPattern = Regex(
+        "(?i)\\b(open|launch|search|find|scroll|tap|click|type|enter|send|reply|save|download|upload|install|configure|create|edit|delete|compare|research|book|schedule|fill|submit|share|transfer|backup|move|rename)\\b"
+    )
+
+    private fun isComplexTask(context: String): Boolean {
+        val clean = context.trim()
+        if (clean.isEmpty()) return false
+        val lower = clean.lowercase()
+        if (complexTaskHints.any { it in lower }) return true
+        return multiStepPattern.containsMatchIn(clean) || actionPattern.findAll(clean).count() >= 2
+    }
 
     fun shouldThink(
         mode: String,
@@ -499,7 +518,7 @@ object AdaptiveThinking {
     ): Boolean = when (mode.trim().lowercase()) {
         "off" -> false
         "low", "on" -> true
-        else -> { // "auto": routine spreadsheet work stays fast; recover with reasoning only when evidence requires it.
+        else -> { // "auto": preserve fast simple commands, reason early on complex work, and recover when evidence requires it.
             val last = lastLog?.lowercase().orEmpty()
             val failed = last.isNotEmpty() && failureHints.any { it in last }
             val context = taskContext?.lowercase().orEmpty()
@@ -508,10 +527,11 @@ object AdaptiveThinking {
                 "microsoft excel", "cells", "cell range", "pivot table"
             ).any { it in context }
             if (spreadsheetTask && stuckCount == 0 && !failed) false
-            else if (stuckCount > 0) true
+            else if (stuckCount > 0 || failed) true
+            else if (isComplexTask(context)) true
             else if (turnNumber >= 8) true
             else if (elementCount < 6) true
-            else failed
+            else false
         }
     }
 
