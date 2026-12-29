@@ -130,7 +130,7 @@ jobs:
             Open this page on your Android phone, tap **SADHIK-JARVIS.apk** under **Assets** to download, and install.
 
             - Supports **Android 11–16 (API 30–36)**
-            - Includes 8 AI provider options, multilingual voice, hardware AEC, split-screen-aware accessibility control, instant local commands, offline Camera Lab object recognition, and user-authorized SAF File Hub.
+            - Includes 8 AI provider options, multilingual voice, hardware AEC, split-screen-aware accessibility control, instant local commands, direct CameraX vision frames, and on-device object recognition.
             - Verify integrity with `SADHIK-JARVIS.apk.sha256`.
           files: |
             android/SADHIK-JARVIS.apk
