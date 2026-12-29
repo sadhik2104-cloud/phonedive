@@ -12,6 +12,8 @@ import android.graphics.Rect
 import android.graphics.YuvImage
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.util.Base64
 import android.provider.Settings
@@ -53,8 +55,28 @@ class CameraVisionActivity : ComponentActivity() {
     private var currentLensFront = false
     private var bindGeneration = 0
     private var bindingInProgress = false
+    private var analysisAttached = false
+    private var lastCameraFrameAtMs = 0L
+    private var lastAutoReconnectAtMs = 0L
     private var lastCameraFrameEncodedAt = 0L
     private var lastDetectionStartedAt = 0L
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val frameWatchdog = object : Runnable {
+        override fun run() {
+            if (isFinishing || isDestroyed ||
+                !lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
+            ) return
+            val now = SystemClock.elapsedRealtime()
+            val stalled = analysisAttached && now - lastCameraFrameAtMs > 3_000L
+            if (stalled && !bindingInProgress && now - lastAutoReconnectAtMs > 5_000L) {
+                lastAutoReconnectAtMs = now
+                status.text = "Live camera feed stalled. Reconnecting…"
+                L.w("CameraVision", "No CameraX analysis frame for ${now - lastCameraFrameAtMs} ms; rebinding camera")
+                bindCamera()
+            }
+            mainHandler.postDelayed(this, 2_500L)
+        }
+    }
     private val processing = AtomicBoolean(false)
     private val detectorDelegate = lazy(LazyThreadSafetyMode.NONE) {
         val options = ObjectDetectorOptions.Builder()
@@ -209,13 +231,17 @@ class CameraVisionActivity : ComponentActivity() {
             if (::preview.isInitialized) preview.post {
                 if (!isFinishing && !isDestroyed && preview.windowToken != null && !bindingInProgress) {
                     bindCamera()
+                    mainHandler.removeCallbacks(frameWatchdog)
+                    mainHandler.postDelayed(frameWatchdog, 2_500L)
                 }
             }
         }
     }
 
     override fun onPause() {
+        mainHandler.removeCallbacks(frameWatchdog)
         AgentService.instance?.setLiveCameraActive(false)
+        analysisAttached = false
         bindGeneration++
         bindingInProgress = false
         runCatching { analysisUseCase?.clearAnalyzer() }
@@ -291,12 +317,15 @@ class CameraVisionActivity : ComponentActivity() {
                 try {
                     provider.bindToLifecycle(this, selector, previewUseCase, analysis)
                     analysisUseCase = analysis
+                    analysisAttached = true
+                    lastCameraFrameAtMs = SystemClock.elapsedRealtime()
                     status.text = "CAMERA ACTIVE · On-device object detection"
                     results.text = "Camera is connected. Move one or more objects into view."
                 } catch (analysisError: Exception) {
                     // Keep the preview alive if this OEM camera implementation rejects the extra analysis stream.
                     runCatching { analysis.clearAnalyzer() }
                     analysisUseCase = null
+                    analysisAttached = false
                     provider.unbindAll()
                     provider.bindToLifecycle(this, selector, previewUseCase)
                     L.w("CameraVision", "Preview-only fallback: ${analysisError.message}")
@@ -318,6 +347,7 @@ class CameraVisionActivity : ComponentActivity() {
 
     private fun showCameraError(error: Throwable) {
         bindingInProgress = false
+        analysisAttached = false
         runCatching { cameraProvider?.unbindAll() }
         cameraProvider = null
         if (::retryButton.isInitialized) retryButton.isEnabled = true
@@ -335,6 +365,7 @@ class CameraVisionActivity : ComponentActivity() {
             return
         }
 
+        lastCameraFrameAtMs = SystemClock.elapsedRealtime()
         // Keep one compact live frame per second for direct multimodal questions.
         updateLatestCameraFrame(proxy)
 
@@ -475,6 +506,8 @@ class CameraVisionActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        mainHandler.removeCallbacks(frameWatchdog)
+        analysisAttached = false
         AgentService.instance?.setLiveCameraActive(false)
         bindGeneration++
         bindingInProgress = false
