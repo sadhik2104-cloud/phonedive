@@ -154,7 +154,7 @@ class ModelPromptsTest {
         val sdSafe = SkydiveInstructions.build(720, 1280, yoloMode = false)
         val sdYolo = SkydiveInstructions.build(720, 1280, yoloMode = true)
         assertTrue(sdSafe.contains("Always use computer.confirm"))
-        assertTrue(sdYolo.contains("YOLO mode is enabled"))
-        assertTrue(sdYolo.contains("without calling computer.confirm"))
+        assertTrue(sdYolo.contains("YOLO mode is active"))
+        assertTrue(sdYolo.contains("Always call computer.confirm before paying"))
     }
 }
