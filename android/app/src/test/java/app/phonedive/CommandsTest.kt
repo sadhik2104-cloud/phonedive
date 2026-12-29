@@ -92,6 +92,18 @@ class CommandsTest {
         assertEquals(QuickCommand.MediaPlay, QuickCommandMatcher.match("play the video"))
         assertEquals(QuickCommand.MediaPlay, QuickCommandMatcher.match("resume youtube"))
 
+        // Recent-app cleanup aliases from spoken English and Tanglish.
+        assertEquals(QuickCommand.CloseAll, QuickCommandMatcher.match("clear recent apps"))
+        assertEquals(QuickCommand.CloseAll, QuickCommandMatcher.match("close previous apps"))
+        assertEquals(QuickCommand.CloseAll, QuickCommandMatcher.match("previous apps clear pannu"))
+        assertEquals(QuickCommand.CloseAll, QuickCommandMatcher.match("recent apps clear pannu"))
+        assertEquals(QuickCommand.CloseApp, QuickCommandMatcher.match("previous app clear pannu"))
+
+        // The native JARVIS live-camera route is distinct from the manufacturer's Camera app.
+        assertEquals(JarvisBuiltInTool.CAMERA_VISION, JarvisBuiltInToolRouter.match("open camera"))
+        assertEquals(JarvisBuiltInTool.CAMERA_VISION, JarvisBuiltInToolRouter.match("camera start pannu"))
+        assertEquals(JarvisBuiltInTool.CAMERA_VISION, JarvisBuiltInToolRouter.match("open live camera"))
+
         // A plain "stop" still means stop the active JARVIS task.
         assertEquals(QuickCommand.Stop, QuickCommandMatcher.match("stop"))
         assertNull(QuickCommandMatcher.match("stop video then open settings"))

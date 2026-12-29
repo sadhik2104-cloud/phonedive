@@ -13,8 +13,11 @@ object JarvisBuiltInToolRouter {
             .removeSurrounding("'")
             .trim()
         return when (phrase) {
-            "live camera", "camera vision", "jarvis camera vision", "jarvis live camera",
-            "open live camera", "start live camera" -> JarvisBuiltInTool.CAMERA_VISION
+            "camera", "open camera", "start camera", "turn on camera", "camera on",
+            "camera open pannu", "camera start pannu", "camera on pannu", "camera open pannidu",
+            "camera start pannidu", "camera open pannunga", "live camera open pannu",
+            "live camera start pannu", "live camera", "camera vision", "jarvis camera vision",
+            "jarvis live camera", "open live camera", "start live camera" -> JarvisBuiltInTool.CAMERA_VISION
             "file hub", "jarvis file hub", "jarvis files", "jarvis file manager",
             "open file hub", "open jarvis files" -> JarvisBuiltInTool.FILE_HUB
             else -> null

@@ -903,30 +903,88 @@ class Executor(private val svc: AgentService) {
         return Outcome(true, "closed foreground app")
     }
 
-    /** Closes all recent apps via the OEM Clear All button (or swipes up cards), then returns home. */
+    /** Closes recent-app cards using the OEM Clear All control or verified card swipes. */
     suspend fun closeAllApps(): Outcome {
         if (!svc.performGlobalAction(AccessibilityService.GLOBAL_ACTION_RECENTS)) {
             return Outcome(false, "could not open recent apps")
         }
-        delay(480)
-        val obs = svc.screen.tree()
-        val clearHints = listOf("clear all", "close all", "dismiss all", "مسح الكل", "إغلاق الكل", "اغلاق الكل")
-        val clearBtn = obs.elements.firstOrNull { el ->
-            val n = Words.norm(el.label)
-            clearHints.any { n == it || n.contains(it) }
-        }
-        if (clearBtn != null) {
-            pointer(Cmd("tap", ref = clearBtn.id, raw = "tap #${clearBtn.id}"), obs)
-            delay(320)
-        } else {
-            val (w, h) = svc.screen.size()
-            repeat(4) {
-                swipe(w * 0.50f, h * 0.62f, w * 0.50f, h * 0.14f, 200)
-                delay(240)
+        delay(650)
+        val clearHints = listOf(
+            "clear all", "close all", "dismiss all", "remove all", "clear all apps",
+            "close all apps", "clear recent apps", "close recent apps",
+            "مسح الكل", "إغلاق الكل", "اغلاق الكل", "إغلاق التطبيقات", "اغلاق التطبيقات",
+            "அனைத்தையும் அழி", "அனைத்தையும் மூடு", "எல்லாவற்றையும் மூடு"
+        )
+        val emptyHints = listOf("no recent apps", "no recent items", "no apps", "recent apps is empty")
+        fun clearButton(obs: Observation): Element? = obs.elements.firstOrNull { el ->
+            val n = Words.norm(listOf(el.label, el.value).filter { it.isNotBlank() }.joinToString(" "))
+            "disabled" !in el.flags && clearHints.any { hint ->
+                n == Words.norm(hint) || n.contains(Words.norm(hint))
             }
         }
-        svc.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
-        return Outcome(true, "closed recent apps")
+        fun hasNoRecentApps(obs: Observation): Boolean = obs.elements.any { el ->
+            val n = Words.norm(el.label)
+            emptyHints.any { n.contains(Words.norm(it)) }
+        }
+
+        var obs = svc.screen.tree(forceFresh = true)
+        if (obs.sensitiveSystemDialog) return Outcome(false, "recent apps is blocked by a system dialog")
+        if (hasNoRecentApps(obs)) {
+            svc.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
+            return Outcome(true, "there were no recent apps to clear")
+        }
+
+        var buttonTapped = false
+        for (attempt in 0 until 3) {
+            val button = clearButton(obs) ?: break
+            val tap = pointer(Cmd("tap", ref = button.id, raw = "tap #${button.id}"), obs)
+            if (!tap.ok) {
+                obs = svc.screen.tree(forceFresh = true)
+                continue
+            }
+            buttonTapped = true
+            delay(450)
+            obs = svc.screen.tree(forceFresh = true)
+            if (hasNoRecentApps(obs) || clearButton(obs) == null) {
+                svc.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
+                return Outcome(true, "tapped Clear All; the control disappeared from Recents")
+            }
+        }
+
+        // Some OEM launchers expose an unlabeled Clear All control. Swipe cards away individually.
+        val (w, h) = svc.screen.size()
+        var movedCards = 0
+        var unchanged = 0
+        var previousFingerprint = obs.fingerprint
+        for (attempt in 0 until 10) {
+            if (!swipe(w * 0.50f, h * 0.68f, w * 0.50f, h * 0.12f, 260)) break
+            delay(400)
+            val fresh = svc.screen.tree(forceFresh = true)
+            if (hasNoRecentApps(fresh)) {
+                svc.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
+                return Outcome(true, "dismissed recent apps; empty Recents state verified")
+            }
+            if (fresh.fingerprint != previousFingerprint) {
+                movedCards++
+                unchanged = 0
+            } else {
+                unchanged++
+            }
+            previousFingerprint = fresh.fingerprint
+            obs = fresh
+            if (unchanged >= 2) break
+        }
+        val homeOk = svc.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
+        return when {
+            buttonTapped && movedCards > 0 ->
+                Outcome(true, "Clear All was tapped and Recents changed")
+            buttonTapped ->
+                Outcome(false, "Clear All tap was sent, but I could not verify that Recents was cleared")
+            movedCards > 0 ->
+                Outcome(true, "dismissed recent-app cards; verified ${movedCards} screen changes")
+            !homeOk -> Outcome(false, "could not return home after opening recent apps")
+            else -> Outcome(false, "recent-app cards did not change; no accessible Clear All control was found")
+        }
     }
 
     /** Opens two installed apps side-by-side in Android split-screen mode. */

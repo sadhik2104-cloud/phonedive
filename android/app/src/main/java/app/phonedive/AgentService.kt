@@ -99,6 +99,12 @@ class AgentService : AccessibilityService(), Voice.Listener {
             JarvisBuiltInTool.FILE_HUB -> "JARVIS File Hub"
         }
         return runCatching {
+            if (tool == JarvisBuiltInTool.CAMERA_VISION && !sessionOn &&
+                prefs.hasActiveCredentials &&
+                checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED
+            ) {
+                startSession(listenNow = true)
+            }
             startActivity(Intent(this, target).addFlags(
                 Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
             ))
@@ -439,7 +445,10 @@ class AgentService : AccessibilityService(), Voice.Listener {
 
     /** Sends the current in-app camera preview to the active JARVIS model for visual analysis. */
     fun askAboutCameraPreview(): Boolean {
-        if (!sessionOn) startSession(listenNow = false)
+        if (!sessionOn) {
+            val canUseMic = checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED
+            startSession(listenNow = canUseMic)
+        }
         if (!sessionOn) return false
         agent.handle("Analyze the current live camera preview visible on my screen. Describe the clearly visible objects and relevant details. Use the latest visual frame, and say when something is unclear.")
         return true

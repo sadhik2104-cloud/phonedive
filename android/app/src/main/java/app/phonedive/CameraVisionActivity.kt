@@ -56,8 +56,10 @@ class CameraVisionActivity : ComponentActivity() {
     private val detector by detectorDelegate
 
     private val permissionRequest = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) bindCamera()
-        else showPermissionHelp()
+        if (granted) {
+            bindCamera()
+            ensureVoiceSession()
+        } else showPermissionHelp()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -187,9 +189,27 @@ class CameraVisionActivity : ComponentActivity() {
         super.onResume()
         if (!hasCameraPermission()) {
             if (::retryButton.isInitialized) showPermissionHelp()
-        } else if (::preview.isInitialized && cameraProvider == null && !bindingInProgress) {
-            bindCamera()
+        } else {
+            ensureVoiceSession()
+            // CameraX can retain a provider after Activity pause while its preview use case
+            // has been detached. Rebind when the preview is not actually streaming.
+            if (::preview.isInitialized &&
+                preview.previewStreamState.value != PreviewView.StreamState.STREAMING &&
+                !bindingInProgress
+            ) bindCamera()
         }
+    }
+
+    /** Opening the native camera by voice or tap is an explicit request for hands-free JARVIS too. */
+    private fun ensureVoiceSession() {
+        val service = AgentService.instance ?: return
+        if (service.sessionOn || !service.prefs.hasActiveCredentials) return
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            status.text = "Camera can run. Allow Microphone permission to speak with JARVIS."
+            return
+        }
+        runCatching { service.startSession(listenNow = true) }
+            .onFailure { L.w("CameraVision", "Could not start JARVIS voice session: ${it.message}") }
     }
 
     private fun bindCamera() {
@@ -240,11 +260,22 @@ class CameraVisionActivity : ComponentActivity() {
                 analysis.setAnalyzer(cameraExecutor) { imageProxy -> analyseFrame(imageProxy) }
                 analysisUseCase?.clearAnalyzer()
                 provider.unbindAll()
-                provider.bindToLifecycle(this, selector, previewUseCase, analysis)
-                analysisUseCase = analysis
+                try {
+                    provider.bindToLifecycle(this, selector, previewUseCase, analysis)
+                    analysisUseCase = analysis
+                    status.text = "CAMERA ACTIVE · On-device object detection"
+                    results.text = "Camera is connected. Move one or more objects into view."
+                } catch (analysisError: Exception) {
+                    // Keep the preview alive if this OEM camera implementation rejects the extra analysis stream.
+                    runCatching { analysis.clearAnalyzer() }
+                    analysisUseCase = null
+                    provider.unbindAll()
+                    provider.bindToLifecycle(this, selector, previewUseCase)
+                    L.w("CameraVision", "Preview-only fallback: ${analysisError.message}")
+                    status.text = "CAMERA ACTIVE · preview mode"
+                    results.text = "Live camera is running. On-device object detection is unavailable on this camera session."
+                }
                 lensButton.text = if (currentLensFront) "USE BACK CAMERA" else "USE FRONT CAMERA"
-                status.text = "LIVE · On-device object detection"
-                results.text = "Camera is connected. Move one or more objects into view."
             } catch (error: Exception) {
                 showCameraError(error)
             } finally {

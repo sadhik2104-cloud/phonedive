@@ -65,13 +65,19 @@ object QuickCommandMatcher {
         ),
         QuickCommand.CloseApp to setOf(
             "close it", "close this", "close this app", "close the app", "close app",
-            "close that", "close that app", "exit", "exit the app", "exit this app",
-            "quit", "quit the app", "quit this app",
+            "close that", "close that app", "close current app", "close the previous app", "clear previous app",
+            "exit", "exit the app", "exit this app", "quit", "quit the app", "quit this app",
+            "previous app close pannu", "previous app clear pannu", "recent app close pannu",
             "سكر التطبيق", "سكره", "سكر هذا التطبيق", "اغلق التطبيق", "اقفل التطبيق",
         ),
         QuickCommand.CloseAll to setOf(
             "close everything", "close all", "close all apps", "close all the apps",
             "clear everything", "clear all", "clear all apps", "clear all the apps",
+            "clear recent apps", "close recent apps", "clear previous apps", "close previous apps",
+            "close all recent apps", "dismiss recent apps", "clear recent tasks", "close recent tasks",
+            "previous apps clear pannu", "previous apps close pannu", "recent apps clear pannu",
+            "recent apps close pannu", "ella apps clear pannu", "ellaa apps clear pannu",
+            "ella apps close pannu", "clear all apps pannu",
             "close all windows",
             "سكر كل التطبيقات", "سكر كلشي", "اغلق كل التطبيقات", "مسح الكل",
         ),
@@ -113,6 +119,13 @@ object QuickCommandMatcher {
         if (t.isEmpty()) return null
         for ((cmd, phrases) in exact) {
             if (t in phrases) return cmd
+        }
+        // Robust short forms for Android Recents / previous-app cleanup.
+        if (t.split(' ').size <= 8) {
+            val clearRecent = Regex("^(?:please )?(?:clear|close|dismiss) (?:the )?(?:all |recent |previous |running )?(?:apps?|applications?|tasks?|windows?)(?: please)?$").matches(t) ||
+                Regex("^(?:the )?(?:all |recent |previous |running )?(?:apps?|applications?|tasks?) (?:clear|close|dismiss)$").matches(t) ||
+                Regex("^(?:previous|recent|ella|ellaa) apps? (?:la )?(?:clear|close) (?:pannu|panne|pannidu|pannunga|panunga)$").matches(t)
+            if (clearRecent) return QuickCommand.CloseAll
         }
         // Robust but deliberately narrow Tamil/Tanglish variants for YouTube media controls.
         if (t.split(' ').size <= 7) {

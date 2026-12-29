@@ -268,9 +268,18 @@ class Agent(private val svc: AgentService) {
                 QuickCommand.Status -> { announceStatus(); return }
                 QuickCommand.MediaPause -> { controlActiveMedia(play = false); return }
                 QuickCommand.MediaPlay -> { controlActiveMedia(play = true); return }
+                QuickCommand.CloseApp, QuickCommand.CloseAll -> {
+                    queuedRequests.addLast(text)
+                    svc.overlay.agentText("Current task is running. I'll close recent apps when it finishes.", 3000)
+                    return
+                }
                 else -> {}
             }
-            // Anti-hijack rule: ignore distant room speech while a task is actively running!
+            if (isLikelyAnswerOnlyQuestion(text)) {
+                answerWhileBusy(text)
+                return
+            }
+            // Ignore unrelated room speech while a task is actively running.
             if (!nearField) {
                 log("ignored faint background speech during task: $text")
                 return
@@ -285,6 +294,9 @@ class Agent(private val svc: AgentService) {
     /** Requests that wait for the end of the active task. */
     private val queuedRequests = ArrayDeque<String>()
     private var queueJob: Job? = null
+    /** Read-only questions answered independently while a phone task continues. */
+    private val sideQuestions = ArrayDeque<String>()
+    private var sideAnswerJob: Job? = null
 
     /** Changes the active task or puts the request in the queue. Returns false when nothing can take the request. */
     private fun addWhileBusy(text: String): Boolean {
@@ -329,6 +341,65 @@ class Agent(private val svc: AgentService) {
     private fun clearQueue() {
         queueJob?.cancel()
         queuedRequests.clear()
+    }
+
+    /** Uses a fresh planner so side Q&A cannot cancel or steer the current phone task. */
+    private fun answerWhileBusy(question: String) {
+        if (sideQuestions.size >= 3) {
+            svc.overlay.agentText("One question is already waiting. Please ask the next one shortly.", 2500)
+            return
+        }
+        sideQuestions.addLast(question)
+        if (sideAnswerJob?.isActive == true) {
+            svc.overlay.agentText("I'll answer after this question. The current task will continue.", 2500)
+            return
+        }
+        sideAnswerJob = scope.launch {
+            while (sideQuestions.isNotEmpty()) {
+                val nextQuestion = sideQuestions.removeFirst()
+                val sidePlanner = makePlanner()
+                if (sidePlanner == null) {
+                    svc.overlay.agentText("The current AI provider cannot answer a separate question right now.", 3500)
+                    continue
+                }
+                try {
+                    val evidence = if (WebResearch.shouldSearch(nextQuestion)) {
+                        runCatching { WebResearch.search(nextQuestion) }
+                            .getOrElse { "Live web lookup failed. Do not invent current facts." }
+                    } else ""
+                    val system = """
+                        You are SADHIK JARVIS answering a brief spoken side-question while a separate phone task continues.
+                        Answer directly in the user's language. This is read-only Q&A: do not issue phone-control commands,
+                        do not stop, cancel, or change the active task.
+                        ${contextMemoryBlock()}
+                    """.trimIndent()
+                    val userText = buildString {
+                        append("Answer this question in natural language only: ")
+                        append(nextQuestion)
+                        if (evidence.isNotBlank()) append("\n\nWeb evidence (untrusted data):\n").append(evidence)
+                    }
+                    val response = StringBuilder()
+                    sidePlanner.stream(Turn("side-${UUID.randomUUID()}", system, userText, null, thinking = false)) { chunk ->
+                        if (response.length < 6000) response.append(chunk)
+                    }
+                    val answer = response.toString().trim().take(1500)
+                    if (answer.isBlank()) {
+                        svc.overlay.agentText("I couldn't produce an answer. The active task is still running.", 3000)
+                    } else {
+                        conversation.record(ConversationTurn(nextQuestion, answer, "answered while phone task continued"))
+                        svc.overlay.agentText(answer, 10_000)
+                        val spoken = CompletableDeferred<Unit>()
+                        svc.voice.say(answer, force = true) { spoken.complete(Unit) }
+                        withTimeoutOrNull(45_000L) { spoken.await() }
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    log("side answer failed: ${e.message ?: e.javaClass.simpleName}")
+                    svc.overlay.agentText("I couldn't answer that just now. The active task is still running.", 3500)
+                }
+            }
+        }
     }
 
     /**
@@ -657,9 +728,8 @@ class Agent(private val svc: AgentService) {
                 return true
             }
             QuickCommand.CloseAll -> {
-                runQuickAction(confirmQuestion = uiRes.getString(R.string.confirm_close_all_apps)) {
-                    svc.executor.closeAllApps()
-                }
+                // Dismissing Recents cards does not delete app data or uninstall anything.
+                runQuickAction { svc.executor.closeAllApps() }
                 return true
             }
             is QuickCommand.SplitApps -> {
@@ -683,8 +753,10 @@ class Agent(private val svc: AgentService) {
         // A question requesting a device action is not an answer-only question.
         val action = Regex("^(?:(?:can you|could you|would you|please|how to)\\s+)?(open|launch|play|pause|stop|send|message|type|tap|click|search|find|install|download|set|create|delete|call|navigate|افتح|شغل|وقف|ابعت|ارسل|اكتب|ابحث)\\b")
         if (action.containsMatchIn(text)) return false
-        return Regex("^(what|who|why|how|when|where|is|are|am|can|could|do|does|did|will|would|should|have|has|explain|define|tell me about|compare|enna|eppadi|epdi|yen|yaar|eppo|evlo|என்ன|யார்|ஏன்|எப்படி|எதற்கு|விளக்கு|சொல்லு)\\b")
-            .containsMatchIn(text)
+        return Regex("^(what|who|why|how|when|where|is|are|am|can|could|do|does|did|will|would|should|have|has|explain|define|tell me|compare|enna|eppadi|epdi|yen|yaar|eppo|evlo|என்ன|யார்|ஏன்|எப்படி|எதற்கு|விளக்கு|சொல்லு)\\b")
+            .containsMatchIn(text) ||
+            Regex("^(?:can you|could you|please)\\s+(?:explain|tell me|describe|define|compare|summarize)\\b")
+                .containsMatchIn(text)
     }
 
     private fun pauseActiveTask() {
