@@ -120,19 +120,10 @@ class AgentService : AccessibilityService(), Voice.Listener {
         if (!isDeviceInteractiveAndUnlocked()) {
             return ExecutionHealthVerdict.Paused("screen is locked or off")
         }
-        val applicationWindowRootPresent = runCatching {
-            windows.any { window ->
-                window.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION &&
-                    window.root != null
-            }
-        }.getOrDefault(false)
         return ExecutionHealthGate.check(
-            screenReady = ExecutionHealthGate.screenReady(
-                accessibilityConnected = instance != null,
-                activeRootPresent = rootInActiveWindow != null,
-                applicationWindowRootPresent = applicationWindowRootPresent,
-                projectionActive = projectionStream.isActive,
-            ),
+            // Let read_screen/run_commands attempt the real operation. A null active root alone
+            // must not make the AI claim the entire phone is inaccessible.
+            screenReady = ExecutionHealthGate.canAttemptScreenAccess(accessibilityConnected = instance != null),
             inputReady = instance != null && sessionOn,
             voiceRequired = voiceRequired,
             micHealthy = micHealthy,
