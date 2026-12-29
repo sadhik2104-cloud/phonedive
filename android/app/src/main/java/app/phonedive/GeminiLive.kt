@@ -115,6 +115,7 @@ class GeminiLiveClient(
     private var userLogged = ""
     // True from a phone action until the next sentence of the user. The app then plays no voice and shows no answer card.
     @Volatile private var actionMode = false
+    @Volatile private var locallyHandledCommandTurn = false
     private var freshUtterance = false
     @Volatile private var confirmBox: CompletableDeferred<Boolean>? = null
     @Volatile private var confirmShownAt = 0L
@@ -245,6 +246,12 @@ class GeminiLiveClient(
             send("{\"realtimeInput\":{\"video\":{\"mimeType\":\"image/jpeg\",\"data\":\"$b64\"}}}")
             b64.length * 3 / 4
         } else 0
+    }
+
+    override fun suppressCurrentTurnForLocalCommand() {
+        locallyHandledCommandTurn = true
+        actionMode = true
+        stopPlayback()
     }
 
     override fun stopPlayback() {
@@ -562,6 +569,7 @@ class GeminiLiveClient(
                     freshUtterance = false
                     if (toolsRunning == 0) {
                         actionMode = false
+                        locallyHandledCommandTurn = false
                         quietAudio.reset()
                     }
                 }
@@ -731,7 +739,9 @@ class GeminiLiveClient(
                                 "clipboard" -> PhoneBrain.readClipboard(svc)
                                 else -> PhoneBrain.formatNotifications(12)
                             }
-                            "run_commands" -> runCommands(args.optString("commands"), callId = id).also {
+                            "run_commands" -> if (locallyHandledCommandTurn) {
+                                "The Spotify request was already handled locally by the Android fast path. Do not repeat it or take another action."
+                            } else runCommands(args.optString("commands"), callId = id).also {
                                 recordTurn()
                             }
                             else -> "Unknown tool $name"
