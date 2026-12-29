@@ -202,7 +202,6 @@ class Executor(private val svc: AgentService) {
             "double" -> doubleTap(x, y)
             else -> stroke(x, y, x, y, 45)
         }
-        if (ok) svc.overlay.ripple(x, y)
         return Outcome(ok, if (ok) "${cmd.verb} done" else "${cmd.verb} failed")
     }
 
@@ -1059,8 +1058,7 @@ class Executor(private val svc: AgentService) {
                 val y = (gesture.y.toFloat() * (h - 1)).coerceIn(1f, h - 2f)
                 svc.overlay.cursorTo(x, y, press = true)
                 val ok = stroke(x, y, x, y, 45)
-                if (ok) svc.overlay.ripple(x, y)
-                ok
+                        ok
             }
             is SkydiveGesture.Drag -> if (gesture.via.isNotEmpty()) {
                 val points = listOf(SkydivePoint(gesture.x1, gesture.y1)) + gesture.via + SkydivePoint(gesture.x2, gesture.y2)
