@@ -206,10 +206,12 @@ class Agent(private val svc: AgentService) {
         svc.overlay.userText(text)
         val query = SpotifyVoiceCommand.parse(text)
         if (query == null) {
-            liveSpotifyCandidate = null
-            liveSpotifyHandledQuery = null
-            liveSpotifyJob?.cancel()
-            liveSpotifyJob = null
+            if (!liveSpotifyExecuting) {
+                liveSpotifyCandidate = null
+                liveSpotifyHandledQuery = null
+                liveSpotifyJob?.cancel()
+                liveSpotifyJob = null
+            }
             return
         }
         if (query == liveSpotifyHandledQuery) return
@@ -222,22 +224,30 @@ class Agent(private val svc: AgentService) {
             if (liveSpotifyCandidate != query || liveSpotifyHandledQuery == query) return@launch
             liveSpotifyHandledQuery = query
             val live = liveClient ?: return@launch
+            liveSpotifyExecuting = true
             log("Live Spotify fast lane: $query")
             live.suppressCurrentTurnForLocalCommand()
             live.setMicActive(false)
-            val outcome = try {
-                svc.executor.runFast(Cmd("spotify", text = query, raw = "spotify ${Observation.quote(query)}"))
-                    ?: Outcome(false, "Spotify fast path was unavailable.")
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Outcome(false, "Spotify playback failed: ${e.message ?: e.javaClass.simpleName}")
+            try {
+                val outcome = try {
+                    svc.executor.runFast(Cmd("spotify", text = query, raw = "spotify ${Observation.quote(query)}"))
+                        ?: Outcome(false, "Spotify fast path was unavailable.")
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Outcome(false, "Spotify playback failed: ${e.message ?: e.javaClass.simpleName}")
+                }
+                speakSpotifyOutcome(query, outcome)
+            } finally {
+                liveSpotifyExecuting = false
             }
-            speakSpotifyOutcome(query, outcome)
         }
     }
 
     fun stopLive() {
+        liveSpotifyJob?.cancel()
+        liveSpotifyJob = null
+        liveSpotifyExecuting = false
         liveClient?.close()
         liveClient = null
     }
@@ -1421,6 +1431,7 @@ class Agent(private val svc: AgentService) {
     private var liveSpotifyJob: Job? = null
     private var liveSpotifyCandidate: String? = null
     private var liveSpotifyHandledQuery: String? = null
+    @Volatile private var liveSpotifyExecuting = false
 
     /** Shows every task update; throttles only speech so progress remains visible in silent mode. */
     private fun sayTaskProgress(tamil: String, english: String, announceNow: Boolean = false) {
