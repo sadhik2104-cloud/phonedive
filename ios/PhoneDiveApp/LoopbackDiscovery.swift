@@ -42,7 +42,7 @@ enum LoopbackPortFinder {
         let others = hints.adverts.filter { !$0.local }.map(\.port)
         var seen = Set<UInt16>()
         var result: [UInt16] = []
-        for port in local + [remembered, usual].compactMap({ $0 }) + others.prefix(6) {
+        for port in local + [remembered, usual].compactMap({ $0 }) + Array(others.prefix(6)) {
             if valid(port), seen.insert(port).inserted {
                 result.append(port)
             }
