@@ -54,6 +54,31 @@ class AgentService : AccessibilityService(), Voice.Listener {
     @Volatile var voiceSessionActive = false
     @Volatile var editorBinding: EditorBinding? = null
     @Volatile var pendingProjectionIntent: Intent? = null
+    @Volatile private var liveCameraActive = false
+    @Volatile private var liveCameraFrameBase64: String? = null
+    @Volatile private var liveCameraFrameAtMs = 0L
+
+    /** Camera frames stay in memory and are exposed only while the native camera screen is visible. */
+    fun setLiveCameraActive(active: Boolean) {
+        liveCameraActive = active
+        if (!active) {
+            liveCameraFrameBase64 = null
+            liveCameraFrameAtMs = 0L
+        }
+    }
+
+    fun updateLiveCameraFrame(frameBase64: String) {
+        if (!liveCameraActive || frameBase64.isBlank()) return
+        liveCameraFrameBase64 = frameBase64
+        liveCameraFrameAtMs = SystemClock.elapsedRealtime()
+    }
+
+    fun liveCameraFrameForVision(): String? {
+        if (!liveCameraActive) return null
+        val ageMs = SystemClock.elapsedRealtime() - liveCameraFrameAtMs
+        if (ageMs !in 0..2500) return null
+        return liveCameraFrameBase64
+    }
     private var treeRefreshJob: kotlinx.coroutines.Job? = null
     private var screenOffRegistered = false
     @Volatile private var wakeAsrActive = false
@@ -110,17 +135,10 @@ class AgentService : AccessibilityService(), Voice.Listener {
 
     /** Launch PhoneDive's native tools from voice, AI tool calls, or task commands. */
     fun openBuiltInTool(tool: JarvisBuiltInTool): String {
-        val target = when (tool) {
-            JarvisBuiltInTool.CAMERA_VISION -> CameraVisionActivity::class.java
-            JarvisBuiltInTool.FILE_HUB -> FileHubActivity::class.java
-        }
-        val label = when (tool) {
-            JarvisBuiltInTool.CAMERA_VISION -> "JARVIS Live Camera"
-            JarvisBuiltInTool.FILE_HUB -> "JARVIS File Hub"
-        }
+        val label = "JARVIS Live Camera"
         return runCatching {
-            if (tool == JarvisBuiltInTool.CAMERA_VISION) ensureCameraVoiceSession()
-            startActivity(Intent(this, target).addFlags(
+            ensureCameraVoiceSession()
+            startActivity(Intent(this, CameraVisionActivity::class.java).addFlags(
                 Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
             ))
             "Opened $label."
@@ -463,7 +481,11 @@ class AgentService : AccessibilityService(), Voice.Listener {
         ensureCameraVoiceSession()
         if (!sessionOn) startSession(listenNow = false)
         if (!sessionOn) return false
-        agent.handle("Analyze the current live camera preview visible on my screen. Describe the clearly visible objects and relevant details. Use the latest visual frame, and say when something is unclear.")
+        val frame = liveCameraFrameForVision() ?: return false
+        agent.answerCameraFrame(
+            frame,
+            "Describe the objects and important details visible in my live camera view right now."
+        )
         return true
     }
 
