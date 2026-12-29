@@ -108,10 +108,7 @@ class Agent(private val svc: AgentService) {
             svc.overlay.state(st)
             if (det != null) svc.overlay.detail(det)
         }
-        val onUserCb: (String) -> Unit = { txt ->
-            if (Words.hasArabic(txt)) userArabic = true
-            svc.overlay.userText(txt)
-        }
+        val onUserCb: (String) -> Unit = { txt -> onLiveUserTranscript(txt) }
         // Keep the latest live voice reply visible while preserving spoken playback.
         val onAgentCb: (String) -> Unit = { txt -> svc.overlay.agentText(txt, 7000L) }
         val onRmsCb: (Float) -> Unit = { rms -> svc.overlay.level(rms) }
@@ -198,6 +195,46 @@ class Agent(private val svc: AgentService) {
             },
         ).also { it.start() }
         return true
+    }
+
+    /**
+     * Live providers stream a growing transcript. Exact Spotify requests are intercepted locally
+     * after a short stability debounce, before the model can plan a second phone action.
+     */
+    private fun onLiveUserTranscript(text: String) {
+        if (Words.hasArabic(text)) userArabic = true
+        svc.overlay.userText(text)
+        val query = SpotifyVoiceCommand.parse(text)
+        if (query == null) {
+            liveSpotifyCandidate = null
+            liveSpotifyHandledQuery = null
+            liveSpotifyJob?.cancel()
+            liveSpotifyJob = null
+            return
+        }
+        if (query == liveSpotifyHandledQuery) return
+        if (query == liveSpotifyCandidate && liveSpotifyJob?.isActive == true) return
+
+        liveSpotifyCandidate = query
+        liveSpotifyJob?.cancel()
+        liveSpotifyJob = scope.launch {
+            delay(140L)
+            if (liveSpotifyCandidate != query || liveSpotifyHandledQuery == query) return@launch
+            liveSpotifyHandledQuery = query
+            val live = liveClient ?: return@launch
+            log("Live Spotify fast lane: $query")
+            live.suppressCurrentTurnForLocalCommand()
+            live.setMicActive(false)
+            val outcome = try {
+                svc.executor.runFast(Cmd("spotify", text = query, raw = "spotify ${Observation.quote(query)}"))
+                    ?: Outcome(false, "Spotify fast path was unavailable.")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Outcome(false, "Spotify playback failed: ${e.message ?: e.javaClass.simpleName}")
+            }
+            speakSpotifyOutcome(query, outcome)
+        }
     }
 
     fun stopLive() {
@@ -1380,6 +1417,9 @@ class Agent(private val svc: AgentService) {
     private var earlySpotifyQuery: String? = null
     private var earlySpotifySince = 0L
     private var earlySpotifyOpenedQuery: String? = null
+    private var liveSpotifyJob: Job? = null
+    private var liveSpotifyCandidate: String? = null
+    private var liveSpotifyHandledQuery: String? = null
 
     /** Shows every task update; throttles only speech so progress remains visible in silent mode. */
     private fun sayTaskProgress(tamil: String, english: String, announceNow: Boolean = false) {
