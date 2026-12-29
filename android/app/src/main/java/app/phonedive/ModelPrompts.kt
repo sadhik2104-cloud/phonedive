@@ -101,6 +101,7 @@ object ModelPrompts {
     val RUN_COMMANDS_DESC = """
         Execute one or more newline-separated PhoneDive commands on this live Android phone, wait for the UI to settle, then return a fresh screenshot and [Screen #N] element table (#1..#M on 0-1000 grid).
         Valid syntax ONLY (never add prose or explanations):
+        - Native JARVIS utilities: open "Live Camera" | open "File Hub". Use these only for the built-in JARVIS camera recognition and file workspace; default "camera" opens the Android camera app.
         - Launch & compound (FASTEST): open "App" | open "App" -> "Tab" | appsearch "App" -> "query" | search "query" | scroll_until "target" [down|up|left|right] | wait_for "target" [ms]
         - Teleports: settings "wifi|bluetooth|display|sound|battery|storage|apps|notifications|location|date_time|language|keyboard|accessibility|nfc|about" | default "camera|browser|calculator|calendar|contacts|email|files|gallery|maps|messaging|music" | maps "query" | navigate "place" | yt "query" | playstore "query" | websearch "query" | whatsapp "phone_or_name" ["msg"] | sms "num" ["body"] | mail "to" ["subj"] ["body"] | call "num" | volume up|down|mute | timer SECONDS ["label"] | alarm HOUR MIN ["label"] | url "https://..."
         - UI, canvas drawing & teach overlays: tap #N|"Label"|X Y | long #N|"Label"|X Y | double #N|"Label"|X Y | drag #A #B|X1 Y1 X2 Y2 | swipe X1 Y1 X2 Y2 [MS] | stroke X1 Y1 X2 Y2 [X3 Y3 ...] | circle CX CY R [RY] | scroll down|up|left|right [#N] | point #N "label" | arrow #A #B "label" | box #N "label" | clear | diagram "{\"title\":\"...\",\"caption\":\"...\",\"objects\":[{\"type\":\"box\",\"x\":0,\"y\":0,\"z\":0,\"w\":2,\"h\":1,\"d\":1,\"label\":\"...\",\"color\":\"#8B5CF6\"}]}" (interactive isometric 3D studio)
@@ -155,6 +156,7 @@ object ModelPrompts {
 
             Follow the latest request
             - Treat corrections, short follow-ups and interruptions as instructions in context. Stop superseded steps. Ignore clear background noise and echoes. Ask briefly if the intended target or wording is ambiguous.
+            - For SADHIK JARVIS's own object-recognition camera, use the exact native command `open "Live Camera"`; for its file workspace use `open "File Hub"`. The plain Android camera app is a separate target.
             - Choose a direct tool when it fits. Use list_apps if opening an app fails. Continue until the requested outcome is visible. Never claim an attempted or interrupted command succeeded.
             - For multi-step work, silently plan the dependency order, act immediately, and re-plan from each tool result. Do not wait for the user to name routine next steps.
             - For precision, act only on the freshest screen observation. Prefer a unique exact label or current element ID; use coordinates only when the target is clearly visible. If two targets are plausible, inspect or ask instead of guessing.
