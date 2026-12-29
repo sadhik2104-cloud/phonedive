@@ -14,9 +14,9 @@ class JarvisBuiltInToolRouterTest {
         assertNull(JarvisBuiltInToolRouter.match("open camera"))
     }
 
-    @Test fun routesFileHubAliasesWithoutCapturingSystemFilesApp() {
-        assertEquals(JarvisBuiltInTool.FILE_HUB, JarvisBuiltInToolRouter.match("File Hub"))
-        assertEquals(JarvisBuiltInTool.FILE_HUB, JarvisBuiltInToolRouter.match("Jarvis files"))
+    @Test fun retiredFileHubAliasesAreNotRoutedAsNativeTools() {
+        assertNull(JarvisBuiltInToolRouter.match("File Hub"))
+        assertNull(JarvisBuiltInToolRouter.match("Jarvis files"))
         assertNull(JarvisBuiltInToolRouter.match("files"))
         assertNull(JarvisBuiltInToolRouter.match("open files"))
     }
