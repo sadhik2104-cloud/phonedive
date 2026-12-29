@@ -257,6 +257,7 @@ class Agent(private val svc: AgentService) {
         earlyMediaCommandText = null
         earlySpotifyQuery = null
         earlySpotifySince = 0L
+        earlySpotifyOpenedQuery = null
         if (!busy && reply == null) svc.overlay.state(AgentState.HEARING)
         // Prefetch only the accessibility tree while the user speaks. Screenshot capture is
         // deferred until the final request proves it needs visual understanding.
