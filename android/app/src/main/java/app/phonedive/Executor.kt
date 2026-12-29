@@ -169,6 +169,16 @@ class Executor(private val svc: AgentService) {
         val audio = svc.getSystemService(AudioManager::class.java)
         val musicWasActive = runCatching { audio?.isMusicActive == true }.getOrDefault(false)
         val spotifyWasForeground = svc.rootInActiveWindow?.packageName?.toString() == spotifyPackage
+        val queryCore = Words.norm(query).removeSuffix(" songs").removeSuffix(" song").trim()
+        val preopenedScreen = if (spotifyWasForeground) svc.screen.tree(forceFresh = true) else null
+        val preopenedQueryMatches = preopenedScreen?.elements?.any { element ->
+            if (!element.editable) false else {
+                val shown = Words.norm(element.value + " " + element.label)
+                queryCore.isNotEmpty() && queryCore.split(' ').all { token ->
+                    token.length < 3 || shown.contains(token)
+                }
+            }
+        } == true
         val mediaSearch = Intent(MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH).apply {
             setPackage(spotifyPackage)
             putExtra(MediaStore.EXTRA_MEDIA_FOCUS, "vnd.android.cursor.item/*")
@@ -176,7 +186,7 @@ class Executor(private val svc: AgentService) {
             putExtra(Intent.EXTRA_REFERRER, Uri.parse("android-app://${svc.packageName}"))
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        val launchedByMediaSearch = if (spotifyWasForeground) false else runCatching {
+        val launchedByMediaSearch = if (preopenedQueryMatches) false else runCatching {
             if (svc.packageManager.resolveActivity(mediaSearch, PackageManager.MATCH_DEFAULT_ONLY) == null) {
                 false
             } else {
@@ -203,7 +213,7 @@ class Executor(private val svc: AgentService) {
         }
 
         svc.awaitIdle(quietMs = 160, maxMs = 900)
-        var obs = svc.screen.tree(forceFresh = true)
+        var obs = if (preopenedQueryMatches) preopenedScreen!! else svc.screen.tree(forceFresh = true)
         if (obs.pkg != spotifyPackage) {
             return Outcome(false, "Spotify is not the active app. Playback was not confirmed.")
         }
