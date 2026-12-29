@@ -87,6 +87,7 @@ class Overlay(private val svc: AgentService) {
     private var confirmTick: Runnable? = null
     private var answerCard: View? = null
     private var commandBar: View? = null
+    private var commandBanner: TextView? = null
     private var endPill: View? = null
 
     fun show() {
@@ -133,6 +134,7 @@ class Overlay(private val svc: AgentService) {
         hideConfirm()
         hideAnswer()
         hideCommandBar()
+        hideCommandBannerNow()
         canvasView.reset()
     }
 
@@ -630,9 +632,61 @@ class Overlay(private val svc: AgentService) {
     fun arrow(x1: Float, y1: Float, x2: Float, y2: Float, label: String?) = main.post { canvasView.arrow(x1, y1, x2, y2, label) }
     fun inkStroke(colorName: String, widthDp: Float, pts: FloatArray) = main.post { canvasView.ink(colorName, widthDp, pts) }
     fun clearMarks() = main.post { canvasView.clearMarks() }
+    private fun showCommandBannerNow(message: String) {
+        val (screenWidth, _) = svc.screen.size()
+        val banner = commandBanner ?: TextView(svc).apply {
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+            textSize = 13.5f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            maxLines = 2
+            includeFontPadding = false
+            ellipsize = TextUtils.TruncateAt.END
+            setPadding(dp(14f).toInt(), dp(9f).toInt(), dp(14f).toInt(), dp(9f).toInt())
+            background = GradientDrawable().apply {
+                setColor(0xF51C1740.toInt())
+                setStroke(dp(1f).toInt(), 0xFF8B5CF6.toInt())
+                cornerRadius = dp(18f)
+            }
+            isClickable = false
+            isFocusable = false
+        }.also { commandBanner = it }
+
+        banner.text = "COMMAND: ${message.take(180)}"
+        val params = WindowManager.LayoutParams(
+            (screenWidth - dp(28f).toInt()).coerceAtLeast(1),
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT,
+        ).apply {
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            y = dp(48f).toInt()
+            layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            setFitInsetsTypes(0)
+            title = "SADHIK JARVIS command text"
+        }
+        runCatching {
+            if (banner.parent == null) wm.addView(banner, params) else wm.updateViewLayout(banner, params)
+        }.onFailure {
+            L.w(AgentService.TAG, "command text not shown: ${it.message}")
+            if (commandBanner === banner) commandBanner = null
+        }
+    }
+
+    private fun hideCommandBannerNow() {
+        val banner = commandBanner ?: return
+        commandBanner = null
+        runCatching { if (banner.parent != null) wm.removeView(banner) }
+    }
+
     fun userText(text: String) {
         val message = text.trim().takeIf { it.isNotEmpty() } ?: return
-        main.post { if (shown) canvasView.bubble(message.take(220), true, 2600L) }
+        main.post { if (shown) showCommandBannerNow(message) }
     }
     fun agentText(text: String, holdMs: Long = 5500) {
         val message = text.trim().takeIf { it.isNotEmpty() } ?: return
@@ -1221,7 +1275,7 @@ class Overlay(private val svc: AgentService) {
     private companion object {
         const val PILL_H = 70f
         const val ANIM_MS = 240L
-        const val MIN_DWELL_MS = 280L
+        const val MIN_DWELL_MS = 120L
         const val CURSOR_W_DP = 40f
         const val CURSOR_ASPECT = 228f / 256f
         const val CURSOR_TIP_X = 0.0436f

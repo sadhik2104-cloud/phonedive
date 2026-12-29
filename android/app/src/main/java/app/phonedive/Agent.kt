@@ -1215,7 +1215,7 @@ class Agent(private val svc: AgentService) {
                     val pkg = out.note.removePrefix("opened ").takeIf { out.ok }
                     val until = SystemClock.uptimeMillis() + 2400
                     while (pkg != null && svc.rootInActiveWindow?.packageName != pkg && SystemClock.uptimeMillis() < until) delay(50)
-                    svc.awaitIdle(quietMs = 200, maxMs = 1300)
+                    svc.awaitIdle(quietMs = 140, maxMs = 800)
                 }
                 while (isActive && turn < MAX_TURNS) {
                     turn++
@@ -1566,7 +1566,7 @@ class Agent(private val svc: AgentService) {
         if (end == End.CONTINUE && acted > 0) {
             sayTaskProgress("செய்த செயல் சரியாக முடிந்ததா என்று இப்போ சரிபார்க்கிறேன்.",
                 "I'm checking that the last action worked.")
-            svc.awaitIdle(quietMs = 190, maxMs = 1100)
+            svc.awaitIdle(quietMs = 130, maxMs = 750)
             val after = svc.screen.tree()
             val diff = Observation.diff(obs, after)
             task.log += "screen -> $diff"

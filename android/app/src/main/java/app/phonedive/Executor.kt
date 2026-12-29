@@ -625,7 +625,7 @@ class Executor(private val svc: AgentService) {
             ?: return Outcome(false, "no Search button or search box found on current screen")
         val tapRes = pointer(Cmd("tap", ref = searchBtn.id, raw = "tap #${searchBtn.id}"), obs)
         if (!tapRes.ok) return tapRes
-        svc.awaitIdle(quietMs = 180, maxMs = 1000)
+        svc.awaitIdle(quietMs = 130, maxMs = 750)
         val fresh = svc.screen.tree(forceFresh = true)
         val field = if (fresh.pkg in setOf("com.whatsapp", "com.whatsapp.w4b")) {
             fresh.elements.singleOrNull {

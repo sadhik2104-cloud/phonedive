@@ -56,6 +56,7 @@ class CameraVisionActivity : ComponentActivity() {
     private var bindGeneration = 0
     private var bindingInProgress = false
     private var analysisAttached = false
+    @Volatile private var detectorUnavailable = false
     private var lastCameraFrameAtMs = 0L
     private var lastAutoReconnectAtMs = 0L
     private var lastCameraFrameEncodedAt = 0L
@@ -211,11 +212,13 @@ class CameraVisionActivity : ComponentActivity() {
             } else showPermissionHelp()
             return
         }
+        detectorUnavailable = false
         bindCamera()
     }
 
     private fun switchLens() {
         currentLensFront = !currentLensFront
+        detectorUnavailable = false
         bindCamera()
     }
 
@@ -369,6 +372,12 @@ class CameraVisionActivity : ComponentActivity() {
         // Keep one compact live frame per second for direct multimodal questions.
         updateLatestCameraFrame(proxy)
 
+        // ML Kit is optional: an OEM/Play Services inference failure must never tear down CameraX.
+        if (detectorUnavailable) {
+            proxy.close()
+            return
+        }
+
         // Camera preview remains at the camera's native frame rate. Object inference is
         // deliberately capped to reduce CPU/thermal load on mid-range phones.
         val now = SystemClock.elapsedRealtime()
@@ -397,14 +406,7 @@ class CameraVisionActivity : ComponentActivity() {
                     }
                 }
                 .addOnFailureListener { error ->
-                    L.w("CameraVision", "ML Kit object detection failed: ${error.message}")
-                    runOnUiThread {
-                        if (!isFinishing && !isDestroyed) {
-                            status.text = "Object detection error."
-                            results.text = (error.message ?: "Unknown ML Kit error") +
-                                "\nTap RETRY to restart camera analysis."
-                        }
-                    }
+                    disableObjectDetection(error)
                 }
                 .addOnCompleteListener {
                     processing.set(false)
@@ -413,7 +415,19 @@ class CameraVisionActivity : ComponentActivity() {
         } catch (error: Exception) {
             processing.set(false)
             proxy.close()
-            runOnUiThread { if (!isFinishing && !isDestroyed) showCameraError(error) }
+            // The frame source is still valid. Disable only the faulty detector, not the camera.
+            disableObjectDetection(error)
+        }
+    }
+
+    private fun disableObjectDetection(error: Throwable) {
+        detectorUnavailable = true
+        L.w("CameraVision", "On-device labels disabled; CameraX frame capture remains active: ${error.message}")
+        runOnUiThread {
+            if (!isFinishing && !isDestroyed) {
+                status.text = "CAMERA ACTIVE · JARVIS vision ready"
+                results.text = "Camera is connected. On-device object labels are unavailable, but ASK JARVIS can still analyse this live view."
+            }
         }
     }
 
@@ -498,7 +512,7 @@ class CameraVisionActivity : ComponentActivity() {
         status.text = "JARVIS is analysing the current camera view…"
         results.text = "The current preview is being sent to your configured AI provider for visual analysis."
         askButton.isEnabled = false
-        askButton.postDelayed({ if (!isFinishing && !isDestroyed) askButton.isEnabled = true }, 1800L)
+        askButton.postDelayed({ if (!isFinishing && !isDestroyed) askButton.isEnabled = true }, 500L)
     }
 
     private fun openAppSettings() {
