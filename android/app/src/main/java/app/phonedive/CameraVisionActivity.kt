@@ -38,9 +38,12 @@ class CameraVisionActivity : ComponentActivity() {
     private lateinit var cameraExecutor: ExecutorService
     private lateinit var retryButton: TextView
     private lateinit var lensButton: TextView
+    private lateinit var askButton: TextView
     private var cameraProvider: ProcessCameraProvider? = null
     private var analysisUseCase: ImageAnalysis? = null
     private var currentLensFront = false
+    private var bindingCamera = false
+    private var bindGeneration = 0
     private var bindingInProgress = false
     private val processing = AtomicBoolean(false)
     private val detectorDelegate = lazy(LazyThreadSafetyMode.NONE) {
@@ -127,8 +130,10 @@ class CameraVisionActivity : ComponentActivity() {
         actionRow.addView(lensButton, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = 5.dp(); marginEnd = 5.dp() })
         actionRow.addView(actionButton("PERMISSIONS") { openAppSettings() }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = 5.dp() })
         root.addView(actionRow, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 6.dp() })
+        askButton = actionButton("ASK JARVIS ABOUT THIS VIEW") { askJarvis() }
+        root.addView(askButton, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 8.dp() })
         root.addView(TextView(this).apply {
-            text = "ON-DEVICE OBJECT LABELS · NO FRAMES SAVED OR UPLOADED"
+            text = "OBJECT LABELS RUN ON-DEVICE · AI RECEIVES A SCREEN FRAME ONLY WHEN YOU TAP ASK JARVIS"
             textSize = 10f
             setTextColor(DivePalette.DETAIL)
             gravity = Gravity.CENTER
@@ -149,6 +154,8 @@ class CameraVisionActivity : ComponentActivity() {
     }
 
     private fun showPermissionHelp() {
+        bindingCamera = false
+        retryButton.isEnabled = true
         status.text = "Camera permission is turned off."
         results.text = "Allow Camera access in Android App Settings, then tap RETRY."
         retryButton.text = "GRANT CAMERA"
@@ -183,6 +190,10 @@ class CameraVisionActivity : ComponentActivity() {
             return
         }
         bindingInProgress = true
+        bindingCamera = true
+        val generation = ++bindGeneration
+        retryButton.isEnabled = false
+        lensButton.isEnabled = false
         status.text = "Connecting to camera…"
         results.text = "Waiting for the live preview."
         retryButton.text = "RETRY"
@@ -218,6 +229,7 @@ class CameraVisionActivity : ComponentActivity() {
                     .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_YUV_420_888)
                     .build()
                 analysis.setAnalyzer(cameraExecutor) { imageProxy -> analyseFrame(imageProxy) }
+                analysisUseCase?.clearAnalyzer()
                 provider.unbindAll()
                 provider.bindToLifecycle(this, selector, previewUseCase, analysis)
                 analysisUseCase = analysis
@@ -256,6 +268,7 @@ class CameraVisionActivity : ComponentActivity() {
                     }.distinct().take(6)
                     runOnUiThread {
                         if (!isFinishing && !isDestroyed) {
+                            status.text = "LIVE · On-device object detection"
                             results.text = if (lines.isEmpty()) {
                                 "No object label detected. Move closer or improve lighting."
                             } else {
@@ -285,11 +298,29 @@ class CameraVisionActivity : ComponentActivity() {
         }
     }
 
+    private fun askJarvis() {
+        val service = AgentService.instance
+        if (service == null || !service.askAboutCameraPreview()) {
+            status.text = "JARVIS session is not ready."
+            results.text = "Open the main JARVIS screen, enable its Accessibility service and configure an AI provider, then try again."
+            if (service == null) {
+                startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP))
+            }
+            return
+        }
+        status.text = "JARVIS is analysing the current camera view…"
+        results.text = "The current preview is being sent to your configured AI provider for visual analysis."
+        askButton.isEnabled = false
+        askButton.postDelayed({ if (!isFinishing && !isDestroyed) askButton.isEnabled = true }, 1800L)
+    }
+
     private fun openAppSettings() {
         startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
     }
 
     override fun onDestroy() {
+        bindGeneration++
+        bindingCamera = false
         runCatching { analysisUseCase?.clearAnalyzer() }
         runCatching { cameraProvider?.unbindAll() }
         if (::cameraExecutor.isInitialized) cameraExecutor.shutdown()
