@@ -75,6 +75,19 @@ class ModelPromptsTest {
     }
 
     @Test
+    fun liveVoicePromptsIncludeContextualAudioExpressionsButTurnBasedPromptsDoNot() {
+        val requiredCues = listOf("soft inhale", "chuckle", "genuine laugh", "curiosity", "empathy", "relief")
+        for (profile in listOf(ModelPromptProfile.GEMINI_LIVE, ModelPromptProfile.OPENAI_REALTIME)) {
+            val prompt = ModelPrompts.systemPrompt(profile, languageMode = "en", quietAfterActions = true)
+            for (cue in requiredCues) assertTrue("$profile missing voice cue: $cue", prompt.contains(cue, ignoreCase = true))
+            assertTrue(prompt.contains("visible transcript text"))
+            assertTrue(prompt.contains("quiet phone actions"))
+        }
+        val standard = ModelPrompts.systemPrompt(ModelPromptProfile.CHATGPT, languageMode = "en")
+        assertFalse(standard.contains("Natural Human-Like Live Voice"))
+    }
+
+    @Test
     fun everyExampleCommandInTurnBasedAndroidPromptsParsesCleanly() {
         val turnProfiles = listOf(
             ModelPromptProfile.CHATGPT,
