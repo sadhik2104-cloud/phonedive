@@ -55,13 +55,9 @@ class WakeWord(private val context: Context, private val onWake: () -> Unit) {
             val t0 = SystemClock.uptimeMillis()
             val e = OrtEnvironment.getEnvironment()
             env = e
-            val opts = OrtSession.SessionOptions().apply {
-                setIntraOpNumThreads(2)
-                setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
-            }
             fun load(asset: String): OrtSession {
                 val bytes = context.assets.open("wakeword/$asset").use { it.readBytes() }
-                return e.createSession(bytes, opts)
+                return OnDeviceInference.createSession(e, bytes, "wakeword/$asset", intraOpThreads = 2)
             }
             melSession = load("melspectrogram.onnx")
             embSession = load("embedding_model.onnx")
