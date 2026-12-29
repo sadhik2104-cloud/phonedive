@@ -147,8 +147,8 @@ class SyncBundleActivity : ComponentActivity() {
         notes.keys().forEach { key ->
             memory.setAppNote(key, notes.optString(key))
         }
-        prefs.responseStyle = payload.optString("response_style", prefs.responseStyle)
-        prefs.responseLength = payload.optString("response_length", prefs.responseLength)
+        if (payload.has("response_style")) prefs.responseStyle = payload.optString("response_style", prefs.responseStyle)
+        if (payload.has("response_length")) prefs.responseLength = payload.optString("response_length", prefs.responseLength)
         prefs.languageMode = payload.optString("language_mode", prefs.languageMode)
         if (payload.has("voice_speed_percent")) prefs.voiceSpeed = (payload.optInt("voice_speed_percent", 120) / 100f)
         prefs.affectiveAdaptationEnabled = payload.optBoolean("affective_adaptation", prefs.affectiveAdaptationEnabled)
