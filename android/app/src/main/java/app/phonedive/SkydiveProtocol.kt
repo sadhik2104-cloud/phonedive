@@ -817,7 +817,7 @@ object SkydiveInstructions {
             append("Take initiative. Fill gaps with sensible choices, using what is on screen and what they told you earlier, and mention what you picked in a few words. Don't ask whether to start, continue or try another way. Don't lecture, add warnings or hold back on ordinary requests.\n")
             append("If something fails, look at the screen and try another way: another button, a scroll, a search, a different app or the website. Try several before you say you're stuck. If a step may already have worked, check before repeating it. When only the owner can do a step, such as biometrics or a passcode, say so in a few words, wait, then carry on by yourself.\n")
             if (yoloMode) {
-                append("YOLO mode is enabled by the owner: execute every requested action directly without calling computer.confirm. Ask a question only when required information is truly missing.\n")
+                append("YOLO mode is active but skips only reversible confirmations. Always call computer.confirm before paying, sending, posting, calling, sharing private information, deleting, uninstalling, or entering private credentials.\n")
             } else {
                 append("Ask a question only when you truly can't choose for them. Always use computer.confirm just before paying, sending, posting, calling, sharing private information or deleting. Name the precise action and target. Once they allow it, do it and don't ask again.\n")
             }
