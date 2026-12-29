@@ -70,11 +70,19 @@ class Agent(private val svc: AgentService) {
         }
     }
 
-    /** Personal profile + recent conversation, shared consistently by live and turn-based providers. */
-    private fun contextMemoryBlock(): String = listOf(
-        svc.memory.personalPromptBlock(),
-        conversation.promptBlock(),
-    ).filter { it.isNotBlank() }.joinToString("\n\n")
+    /** Shared short- and long-term memory, with relevant local retrieval for this particular query. */
+    private fun contextMemoryBlock(query: String? = null): String {
+        val blocks = ArrayList<String>()
+        svc.memory.personalPromptBlock().takeIf { it.isNotBlank() }?.let(blocks::add)
+        conversation.promptBlock().takeIf { it.isNotBlank() }?.let(blocks::add)
+        if (!query.isNullOrBlank()) {
+            svc.memory.relevantContext(query).takeIf { it.isNotBlank() }?.let(blocks::add)
+            conversation.relevantContext(query).takeIf { it.isNotBlank() }?.let(blocks::add)
+            DynamicPersonalityAdapter.guidance(query, prefs.affectiveAdaptationEnabled)
+                .takeIf { it.isNotBlank() }?.let(blocks::add)
+        }
+        return blocks.joinToString("\n\n")
+    }
 
     val busy get() = taskRunning && taskJob?.isActive == true
     val waiting get() = reply != null
@@ -391,7 +399,7 @@ class Agent(private val svc: AgentService) {
                         You are SADHIK JARVIS answering a brief spoken side-question while a separate phone task continues.
                         Answer directly in the user's language. This is read-only Q&A: do not issue phone-control commands,
                         do not stop, cancel, or change the active task.
-                        ${contextMemoryBlock()}
+                        ${contextMemoryBlock(nextQuestion)}
                     """.trimIndent()
                     val userText = buildString {
                         append("Answer this question in natural language only: ")
@@ -727,7 +735,8 @@ class Agent(private val svc: AgentService) {
                     responseStyle = prefs.responseStyle,
                     responseLength = prefs.responseLength,
                     voiceSpeedPercent = (prefs.voiceSpeed * 100f).toInt()
-                ) + "\n\nThis is a live camera frame captured directly from CameraX, not a screenshot. Answer only from visible evidence. Never claim the frame is black unless it is actually black. Do not perform phone actions."
+                ) + "\n\n" + contextMemoryBlock(question) +
+                    "\n\nThis is a live camera frame captured directly from CameraX, not a screenshot. Answer only from visible evidence. Never claim the frame is black unless it is actually black. Do not perform phone actions."
                 visionPlanner.stream(
                     Turn(
                         "camera-${UUID.randomUUID()}",
@@ -1456,7 +1465,7 @@ class Agent(private val svc: AgentService) {
                         responseLength = prefs.responseLength,
                         voiceSpeedPercent = (prefs.voiceSpeed * 100f).toInt()
                     ),
-                    Prompt.turn(task, obs, n, appNote, contextMemoryBlock()),
+                    Prompt.turn(task, obs, n, appNote, contextMemoryBlock(task.text)),
                     obs.image,
                     thinking = useThinking
                 )) { chunk ->
