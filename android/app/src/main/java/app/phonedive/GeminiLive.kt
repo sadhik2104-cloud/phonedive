@@ -978,10 +978,9 @@ class GeminiLiveClient(
         if (outputSpeaking == value) return
         outputSpeaking = value
         main.post {
-            if (!closed) {
-                svc.overlay.voiceActivity(value)
-                if (!value) svc.overlay.level(0f)
-            }
+            if (value && closed) return@post
+            svc.overlay.voiceActivity(value)
+            if (!value) svc.overlay.level(0f)
         }
     }
 
