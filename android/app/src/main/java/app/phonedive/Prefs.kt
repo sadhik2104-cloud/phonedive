@@ -18,16 +18,11 @@ import javax.crypto.spec.GCMParameterSpec
 class Prefs(context: Context) {
     private val sp = context.getSharedPreferences("phonedive", Context.MODE_PRIVATE)
 
-    // One-time migration: make Hey Nova wake the first-run default for existing installs too.
+    // One-time migration away from ChatGPT-plan-only providers when the user selects the free setup path.
     init {
-        if (!sp.getBoolean("hey_nova_wake_migrated", false)) {
-            val previousMode = sp.getString("mic_mode", null)
-            if (previousMode == null || previousMode == "live") {
-                sp.edit().putString("mic_mode", "wake").apply()
-            }
-            sp.edit().putBoolean("hey_nova_wake_migrated", true).apply()
-        }
-        // One-time migration away from ChatGPT-plan-only providers when the user selects the free setup path.
+        // Disable the old always-on Hey Nova recognizer on existing installations.
+        if (sp.getString("mic_mode", null) == "wake") sp.edit().putString("mic_mode", "smart").apply()
+
         if (!sp.getBoolean("free_gemini_provider_migrated", false)) {
             val selectedProvider = sp.getString("provider", null)
             if (selectedProvider == "chatgpt" || selectedProvider == "skydive") {
@@ -139,9 +134,9 @@ class Prefs(context: Context) {
         set(v) = put("app_language", Strings.normalize(v))
 
     // ---- Speaking & Voice UX ----
-    // "wake" (default — "Hey Nova" hands-free wake) | "live" (continuous conversation) | "smart" (Tap/Hold PTT + follow-up) | "type"
+    // "live" (continuous conversation) | "smart" (Tap/Hold PTT + follow-up) | "type"
     var micMode: String
-        get() = sp.getString("mic_mode", null) ?: "wake"
+        get() = sp.getString("mic_mode", null) ?: "smart"
         set(v) = put("mic_mode", v)
     var followUpSeconds: Int get() = int("follow_up_sec", 20); set(v) = put("follow_up_sec", v.coerceIn(0, 60))
     var volumePtt: Boolean get() = bool("volume_ptt", true); set(v) = put("volume_ptt", v)
