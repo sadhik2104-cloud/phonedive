@@ -582,6 +582,7 @@ class Agent(private val svc: AgentService) {
     }
 
     private fun showLocalAnswer(ans: String) {
+        svc.overlay.agentText(ans, 9000L)
         svc.voice.say(ans)
         enterFollowUpIfSmart()
     }
@@ -1340,6 +1341,7 @@ class Agent(private val svc: AgentService) {
         }
         lastProgressSpokenAt = now
         lastProgressSpokenText = message
+        svc.overlay.detail(message)
         svc.voice.say(message)
     }
 
