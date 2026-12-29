@@ -109,6 +109,6 @@
             tools:node="remove"/>
         <activity android:name=".DiagramActivity" android:exported="false" android:screenOrientation="unspecified"/>
         <activity android:name=".CameraVisionActivity" android:exported="false"/>
-        <activity android:name=".FileHubActivity" android:exported="false"/>
+
     </application>
 </manifest>
