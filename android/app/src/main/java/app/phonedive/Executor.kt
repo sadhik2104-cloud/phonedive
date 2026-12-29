@@ -990,12 +990,14 @@ class Executor(private val svc: AgentService) {
         }
         val homeOk = svc.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
         return when {
-            buttonTapped && movedCards > 0 ->
+            buttonTapped && movedCards > 0 && clearButton(obs) == null ->
                 Outcome(true, "Clear All was tapped and Recents changed")
             buttonTapped ->
-                Outcome(false, "Clear All tap was sent, but I could not verify that Recents was cleared")
-            movedCards > 0 ->
+                Outcome(false, "Clear All tap was sent, but I could not verify that all recent apps were cleared")
+            movedCards > 0 && clearButton(obs) == null ->
                 Outcome(true, "dismissed recent-app cards; verified ${movedCards} screen changes")
+            movedCards > 0 ->
+                Outcome(false, "some recent-app cards changed, but the Clear All control is still visible")
             !homeOk -> Outcome(false, "could not return home after opening recent apps")
             else -> Outcome(false, "recent-app cards did not change; no accessible Clear All control was found")
         }

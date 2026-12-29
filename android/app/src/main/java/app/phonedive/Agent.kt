@@ -259,7 +259,7 @@ class Agent(private val svc: AgentService) {
         reply?.let { it.complete(text); return }
 
         val task = current
-        if (busy && task != null) {
+        if (busy) {
             // 0-LLM instant pause / quiet / status commands even while a task is running!
             when (QuickCommandMatcher.match(text)) {
                 QuickCommand.Wait -> { pauseActiveTask(); return }
@@ -284,7 +284,12 @@ class Agent(private val svc: AgentService) {
                 log("ignored faint background speech during task: $text")
                 return
             }
-            addWhileBusy(text)
+            if (task != null) {
+                addWhileBusy(text)
+            } else {
+                queuedRequests.addLast(text)
+                svc.overlay.agentText("I'll handle that after the current phone action finishes.", 2500)
+            }
             return
         }
         log("heard (near=$nearField): $text")
@@ -368,7 +373,8 @@ class Agent(private val svc: AgentService) {
         sideAnswerJob = scope.launch {
             while (sideQuestions.isNotEmpty()) {
                 val nextQuestion = sideQuestions.removeFirst()
-                val sidePlanner = makePlanner()
+                val sidePlanner = makePlanner() ?: listOf("gemini_flash", "openrouter", "deepseek", "chatgpt")
+                    .firstNotNullOfOrNull { makeSinglePlanner(it) }
                 if (sidePlanner == null) {
                     svc.overlay.agentText("The current AI provider cannot answer a separate question right now.", 3500)
                     continue
@@ -855,8 +861,11 @@ class Agent(private val svc: AgentService) {
                 taskRunning = false
             }
             svc.overlay.state(AgentState.DONE)
-            delay(160)
-            if (!busy && reply == null) enterFollowUpIfSmart()
+            if (queuedRequests.isNotEmpty()) startNextInQueue(ok = completed, showsAnswer = false)
+            else {
+                delay(160)
+                if (!busy && reply == null) enterFollowUpIfSmart()
+            }
         }
     }
 
@@ -943,8 +952,11 @@ class Agent(private val svc: AgentService) {
                 sayTaskProgress("எல்லா படிகளும் முடிந்துவிட்டன.",
                     "All steps are complete.", announceNow = true)
             }
-            delay(160)
-            if (!busy && reply == null) enterFollowUpIfSmart()
+            if (queuedRequests.isNotEmpty()) startNextInQueue(ok = true, showsAnswer = false)
+            else {
+                delay(160)
+                if (!busy && reply == null) enterFollowUpIfSmart()
+            }
         }
     }
 
