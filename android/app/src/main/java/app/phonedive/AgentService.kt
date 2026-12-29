@@ -105,6 +105,7 @@ class AgentService : AccessibilityService(), Voice.Listener {
             "Opened $label."
         }.getOrElse { error ->
             L.w(TAG, "built-in tool launch failed ($label): ${error.message}")
+            overlay.agentText("Could not open $label: ${error.message ?: error.javaClass.simpleName}", 4000)
             "Could not open $label: ${error.message ?: error.javaClass.simpleName}"
         }
     }
@@ -431,19 +432,6 @@ class AgentService : AccessibilityService(), Voice.Listener {
                 voice.stop()
                 overlay.state(AgentState.IDLE)
             }
-        }
-    }
-
-    /** Opens a first-party JARVIS utility directly from voice or AI tool calls. */
-    fun openBuiltInTool(tool: JarvisBuiltInTool) {
-        val target = when (tool) {
-            JarvisBuiltInTool.CAMERA_VISION -> CameraVisionActivity::class.java
-            JarvisBuiltInTool.FILE_HUB -> FileHubActivity::class.java
-        }
-        runCatching {
-            startActivity(Intent(this, target).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        }.onFailure { error ->
-            overlay.agentText("Could not open ${tool.name.lowercase().replace('_', ' ')}: ${error.message ?: "unknown error"}", 4500)
         }
     }
 
