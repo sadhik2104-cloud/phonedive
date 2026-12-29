@@ -88,6 +88,27 @@ class AgentService : AccessibilityService(), Voice.Listener {
             .maxByOrNull { it.layer }?.root?.packageName?.toString() ?: root
     }
 
+    /** Launch PhoneDive's native tools from voice, AI tool calls, or task commands. */
+    fun openBuiltInTool(tool: JarvisBuiltInTool): String {
+        val target = when (tool) {
+            JarvisBuiltInTool.CAMERA_VISION -> CameraVisionActivity::class.java
+            JarvisBuiltInTool.FILE_HUB -> FileHubActivity::class.java
+        }
+        val label = when (tool) {
+            JarvisBuiltInTool.CAMERA_VISION -> "JARVIS Live Camera"
+            JarvisBuiltInTool.FILE_HUB -> "JARVIS File Hub"
+        }
+        return runCatching {
+            startActivity(Intent(this, target).addFlags(
+                Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            ))
+            "Opened $label."
+        }.getOrElse { error ->
+            L.w(TAG, "built-in tool launch failed ($label): ${error.message}")
+            "Could not open $label: ${error.message ?: error.javaClass.simpleName}"
+        }
+    }
+
     fun isDeviceInteractiveAndUnlocked(): Boolean {
         val km = getSystemService(android.app.KeyguardManager::class.java)
         val pm = getSystemService(android.os.PowerManager::class.java)
