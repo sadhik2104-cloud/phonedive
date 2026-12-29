@@ -535,15 +535,7 @@ class AgentService : AccessibilityService(), Voice.Listener {
     }
 
     override fun onSpeech(text: String, final: Boolean, nearField: Boolean) {
-        // In wake standby, ignore all speech unless the utterance begins with the exact wake phrase.
-        if (prefs.micMode == "wake" && wakeAsrActive && !agent.busy && !agent.waiting) {
-            if (!final) return
-            val command = WakePhrase.extractCommand(text) ?: return
-            L.i(TAG, "Hey Nova recognized; starting SADHIK JARVIS")
-            overlay.userText("Hey Nova")
-            onWakeWordDetected(command)
-            return
-        }
+        // Legacy Hey Nova standby has been removed; voice input is only started explicitly.
         agent.onSpeech(text, final, nearField)
     }
 
