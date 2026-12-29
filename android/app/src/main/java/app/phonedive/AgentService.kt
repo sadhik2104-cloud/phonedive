@@ -432,23 +432,8 @@ class AgentService : AccessibilityService(), Voice.Listener {
      * Wake recognition uses Android SpeechRecognizer with its offline preference enabled;
      * unlike a dedicated acoustic model, this may use more battery and depends on the device speech service.
      */
-    fun armWakeIfEnabled() {
-        if (!sessionOn || prefs.micMode != "wake" || agent.busy || agent.waiting ||
-            memory.isRecording || wakeGreetingActive || voice.listening) return
-        if (agent.liveClient?.micStreaming == true) return
-        val assistant = PhoneDiveVoiceInteractionService.instance
-        if (assistant != null) {
-            wake.stop()
-            wakeAsrActive = false
-            assistant.startNovaListener()
-            overlay.state(AgentState.WAKE)
-            return
-        }
-        wake.stop()
-        wakeAsrActive = true
-        voice.start(oneShot = false)
-        overlay.state(AgentState.WAKE)
-    }
+    /** Always-on wake-word monitoring is intentionally disabled to reduce battery use. */
+    fun armWakeIfEnabled() = Unit
 
     /** Wake invoked by Android's active default-assistant service. */
     fun onExternalWake(command: String = "") = onWakeWordDetected(command)
