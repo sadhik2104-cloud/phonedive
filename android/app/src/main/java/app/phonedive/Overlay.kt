@@ -612,10 +612,14 @@ class Overlay(private val svc: AgentService) {
     }
     val state get() = pending ?: pill.state
 
+    /** Live sessions are voice-only: never paint status or transcript text over the current app. */
+    private fun liveVoiceOnly(): Boolean = runCatching { svc.agent.liveClient != null }.getOrDefault(false)
+
     /** Short live status and answer bubbles; the overlay remains touch-transparent. */
     fun detail(text: String?) {
+        if (liveVoiceOnly()) return
         val message = text?.trim()?.takeIf { it.isNotEmpty() } ?: return
-        main.post { if (shown) canvasView.bubble(message.take(220), false, 2600L) }
+        main.post { if (shown && !liveVoiceOnly()) canvasView.bubble(message.take(220), false, 2600L) }
     }
     fun voiceActivity(speaking: Boolean) = main.post { pill.setVoiceSpeaking(speaking); canvasView.invalidate() }
     fun level(rms: Float) = main.post {
@@ -633,8 +637,9 @@ class Overlay(private val svc: AgentService) {
     /** Voice-only input: recognized commands are not displayed as transcript text. */
     fun userText(text: String) = Unit
     fun agentText(text: String, holdMs: Long = 5500) {
+        if (liveVoiceOnly()) return
         val message = text.trim().takeIf { it.isNotEmpty() } ?: return
-        main.post { if (shown) canvasView.bubble(message.take(900), false, holdMs.coerceIn(1200L, 15000L)) }
+        main.post { if (shown && !liveVoiceOnly()) canvasView.bubble(message.take(900), false, holdMs.coerceIn(1200L, 15000L)) }
     }
 
     // ---- Full-Screen Skydive Canvas (Expressive Pointer, Boxes, Arrows, Vector Ink, Status Capsule) ----
