@@ -3,9 +3,17 @@ package app.phonedive
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.graphics.ImageFormat
+import android.graphics.Matrix
+import android.graphics.Rect
+import android.graphics.YuvImage
 import android.net.Uri
 import android.os.Bundle
+import android.os.SystemClock
+import android.util.Base64
 import android.provider.Settings
 import android.view.Gravity
 import android.view.Surface
@@ -22,6 +30,7 @@ import androidx.core.content.ContextCompat
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.objects.ObjectDetection
 import com.google.mlkit.vision.objects.defaults.ObjectDetectorOptions
+import java.io.ByteArrayOutputStream
 import java.util.Locale
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -44,6 +53,8 @@ class CameraVisionActivity : ComponentActivity() {
     private var currentLensFront = false
     private var bindGeneration = 0
     private var bindingInProgress = false
+    private var lastCameraFrameEncodedAt = 0L
+    private var lastDetectionStartedAt = 0L
     private val processing = AtomicBoolean(false)
     private val detectorDelegate = lazy(LazyThreadSafetyMode.NONE) {
         val options = ObjectDetectorOptions.Builder()
@@ -78,7 +89,8 @@ class CameraVisionActivity : ComponentActivity() {
                 }
             }
         }
-        if (hasCameraPermission()) bindCamera() else permissionRequest.launch(Manifest.permission.CAMERA)
+        if (!hasCameraPermission()) permissionRequest.launch(Manifest.permission.CAMERA)
+        else status.text = "Camera ready. Starting live preview…"
     }
 
     private fun hasCameraPermission(): Boolean =
@@ -187,17 +199,30 @@ class CameraVisionActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        AgentService.instance?.setLiveCameraActive(true)
         if (!hasCameraPermission()) {
             if (::retryButton.isInitialized) showPermissionHelp()
         } else {
             ensureVoiceSession()
-            // CameraX can retain a provider after Activity pause while its preview use case
-            // has been detached. Rebind when the preview is not actually streaming.
-            if (::preview.isInitialized &&
-                preview.previewStreamState.value != PreviewView.StreamState.STREAMING &&
-                !bindingInProgress
-            ) bindCamera()
+            // Wait until PreviewView is attached before binding CameraX. This avoids a stale
+            // SurfaceProvider after returning from permission dialogs or another Activity.
+            if (::preview.isInitialized) preview.post {
+                if (!isFinishing && !isDestroyed && preview.windowToken != null && !bindingInProgress) {
+                    bindCamera()
+                }
+            }
         }
+    }
+
+    override fun onPause() {
+        AgentService.instance?.setLiveCameraActive(false)
+        bindGeneration++
+        bindingInProgress = false
+        runCatching { analysisUseCase?.clearAnalyzer() }
+        analysisUseCase = null
+        runCatching { cameraProvider?.unbindAll() }
+        cameraProvider = null
+        super.onPause()
     }
 
     /** Opening the native camera by voice or tap is an explicit request for hands-free JARVIS too. */
@@ -234,7 +259,10 @@ class CameraVisionActivity : ComponentActivity() {
             return
         }
         future.addListener({
-            if (generation != bindGeneration || isFinishing || isDestroyed) return@addListener
+            if (generation != bindGeneration || isFinishing || isDestroyed) {
+                if (generation == bindGeneration) bindingInProgress = false
+                return@addListener
+            }
             try {
                 val provider = future.get()
                 cameraProvider = provider
@@ -302,10 +330,22 @@ class CameraVisionActivity : ComponentActivity() {
 
     private fun analyseFrame(proxy: androidx.camera.core.ImageProxy) {
         val mediaImage = proxy.image
-        if (mediaImage == null || !processing.compareAndSet(false, true)) {
+        if (mediaImage == null) {
             proxy.close()
             return
         }
+
+        // Keep one compact live frame per second for direct multimodal questions.
+        updateLatestCameraFrame(proxy)
+
+        // Camera preview remains at the camera's native frame rate. Object inference is
+        // deliberately capped to reduce CPU/thermal load on mid-range phones.
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastDetectionStartedAt < 180L || !processing.compareAndSet(false, true)) {
+            proxy.close()
+            return
+        }
+        lastDetectionStartedAt = now
         try {
             detector.process(InputImage.fromMediaImage(mediaImage, proxy.imageInfo.rotationDegrees))
                 .addOnSuccessListener { detected ->
@@ -346,11 +386,79 @@ class CameraVisionActivity : ComponentActivity() {
         }
     }
 
+    /** Converts CameraX YUV_420_888 into a rotated, bounded JPEG for the vision model. */
+    private fun updateLatestCameraFrame(proxy: androidx.camera.core.ImageProxy) {
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastCameraFrameEncodedAt < 900L) return
+        lastCameraFrameEncodedAt = now
+        val encoded = runCatching { encodeCameraFrame(proxy) }
+            .onFailure { L.w("CameraVision", "Could not encode live camera frame: ${it.message}") }
+            .getOrNull() ?: return
+        AgentService.instance?.updateLiveCameraFrame(encoded)
+    }
+
+    private fun encodeCameraFrame(proxy: androidx.camera.core.ImageProxy): String? {
+        val width = proxy.width
+        val height = proxy.height
+        if (width <= 0 || height <= 0 || width % 2 != 0 || height % 2 != 0) return null
+        val planes = proxy.planes
+        if (planes.size < 3) return null
+        val yPlane = planes[0]
+        val uPlane = planes[1]
+        val vPlane = planes[2]
+        val yBuffer = yPlane.buffer.duplicate()
+        val uBuffer = uPlane.buffer.duplicate()
+        val vBuffer = vPlane.buffer.duplicate()
+        val nv21 = ByteArray(width * height * 3 / 2)
+        var output = 0
+
+        for (row in 0 until height) {
+            val rowStart = row * yPlane.rowStride
+            for (column in 0 until width) {
+                nv21[output++] = yBuffer.get(rowStart + column * yPlane.pixelStride)
+            }
+        }
+        for (row in 0 until height / 2) {
+            for (column in 0 until width / 2) {
+                val vIndex = row * vPlane.rowStride + column * vPlane.pixelStride
+                val uIndex = row * uPlane.rowStride + column * uPlane.pixelStride
+                nv21[output++] = vBuffer.get(vIndex)
+                nv21[output++] = uBuffer.get(uIndex)
+            }
+        }
+
+        val jpegBytes = ByteArrayOutputStream()
+        val converted = YuvImage(nv21, ImageFormat.NV21, width, height, null)
+            .compressToJpeg(Rect(0, 0, width, height), 82, jpegBytes)
+        if (!converted) return null
+        val decoded = BitmapFactory.decodeByteArray(jpegBytes.toByteArray(), 0, jpegBytes.size()) ?: return null
+        val rotation = proxy.imageInfo.rotationDegrees
+        val rotated = if (rotation != 0) {
+            Bitmap.createBitmap(
+                decoded, 0, 0, decoded.width, decoded.height,
+                Matrix().apply { postRotate(rotation.toFloat()) }, true
+            ).also { if (it !== decoded) decoded.recycle() }
+        } else decoded
+        val scale = minOf(1f, 960f / maxOf(rotated.width, rotated.height))
+        val scaled = if (scale < 1f) {
+            Bitmap.createScaledBitmap(
+                rotated,
+                (rotated.width * scale).toInt().coerceAtLeast(1),
+                (rotated.height * scale).toInt().coerceAtLeast(1),
+                true
+            ).also { if (it !== rotated) rotated.recycle() }
+        } else rotated
+        val finalJpeg = ByteArrayOutputStream()
+        scaled.compress(Bitmap.CompressFormat.JPEG, 78, finalJpeg)
+        scaled.recycle()
+        return Base64.encodeToString(finalJpeg.toByteArray(), Base64.NO_WRAP)
+    }
+
     private fun askJarvis() {
         val service = AgentService.instance
         if (service == null || !service.askAboutCameraPreview()) {
-            status.text = "JARVIS session is not ready."
-            results.text = "Open the main JARVIS screen, enable its Accessibility service and configure an AI provider, then try again."
+            status.text = "Live camera frame is not ready."
+            results.text = "Wait until CAMERA ACTIVE appears, then ask again. Also confirm that a vision-capable AI provider is configured."
             if (service == null) {
                 startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP))
             }
@@ -367,6 +475,7 @@ class CameraVisionActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        AgentService.instance?.setLiveCameraActive(false)
         bindGeneration++
         bindingInProgress = false
         runCatching { analysisUseCase?.clearAnalyzer() }
