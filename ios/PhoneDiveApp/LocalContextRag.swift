@@ -45,7 +45,7 @@ enum LocalContextRag {
 
         var result = ""
         for (document, _) in ranked.prefix(limit) {
-            let line = "- [\(document.source)] \(document.text.split(whereSeparator: \\.isWhitespace).joined(separator: " "))\n"
+            let line = "- [\(document.source)] \(document.text.split(whereSeparator: \.isWhitespace).joined(separator: " "))\n"
             guard result.count + line.count <= maxCharacters else { continue }
             result += line
         }
