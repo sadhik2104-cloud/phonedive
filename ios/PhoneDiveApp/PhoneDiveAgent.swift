@@ -979,6 +979,30 @@ final class PhoneDiveAgent {
 
             if !obs.appHint.isEmpty { task.lastAppHint = obs.appHint }
             let note = memory.noteFor(appName: obs.appHint)
+            var localDocuments: [LocalContextDocument] = []
+            prefs.personalMemory
+                .components(separatedBy: CharacterSet.newlines.union(.punctuationCharacters))
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { $0.count >= 8 }
+                .enumerated()
+                .forEach { index, text in
+                    localDocuments.append(LocalContextDocument(id: "profile-\(index)", source: "personal profile", text: text))
+                }
+            for (app, noteText) in memory.appNotes {
+                localDocuments.append(LocalContextDocument(id: "note-\(app)", source: "app note: \(app)", text: noteText))
+            }
+            for macro in memory.macros {
+                localDocuments.append(LocalContextDocument(
+                    id: "routine-\(macro.id.uuidString)",
+                    source: "saved routine",
+                    text: "\(macro.name) \(macro.trigger)"
+                ))
+            }
+            let retrievedContext = [
+                LocalContextRag.retrieve(query: task.text, documents: localDocuments),
+                conversation.relevantContext(query: task.text)
+            ].filter { !$0.isEmpty }.joined(separator: "\n")
+            let adaptiveGuidance = DynamicPersonalityAdapter.guidance(for: task.text, enabled: prefs.affectiveAdaptationEnabled)
             let useThinking = AdaptiveThinking.shouldThink(
                 mode: prefs.thinkingMode.rawValue,
                 turnNumber: turnNum,
@@ -989,7 +1013,15 @@ final class PhoneDiveAgent {
             if useThinking {
                 appendLog("turn \(turnNum): adaptive thinking=on (stuck=\(task.stuck), elems=\(obs.elements.count))")
             }
-            let promptText = Prompt.turn(task: task, obs: obs, turnNumber: turnNum, appNote: note, conversation: conversation.promptBlock())
+            let promptText = Prompt.turn(
+                task: task,
+                obs: obs,
+                turnNumber: turnNum,
+                appNote: note,
+                conversation: conversation.promptBlock(),
+                retrievedContext: retrievedContext,
+                adaptiveGuidance: adaptiveGuidance
+            )
             let turn = PlannerTurn(
                 taskID: task.id,
                 system: Prompt.systemPrompt(for: prefs.provider, languageMode: prefs.languageMode),
