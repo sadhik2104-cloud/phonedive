@@ -59,7 +59,7 @@ struct ConversationMemory: Sendable {
     func relevantContext(query: String) -> String {
         let documents = turns.enumerated().map { index, turn in
             LocalContextDocument(
-                id: "turn-\\(index)-\\(Int(turn.at.timeIntervalSince1970))",
+                id: "turn-\(index)-\(Int(turn.at.timeIntervalSince1970))",
                 source: "recent conversation",
                 text: [turn.userText, turn.appHint, turn.summary, turn.agentMessage ?? ""]
                     .filter { !$0.isEmpty }.joined(separator: " | ")
