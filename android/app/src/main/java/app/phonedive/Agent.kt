@@ -218,6 +218,8 @@ class Agent(private val svc: AgentService) {
     fun onSpeechStart() {
         earlyMediaCommand = null
         earlyMediaCommandText = null
+        earlySpotifyQuery = null
+        earlySpotifySince = 0L
         if (!busy && reply == null) svc.overlay.state(AgentState.HEARING)
         // Prefetch only the accessibility tree while the user speaks. Screenshot capture is
         // deferred until the final request proves it needs visual understanding.
@@ -259,6 +261,18 @@ class Agent(private val svc: AgentService) {
             // A task starts on the final text only. Partial text changes while the user speaks.
             if (reply == null && !busy && nearField) {
                 earlyOpen(text)
+                // Start the Spotify search as soon as a stable artist/title appears in speech,
+                // while the utterance is still being finalized. Final routing selects and verifies playback.
+                SpotifyVoiceCommand.parse(text)?.let { query ->
+                    val now = SystemClock.uptimeMillis()
+                    if (query != earlySpotifyQuery) {
+                        earlySpotifyQuery = query
+                        earlySpotifySince = now
+                    } else if (earlySpotifyOpenedQuery != query && now - earlySpotifySince >= 180L) {
+                        val opened = Teleport.openSpotifySearch(svc, query)
+                        if (opened.ok) earlySpotifyOpenedQuery = query
+                    }
+                }
                 // Do not let a speculative screen capture compete with a command that can
                 // be handled locally (open app, Android shortcut, or instant control).
                 val isFastCommand = QuickCommandMatcher.match(text) != null ||
@@ -521,6 +535,13 @@ class Agent(private val svc: AgentService) {
                 answerCameraFrame(frame, trimmed)
                 return
             }
+        }
+
+        // Spotify playback is deterministic and must bypass Live/LLM planning.
+        SpotifyVoiceCommand.parse(trimmed)?.let { query ->
+            log("spotify fast route: $query")
+            runInstant(listOf("spotify ${Observation.quote(query)}"))
+            return
         }
 
         // If a Live session (Skydive / Gemini Live / OpenAI Realtime) is running and user typed a request, route straight into it.
@@ -1053,7 +1074,11 @@ class Agent(private val svc: AgentService) {
                         svc.executor.run(cmd, currentObs)
                     }
                     log("instant ${cmd.raw} -> ${out.note} in ${SystemClock.uptimeMillis() - t0} ms")
-                    if (!out.ok) svc.overlay.agentText(out.note, 2500)
+                    if (cmd.verb == "spotify") {
+                        speakSpotifyOutcome(cmd.text.orEmpty(), out)
+                    } else if (!out.ok) {
+                        svc.overlay.agentText(out.note, 2500)
+                    }
                 }
             } finally {
                 taskRunning = false
@@ -1068,6 +1093,26 @@ class Agent(private val svc: AgentService) {
                 delay(160)
                 if (!busy && reply == null) enterFollowUpIfSmart()
             }
+        }
+    }
+
+    /** Speaks only the verified Spotify playback result; mute Live input during TTS to prevent echo. */
+    private fun speakSpotifyOutcome(query: String, outcome: Outcome) {
+        val message = if (outcome.ok) {
+            "Spotify-la $query play aaguthu."
+        } else {
+            "Spotify-la play panna mudiyala. ${outcome.note}"
+        }
+        val live = liveClient
+        if (live != null) {
+            live.setMicActive(false)
+            svc.voice.say(message, force = true) {
+                if (liveClient === live && prefs.micMode != "type") live.setMicActive(true)
+            }
+        } else if (prefs.speakReplies) {
+            svc.voice.say(message, force = true)
+        } else {
+            svc.overlay.agentText(message, 3000L)
         }
     }
 
@@ -1332,6 +1377,9 @@ class Agent(private val svc: AgentService) {
     private var lastProgressSpokenText = ""
     private var earlyMediaCommand: QuickCommand? = null
     private var earlyMediaCommandText: String? = null
+    private var earlySpotifyQuery: String? = null
+    private var earlySpotifySince = 0L
+    private var earlySpotifyOpenedQuery: String? = null
 
     /** Shows every task update; throttles only speech so progress remains visible in silent mode. */
     private fun sayTaskProgress(tamil: String, english: String, announceNow: Boolean = false) {
