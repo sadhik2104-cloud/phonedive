@@ -68,7 +68,7 @@ internal object SpotifyTrackSelector {
     fun firstSongRow(rows: List<SpotifyUiRow>, screenWidth: Int, screenHeight: Int): Int? {
         if (screenWidth <= 0 || screenHeight <= 0) return null
         val heading = rows.asSequence()
-            .filter { it.role == "text" && Words.norm(it.label) in setOf("song", "songs") }
+            .filter { it.role == "text" && Words.norm(it.label) in setOf("song", "songs", "பாடல்கள்", "اغاني", "canciones") }
             .minByOrNull { it.top } ?: return null
         return rows.asSequence()
             .filter { row ->
