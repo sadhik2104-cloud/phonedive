@@ -1329,11 +1329,12 @@ class Agent(private val svc: AgentService) {
     private var earlyMediaCommand: QuickCommand? = null
     private var earlyMediaCommandText: String? = null
 
-    /** Speaks short task updates without echoing the user's command or exposing typed content. */
+    /** Shows every task update; throttles only speech so progress remains visible in silent mode. */
     private fun sayTaskProgress(tamil: String, english: String, announceNow: Boolean = false) {
-        if (!prefs.speakReplies) return
         val message = if (VoiceLanguages.iso639Code(prefs.languageMode) == "ta" ||
             prefs.languageMode == VoiceLanguages.AUTO_CODE) tamil else english
+        svc.overlay.detail(message)
+        if (!prefs.speakReplies) return
         val now = SystemClock.uptimeMillis()
         if (!announceNow) {
             if (svc.voice.tts.speaking) return
@@ -1341,7 +1342,6 @@ class Agent(private val svc: AgentService) {
         }
         lastProgressSpokenAt = now
         lastProgressSpokenText = message
-        svc.overlay.detail(message)
         svc.voice.say(message)
     }
 
