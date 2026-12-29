@@ -218,6 +218,16 @@ final class PhoneDivePrefs {
             defaults.set(languageMode, forKey: "language_mode")
         }
     }
+    /// Text-only response adaptation; no voice, face or biometric emotion analysis.
+    var affectiveAdaptationEnabled: Bool {
+        get { defaults.object(forKey: "affective_adaptation") as? Bool ?? true }
+        set { defaults.set(newValue, forKey: "affective_adaptation") }
+    }
+    /// Personal profile is stored in iOS Keychain and is included only in an explicitly exported encrypted sync bundle.
+    var personalMemory: String {
+        get { Self.readKeychain(service: keychainService, account: "sync_profile") ?? "" }
+        set { setSecret("sync_profile", value: newValue) }
+    }
     /// The locale for speech recognition when the language is `auto`.
     var primaryLanguage: String { languageList.first ?? "en-US" }
     var sttEngine: SttEngine {
