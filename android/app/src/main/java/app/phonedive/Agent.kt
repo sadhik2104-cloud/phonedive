@@ -840,6 +840,7 @@ class Agent(private val svc: AgentService) {
         prefetch?.cancel(); prefetch = null
         taskRunning = true
         taskJob = scope.launch {
+            var quickActionOk = false
             try {
                 if (confirmQuestion == null) {
                     sayTaskProgress("சரி, அந்த செயலை இப்போ செய்கிறேன்.", "Okay, I'm doing that now.", announceNow = true)
@@ -853,6 +854,7 @@ class Agent(private val svc: AgentService) {
                 }
                 svc.overlay.state(AgentState.ACTING)
                 val out = block()
+                quickActionOk = out.ok
                 lastTaskSummary = out.note
                 log("quick action -> ${out.note}")
                 if (!out.ok) svc.overlay.agentText(out.note, 2500)
@@ -861,7 +863,7 @@ class Agent(private val svc: AgentService) {
                 taskRunning = false
             }
             svc.overlay.state(AgentState.DONE)
-            if (queuedRequests.isNotEmpty()) startNextInQueue(ok = completed, showsAnswer = false)
+            if (queuedRequests.isNotEmpty()) startNextInQueue(ok = quickActionOk, showsAnswer = false)
             else {
                 delay(160)
                 if (!busy && reply == null) enterFollowUpIfSmart()
