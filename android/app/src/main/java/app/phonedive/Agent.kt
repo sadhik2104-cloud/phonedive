@@ -394,6 +394,13 @@ class Agent(private val svc: AgentService) {
             if (handleQuickCommand(qc)) return
         }
 
+        // First-party JARVIS utilities must be routed before a Live model can treat them as ordinary app names.
+        JarvisBuiltInToolRouter.match(trimmed)?.let { builtIn ->
+            svc.openBuiltInTool(builtIn)
+            conversation.record(ConversationTurn(trimmed, "", "opened JARVIS ${builtIn.name.lowercase().replace('_', ' ')}"))
+            return
+        }
+
         // If a Live session (Skydive / Gemini Live / OpenAI Realtime) is running and user typed a request, route straight into it.
         if (liveClient != null && (prefs.provider == "skydive" || prefs.provider == "gemini_live" || prefs.provider == "openai_realtime")) {
             val activeLive = liveClient
@@ -1467,6 +1474,15 @@ class Agent(private val svc: AgentService) {
                 task.log += "draw -> stroked"
                 return null
             }
+        }
+
+        // Native JARVIS utilities are handled locally rather than sent to the Android app launcher.
+        JarvisBuiltInToolRouter.match(cmd.raw)?.let { builtIn ->
+            svc.openBuiltInTool(builtIn)
+            task.log += "${cmd.raw} -> opened JARVIS ${builtIn.name.lowercase().replace('_', ' ')}"
+            task.lookNext = true
+            taskJournal.checkpoint(task, "verification_required")
+            return End.CONTINUE
         }
 
         // Device action: run safety check first unless YOLO mode is active.
