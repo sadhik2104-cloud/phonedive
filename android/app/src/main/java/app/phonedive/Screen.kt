@@ -683,6 +683,14 @@ sealed interface ExecutionHealthVerdict {
 }
 
 object ExecutionHealthGate {
+    fun screenReady(
+        accessibilityConnected: Boolean,
+        activeRootPresent: Boolean,
+        applicationWindowRootPresent: Boolean,
+        projectionActive: Boolean,
+    ): Boolean = accessibilityConnected &&
+        (activeRootPresent || applicationWindowRootPresent || projectionActive)
+
     fun check(
         screenReady: Boolean,
         inputReady: Boolean,
