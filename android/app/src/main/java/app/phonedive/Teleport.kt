@@ -9,10 +9,83 @@ import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
 import android.provider.AlarmClock
+import android.provider.MediaStore
 import android.provider.CalendarContract
 import android.provider.Settings
 import android.provider.Telephony
 import android.view.KeyEvent
+
+/**
+ * Deterministically extracts a Spotify play request before it reaches a cloud/live planner.
+ * Artist-style requests are normalized to a Songs search so the first matching track can be selected.
+ */
+internal object SpotifyVoiceCommand {
+    private val patterns = listOf(
+        Regex("""^(?:hey )?(?:go to |open )?spotify(?: app)? and play (.+)$"""),
+        Regex("""^(?:play|watch) (.+?) (?:on|in) spotify$"""),
+        Regex("""^(?:hey )?spotify(?: app)?(?: kku| ku| la)?(?: poi| po)? (.+?) (?:song|songs|paatu|paattu) play (?:pannu|pannunga|pannidu|panne|pannunu|panunga)$"""),
+        Regex("""^(?:hey )?spotify(?: app)?(?: kku| ku| la)?(?: poi| po)? (.+?) play (?:pannu|pannunga|pannidu|panne|pannunu|panunga)$"""),
+        Regex("""^(?:hey )?spotify(?: app)?(?: la)? (.+?) (?:song|songs)? play (?:pannu|pannunga|pannidu|panne|pannunu|panunga)$"""),
+        Regex("""^(.+?) spotify(?: la)? play (?:pannu|pannunga|pannidu|panne|pannunu|panunga)$"""),
+    )
+
+    fun parse(raw: String): String? {
+        val normalized = Words.norm(LocalTools.arabicDigitsToLatin(raw))
+        if (!normalized.contains("spotify")) return null
+        val captured = patterns.firstNotNullOfOrNull { it.matchEntire(normalized)?.groupValues?.getOrNull(1) }
+            ?.trim()?.replace(Regex("\\s+"), " ")
+            ?.takeIf { it.length in 2..120 } ?: return null
+        val query = when {
+            captured.endsWith(" song") -> captured.removeSuffix(" song") + " songs"
+            captured.endsWith(" songs") -> captured
+            else -> "$captured songs"
+        }
+        return query.takeIf { it.length <= 140 }
+    }
+}
+
+/** A small, testable projection of visible Spotify accessibility rows. */
+internal data class SpotifyUiRow(
+    val id: Int,
+    val label: String,
+    val role: String,
+    val top: Int,
+    val bottom: Int,
+    val width: Int,
+    val height: Int,
+    val interactive: Boolean,
+    val editable: Boolean,
+)
+
+/** Only selects a real, wide song row below Spotify's Songs heading; never taps a random search result. */
+internal object SpotifyTrackSelector {
+    private val nonTrackLabels = setOf(
+        "play", "pause", "shuffle", "shuffle play", "more options", "like", "download",
+        "add to queue", "see all", "songs", "top result", "top results", "artists", "albums",
+        "playlists", "search", "home", "your library",
+    )
+
+    fun firstSongRow(rows: List<SpotifyUiRow>, screenWidth: Int, screenHeight: Int): Int? {
+        if (screenWidth <= 0 || screenHeight <= 0) return null
+        val heading = rows.asSequence()
+            .filter { it.role == "text" && Words.norm(it.label) in setOf("song", "songs") }
+            .minByOrNull { it.top } ?: return null
+        return rows.asSequence()
+            .filter { row ->
+                val label = Words.norm(row.label)
+                row.id > 0 && row.interactive && !row.editable && row.role != "text" &&
+                    row.top >= heading.bottom - 4 &&
+                    row.bottom > heading.bottom &&
+                    row.top < screenHeight * 0.88 &&
+                    row.width >= screenWidth * 0.55 &&
+                    row.height in (screenHeight * 0.015).toInt().coerceAtLeast(24)..(screenHeight * 0.16).toInt() &&
+                    label.length >= 3 && label !in nonTrackLabels &&
+                    nonTrackLabels.none { label.startsWith("$it ") }
+            }
+            .sortedWith(compareBy<SpotifyUiRow> { it.top }.thenByDescending { it.width })
+            .firstOrNull()?.id
+    }
+}
 
 /**
  * Android Intent Teleportation Engine (10x-30x faster than tapping UI).
@@ -82,6 +155,19 @@ object Teleport {
         val res = launch(ctx, intent, if (navigate) "navigating to $query" else "searched Maps for $query")
         if (res.ok) return res
         return launch(ctx, Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=$q")), "searched Maps for $query")
+    }
+
+    /** Opens Spotify's native search URI directly; no browser, planner or generic app-search path. */
+    fun openSpotifySearch(ctx: Context, query: String): Outcome {
+        val clean = query.trim()
+        if (clean.isEmpty()) return Outcome(false, "Spotify search needs a song or artist.")
+        return launch(
+            ctx,
+            Intent(Intent.ACTION_VIEW, Uri.parse("spotify:search:${Uri.encode(clean)}"))
+                .setPackage("com.spotify.music")
+                .putExtra(Intent.EXTRA_REFERRER, Uri.parse("android-app://${ctx.packageName}")),
+            "opened Spotify search for $clean",
+        )
     }
 
     fun youtubeSearch(ctx: Context, query: String): Outcome {
@@ -327,6 +413,9 @@ object Teleport {
         navRx.matchEntire(norm)?.let { m ->
             val q = m.groupValues[1].trim()
             if (q.length >= 2 && !hasExtra) return TeleportMatch("navigate ${Observation.quote(q)}", true)
+        }
+        SpotifyVoiceCommand.parse(rawText)?.let { q ->
+            return TeleportMatch("spotify ${Observation.quote(q)}", true)
         }
         ytOpenRx.matchEntire(norm)?.let {
             return TeleportMatch("yt_home", true)
