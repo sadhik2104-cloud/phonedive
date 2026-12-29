@@ -81,7 +81,7 @@ class ModelPromptsTest {
             val prompt = ModelPrompts.systemPrompt(profile, languageMode = "en", quietAfterActions = true)
             for (cue in requiredCues) assertTrue("$profile missing voice cue: $cue", prompt.contains(cue, ignoreCase = true))
             assertTrue(prompt.contains("visible transcript text"))
-            assertTrue(prompt.contains("quiet phone actions"))
+            assertTrue(prompt.contains("silent phone actions"))
         }
         val standard = ModelPrompts.systemPrompt(ModelPromptProfile.CHATGPT, languageMode = "en")
         assertFalse(standard.contains("Natural Human-Like Live Voice"))
