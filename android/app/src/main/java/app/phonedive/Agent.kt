@@ -403,11 +403,20 @@ class Agent(private val svc: AgentService) {
                     if (answer.isBlank()) {
                         svc.overlay.agentText("I couldn't produce an answer. The active task is still running.", 3000)
                     } else {
-                        conversation.record(ConversationTurn(nextQuestion, answer, "answered while phone task continued"))
+                        conversation.record(ConversationTurn(
+                            userText = nextQuestion,
+                            app = "JARVIS side-answer",
+                            summary = "answered while phone task continued",
+                            agentMessage = answer,
+                        ))
                         svc.overlay.agentText(answer, 10_000)
                         val spoken = CompletableDeferred<Unit>()
                         svc.voice.say(answer, force = true) { spoken.complete(Unit) }
                         withTimeoutOrNull(45_000L) { spoken.await() }
+                        // Voice.say() uses a completion callback here, so restart recognition explicitly.
+                        if (busy && liveClient == null && prefs.micMode != "type" && !svc.voice.listening) {
+                            svc.voice.start(oneShot = false)
+                        }
                     }
                 } catch (e: CancellationException) {
                     throw e
@@ -1036,12 +1045,15 @@ class Agent(private val svc: AgentService) {
                 startNextInQueue(ok = true, showsAnswer = false)
                 delay(160)
                 if (!busy && reply == null) enterFollowUpIfSmart()
-            } else if (prefs.micMode == "wake" && svc.sessionOn) {
-                svc.armWakeIfEnabled()
-            } else if (prefs.micMode == "live" && svc.sessionOn && !svc.voice.listening) {
-                svc.voice.start(oneShot = false)
             } else {
-                svc.overlay.state(restState())
+                startNextInQueue(ok = false, showsAnswer = false)
+                if (prefs.micMode == "wake" && svc.sessionOn) {
+                    svc.armWakeIfEnabled()
+                } else if (prefs.micMode == "live" && svc.sessionOn && !svc.voice.listening) {
+                    svc.voice.start(oneShot = false)
+                } else {
+                    svc.overlay.state(restState())
+                }
             }
         }
     }

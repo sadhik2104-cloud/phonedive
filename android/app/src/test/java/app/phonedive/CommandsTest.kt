@@ -101,9 +101,10 @@ class CommandsTest {
         assertEquals(QuickCommand.CloseApp, QuickCommandMatcher.match("previous app la clear pannu"))
 
         // The native JARVIS live-camera route is distinct from the manufacturer's Camera app.
-        assertEquals(JarvisBuiltInTool.CAMERA_VISION, JarvisBuiltInToolRouter.match("open camera"))
+        assertEquals(JarvisBuiltInTool.CAMERA_VISION, JarvisBuiltInToolRouter.match("camera vision"))
         assertEquals(JarvisBuiltInTool.CAMERA_VISION, JarvisBuiltInToolRouter.match("camera start pannu"))
         assertEquals(JarvisBuiltInTool.CAMERA_VISION, JarvisBuiltInToolRouter.match("open live camera"))
+        assertNull(JarvisBuiltInToolRouter.match("open camera"))
 
         // A plain "stop" still means stop the active JARVIS task.
         assertEquals(QuickCommand.Stop, QuickCommandMatcher.match("stop"))
