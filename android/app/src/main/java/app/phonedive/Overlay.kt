@@ -612,23 +612,32 @@ class Overlay(private val svc: AgentService) {
     }
     val state get() = pending ?: pill.state
 
-    /** Transcript/status text is intentionally hidden; the NOVA orb is the only persistent overlay. */
-    fun detail(text: String?) = Unit
+    /** Short live status and answer bubbles; the overlay remains touch-transparent. */
+    fun detail(text: String?) {
+        val message = text?.trim()?.takeIf { it.isNotEmpty() } ?: return
+        main.post { if (shown) canvasView.bubble(message.take(220), false, 2600L) }
+    }
     fun voiceActivity(speaking: Boolean) = main.post { pill.setVoiceSpeaking(speaking); canvasView.invalidate() }
     fun level(rms: Float) = main.post {
         pill.target = if (rms > 1f) ((rms + 2f) / 12f).coerceIn(0f, 1f) else rms.coerceIn(0f, 1f)
         canvasView.invalidate()
     }
-    /** Pointer artwork is disabled; device actions still execute through AccessibilityService. */
+    /** Pointer artwork and touch ripples are intentionally hidden; accessibility gestures still run. */
     fun cursorTo(x: Float, y: Float, press: Boolean = false) = Unit
-    fun ripple(x: Float, y: Float) = main.post { canvasView.ripple(x, y) }
+    fun ripple(x: Float, y: Float) = Unit
     fun mark(x: Float, y: Float, label: String?) = main.post { canvasView.mark(x, y, label) }
     fun box(rect: Rect, label: String?) = main.post { canvasView.box(rect, label) }
     fun arrow(x1: Float, y1: Float, x2: Float, y2: Float, label: String?) = main.post { canvasView.arrow(x1, y1, x2, y2, label) }
     fun inkStroke(colorName: String, widthDp: Float, pts: FloatArray) = main.post { canvasView.ink(colorName, widthDp, pts) }
     fun clearMarks() = main.post { canvasView.clearMarks() }
-    fun userText(text: String) = Unit
-    fun agentText(text: String, holdMs: Long = 5500) = Unit
+    fun userText(text: String) {
+        val message = text.trim().takeIf { it.isNotEmpty() } ?: return
+        main.post { if (shown) canvasView.bubble(message.take(220), true, 2600L) }
+    }
+    fun agentText(text: String, holdMs: Long = 5500) {
+        val message = text.trim().takeIf { it.isNotEmpty() } ?: return
+        main.post { if (shown) canvasView.bubble(message.take(900), false, holdMs.coerceIn(1200L, 15000L)) }
+    }
 
     // ---- Full-Screen Skydive Canvas (Expressive Pointer, Boxes, Arrows, Vector Ink, Status Capsule) ----
 
