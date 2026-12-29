@@ -9,7 +9,7 @@ object JarvisBuiltInToolRouter {
         val phrase = Words.norm(raw.trim())
             .replace(Regex("^(open|launch|start)\\s+"), "")
             .trim()
-            .removeSurrounding("\\\"")
+            .removeSurrounding("\"")
             .removeSurrounding("'")
             .trim()
         return when (phrase) {
