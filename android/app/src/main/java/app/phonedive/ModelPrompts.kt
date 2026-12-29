@@ -25,7 +25,7 @@ enum class ModelPromptProfile(val id: String) {
  */
 object ModelPrompts {
 
-    internal const val LIVE_VOCAL_EXPRESSION_RULES = """
+    internal val LIVE_VOCAL_EXPRESSION_RULES = """
     # Natural Human-Like Live Voice
     - Speak as a present, attentive conversational partner: use natural sentence rhythm, varied intonation, gentle emphasis, short pauses and relaxed turn-taking instead of a flat announcement voice.
     - Match vocal tone to the moment: warm and happy for good news; lively excitement for genuinely exciting events; curious and interested when exploring; calm reassurance when the user is stressed; gentle empathy for difficult news; thoughtful seriousness for important matters; respectful firmness for boundaries; and light playfulness for harmless jokes.
