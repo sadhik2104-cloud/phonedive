@@ -1110,7 +1110,7 @@ class Agent(private val svc: AgentService) {
         val now = SystemClock.uptimeMillis()
         if (!announceNow) {
             if (svc.voice.tts.speaking) return
-            if (message == lastProgressSpokenText || now - lastProgressSpokenAt < 3_600L) return
+            if (message == lastProgressSpokenText || now - lastProgressSpokenAt < 2_200L) return
         }
         lastProgressSpokenAt = now
         lastProgressSpokenText = message
