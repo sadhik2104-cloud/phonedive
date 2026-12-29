@@ -17,7 +17,7 @@ class LocalContextRagTest {
     }
 
     @Test fun emptyOrUnmatchedQueryReturnsNoContext() {
-        val docs = listOf(ContextDocument("one", "note", "Honda Unicorn")),
+        val docs = listOf(ContextDocument("one", "note", "Honda Unicorn"))
         assertTrue(LocalContextRag.retrieve("", docs).isEmpty())
         assertTrue(LocalContextRag.retrieve("deep ocean chemistry", docs).isEmpty())
     }
