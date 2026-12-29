@@ -199,7 +199,6 @@ class CameraVisionActivity : ComponentActivity() {
             return
         }
         bindingInProgress = true
-        bindingCamera = true
         val generation = ++bindGeneration
         retryButton.isEnabled = false
         lensButton.isEnabled = false
