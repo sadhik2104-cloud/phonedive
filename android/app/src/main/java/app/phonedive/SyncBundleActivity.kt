@@ -125,12 +125,13 @@ class SyncBundleActivity : ComponentActivity() {
     }
 
     private fun buildPayload() = org.json.JSONObject().apply {
-        put("version", 1)
-        put("personal_memory", AgentService.instance?.memory?.personalMemory() ?: Memory(this@SyncBundleActivity, Prefs(this@SyncBundleActivity)).personalMemory())
-        put("app_notes", org.json.JSONObject().apply {
-            Memory(this@SyncBundleActivity, Prefs(this@SyncBundleActivity)).allAppNotes().forEach { (key, value) -> put(key, value) }
-        })
         val prefs = Prefs(this@SyncBundleActivity)
+        val memory = AgentService.instance?.memory ?: Memory(this@SyncBundleActivity, prefs)
+        put("version", 1)
+        put("personal_memory", memory.personalMemory())
+        put("app_notes", org.json.JSONObject().apply {
+            memory.allAppNotes().forEach { (key, value) -> put(key, value) }
+        })
         put("response_style", prefs.responseStyle)
         put("response_length", prefs.responseLength)
         put("language_mode", prefs.languageMode)
