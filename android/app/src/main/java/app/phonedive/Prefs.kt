@@ -168,6 +168,8 @@ class Prefs(context: Context) {
     /** Natural spoken style and answer depth are applied to both live and turn-based AI prompts. */
     var responseStyle: String get() = str("response_style", "natural"); set(v) = put("response_style", v)
     var responseLength: String get() = str("response_length", "balanced"); set(v) = put("response_length", v)
+    /** Adapts wording to the current text request only; no voice/emotion biometrics are analysed. */
+    var affectiveAdaptationEnabled: Boolean get() = bool("affective_adaptation", true); set(v) = put("affective_adaptation", v)
     /** Android TTS speed; live neural provider speech also receives pace instructions. */
     var voiceSpeed: Float
         get() = int("voice_speed_percent", 120).coerceIn(85, 130) / 100f
