@@ -755,6 +755,12 @@ class GeminiLiveClient(
                 log += "paused before ${cmd.raw}: ${stepHealth.reason}"
                 break
             }
+            val builtIn = JarvisBuiltInToolRouter.match(cmd.raw)
+            if (builtIn != null) {
+                svc.openBuiltInTool(builtIn)
+                log += "${cmd.raw} -> opened JARVIS ${builtIn.name.lowercase().replace('_', ' ')}"
+                break
+            }
             when (cmd.verb) {
                 "point" -> {
                     svc.executor.target(cmd, currentObs)?.let { (x, y) -> svc.overlay.mark(x, y, cmd.text) }
