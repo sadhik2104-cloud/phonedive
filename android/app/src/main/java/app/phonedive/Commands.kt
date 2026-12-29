@@ -51,7 +51,7 @@ data class Cmd(
         val SCREEN_CHANGING = setOf(
             "tap", "long", "double", "drag", "swipe", "scroll", "scroll_until", "type_enter", "search", "appsearch",
             "enter", "hide_keyboard", "back", "home", "recents", "notifications", "quicksettings", "screenshot",
-            "open", "settings", "default", "maps", "navigate", "yt", "yt_home", "playstore", "websearch",
+            "open", "settings", "default", "maps", "navigate", "yt", "yt_home", "spotify", "playstore", "websearch",
             "whatsapp", "sms", "mail", "call", "timer", "alarm", "url", "diagram"
         )
     }
