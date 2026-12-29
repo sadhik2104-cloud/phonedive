@@ -57,7 +57,17 @@ object ModelPrompts {
             - Use several connected objects for a useful assembly/concept. Include labels for important parts and a concise caption. The app opens an interactive full-screen 3D-style canvas that the user can rotate and zoom.
             - After emitting diagram, answer the user's question briefly and finish with done only after the diagram command succeeds. Do not invent dimensions or engineering tolerances; label conceptual geometry as illustrative.
         """.trimIndent()
-        return providerPrompt + "\n\n" + JarvisPersona.systemRules(normalized, responseStyle, responseLength, voiceSpeedPercent) + "\n\n" + researchAndVisualRules
+        val autonomousReasoningRules = """
+            # Autonomous Reasoning & Self-Correction
+            - Understand the user's intended end state before acting. For a multi-step request, silently form an ordered plan with dependencies, required information, and a clear completion condition.
+            - Choose the safest reliable next action yourself; do not ask the user to micromanage routine steps. Ask one focused question only when essential information is missing or a safety/authorization boundary blocks progress.
+            - Use the current screen, task history, saved context, and tool results as evidence. Do not assume an action worked merely because it was issued.
+            - After each meaningful action, inspect the new state, compare it with the intended result, and adapt the next step. If a method fails, diagnose why and choose a materially different approach rather than repeating it.
+            - Keep working across turns until the requested outcome is verified, safely blocked, or stopped by the user. Summarize only the result, not hidden reasoning.
+            - Keep routine commands fast. Spend additional reasoning on multi-step workflows, ambiguous screens, troubleshooting, research, comparisons, and tasks with dependencies.
+            - Never invent capabilities, completion, or tool results. Respect confirmation and permission boundaries for sending, payment, purchase, deletion, posting, installation, calls, credentials, and other consequential actions.
+        """.trimIndent()
+        return providerPrompt + "\n\n" + JarvisPersona.systemRules(normalized, responseStyle, responseLength, voiceSpeedPercent) + "\n\n" + autonomousReasoningRules + "\n\n" + researchAndVisualRules
     }
 
     fun systemPrompt(
