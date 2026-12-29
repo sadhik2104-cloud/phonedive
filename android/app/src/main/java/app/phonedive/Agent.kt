@@ -322,10 +322,21 @@ class Agent(private val svc: AgentService) {
         queueJob?.cancel()
         if (queuedRequests.isEmpty()) return
         if (!ok) {
-            log("queue: dropped ${queuedRequests.size} after a failed task")
+            // Independent housekeeping commands (close/clear Recents) remain safe after a failed task.
+            val independent = queuedRequests.filter { request ->
+                when (QuickCommandMatcher.match(request)) {
+                    QuickCommand.CloseApp, QuickCommand.CloseAll -> true
+                    else -> false
+                }
+            }
             queuedRequests.clear()
-            svc.overlay.agentText(uiRes.getString(R.string.busy_cleared), 2500)
-            return
+            queuedRequests.addAll(independent)
+            if (queuedRequests.isEmpty()) {
+                log("queue: dropped dependent requests after a failed task")
+                svc.overlay.agentText(uiRes.getString(R.string.busy_cleared), 2500)
+                return
+            }
+            log("queue: retained ${queuedRequests.size} independent cleanup action(s) after a failed task")
         }
         queueJob = scope.launch {
             // Give the user time to read the answer.
@@ -537,6 +548,14 @@ class Agent(private val svc: AgentService) {
     private fun showLocalAnswer(ans: String) {
         svc.voice.say(ans)
         enterFollowUpIfSmart()
+    }
+
+    /** Smart mode normally listens for one command. Keep the mic open during longer tasks so the user can ask questions or steer. */
+    private fun keepListeningDuringTask() {
+        if (prefs.micMode == "smart" && svc.sessionOn && liveClient == null) {
+            svc.wake.stop()
+            svc.voice.start(oneShot = false)
+        }
     }
 
     fun pillTapped() {
@@ -900,6 +919,7 @@ class Agent(private val svc: AgentService) {
                     sayTaskProgress("சரி, இந்த வேலைக்கான படிகளைத் தொடங்குகிறேன்.",
                         "Okay, I'm starting these steps.", announceNow = true)
                 }
+                keepListeningDuringTask()
                 for (line in lines) {
                     val cmd = Grammar.parse(line) ?: continue
                     if (cmd.verb == "scroll") lastScroll = cmd.raw
@@ -940,6 +960,7 @@ class Agent(private val svc: AgentService) {
                 svc.overlay.state(AgentState.ACTING)
                 sayTaskProgress("சேமித்த வேலைமுறையை இப்போ இயக்குகிறேன்.",
                     "I'm running the saved workflow.", announceNow = true)
+                keepListeningDuringTask()
                 svc.overlay.detail(uiRes.getString(R.string.macro_detail_fmt, macro.name.take(14)))
                 for ((idx, step) in macro.steps.withIndex()) {
                     val obs = svc.screen.tree()
@@ -1045,6 +1066,7 @@ class Agent(private val svc: AgentService) {
             sayTaskProgress("சரி, இப்போ வேலையைத் தொடங்குகிறேன்.",
                 "Okay, I'm starting your task now.", announceNow = true)
         }
+        keepListeningDuringTask()
         taskJob = scope.launch {
             val started = SystemClock.uptimeMillis()
             var turn = 0

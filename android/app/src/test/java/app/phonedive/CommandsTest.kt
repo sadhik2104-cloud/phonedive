@@ -98,6 +98,7 @@ class CommandsTest {
         assertEquals(QuickCommand.CloseAll, QuickCommandMatcher.match("previous apps clear pannu"))
         assertEquals(QuickCommand.CloseAll, QuickCommandMatcher.match("recent apps clear pannu"))
         assertEquals(QuickCommand.CloseApp, QuickCommandMatcher.match("previous app clear pannu"))
+        assertEquals(QuickCommand.CloseApp, QuickCommandMatcher.match("previous app la clear pannu"))
 
         // The native JARVIS live-camera route is distinct from the manufacturer's Camera app.
         assertEquals(JarvisBuiltInTool.CAMERA_VISION, JarvisBuiltInToolRouter.match("open camera"))

@@ -203,12 +203,12 @@ class CameraVisionActivity : ComponentActivity() {
     /** Opening the native camera by voice or tap is an explicit request for hands-free JARVIS too. */
     private fun ensureVoiceSession() {
         val service = AgentService.instance ?: return
-        if (service.sessionOn || !service.prefs.hasActiveCredentials) return
+        if (!service.prefs.hasActiveCredentials) return
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             status.text = "Camera can run. Allow Microphone permission to speak with JARVIS."
             return
         }
-        runCatching { service.startSession(listenNow = true) }
+        runCatching { service.ensureCameraVoiceSession() }
             .onFailure { L.w("CameraVision", "Could not start JARVIS voice session: ${it.message}") }
     }
 

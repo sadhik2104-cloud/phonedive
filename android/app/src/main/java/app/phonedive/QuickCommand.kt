@@ -122,6 +122,8 @@ object QuickCommandMatcher {
         }
         // Robust short forms for Android Recents / previous-app cleanup.
         if (t.split(' ').size <= 8) {
+            val closeOne = Regex("^(?:previous|current|foreground) app (?:la )?(?:clear|close) (?:pannu|panne|pannidu|pannunga|panunga)$").matches(t)
+            if (closeOne) return QuickCommand.CloseApp
             val clearRecent = Regex("^(?:please )?(?:clear|close|dismiss) (?:the )?(?:all |recent |previous |running )?(?:apps?|applications?|tasks?|windows?)(?: please)?$").matches(t) ||
                 Regex("^(?:the )?(?:all |recent |previous |running )?(?:apps?|applications?|tasks?) (?:clear|close|dismiss)$").matches(t) ||
                 Regex("^(?:previous|recent|ella|ellaa) apps? (?:la )?(?:clear|close) (?:pannu|panne|pannidu|pannunga|panunga)$").matches(t)

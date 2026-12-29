@@ -890,17 +890,31 @@ class Executor(private val svc: AgentService) {
         return Outcome(tapRes.ok, "opened ${component.packageName}, ${tapRes.note}")
     }
 
-    /** Closes the foreground app via Recents swipe-up, then returns home. */
+    /** Dismisses the current app's Recents card and verifies that the list changed. */
     suspend fun closeCurrentApp(): Outcome {
         if (!svc.performGlobalAction(AccessibilityService.GLOBAL_ACTION_RECENTS)) {
             return Outcome(false, "could not open recent apps")
         }
-        delay(440)
+        delay(520)
+        val before = svc.screen.tree(forceFresh = true)
+        val noRecent = before.elements.any { Words.norm(it.label).contains("no recent apps") ||
+            Words.norm(it.label).contains("no recent items") }
+        if (noRecent) {
+            svc.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
+            return Outcome(true, "there was no previous app to close")
+        }
         val (w, h) = svc.screen.size()
-        swipe(w * 0.50f, h * 0.62f, w * 0.50f, h * 0.14f, 220)
-        delay(280)
+        val swiped = swipe(w * 0.50f, h * 0.68f, w * 0.50f, h * 0.12f, 260)
+        if (!swiped) {
+            svc.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
+            return Outcome(false, "the previous-app swipe was not accepted")
+        }
+        delay(400)
+        val after = svc.screen.tree(forceFresh = true)
+        val changed = before.fingerprint != after.fingerprint
         svc.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
-        return Outcome(true, "closed foreground app")
+        return if (changed) Outcome(true, "dismissed the previous app card")
+        else Outcome(false, "the previous-app card did not change; swipe could not be verified")
     }
 
     /** Closes recent-app cards using the OEM Clear All control or verified card swipes. */

@@ -88,6 +88,26 @@ class AgentService : AccessibilityService(), Voice.Listener {
             .maxByOrNull { it.layer }?.root?.packageName?.toString() ?: root
     }
 
+    /**
+     * Starts or restores microphone listening after the user opens the native camera.
+     * Camera use is an explicit request for voice interaction; Smart mode is kept continuous
+     * while this screen is active so a second spoken question is not lost.
+     */
+    fun ensureCameraVoiceSession() {
+        if (!prefs.hasActiveCredentials ||
+            checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) return
+        if (!sessionOn) startSession(listenNow = true)
+        if (!sessionOn || prefs.micMode == "type") return
+        wake.stop()
+        if (agent.liveClient != null) {
+            agent.liveClient?.setMicActive(true)
+        } else {
+            voice.start(oneShot = false)
+        }
+        if (!agent.busy) overlay.state(AgentState.LISTENING)
+    }
+
     /** Launch PhoneDive's native tools from voice, AI tool calls, or task commands. */
     fun openBuiltInTool(tool: JarvisBuiltInTool): String {
         val target = when (tool) {
@@ -99,12 +119,7 @@ class AgentService : AccessibilityService(), Voice.Listener {
             JarvisBuiltInTool.FILE_HUB -> "JARVIS File Hub"
         }
         return runCatching {
-            if (tool == JarvisBuiltInTool.CAMERA_VISION && !sessionOn &&
-                prefs.hasActiveCredentials &&
-                checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED
-            ) {
-                startSession(listenNow = true)
-            }
+            if (tool == JarvisBuiltInTool.CAMERA_VISION) ensureCameraVoiceSession()
             startActivity(Intent(this, target).addFlags(
                 Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
             ))
@@ -445,10 +460,8 @@ class AgentService : AccessibilityService(), Voice.Listener {
 
     /** Sends the current in-app camera preview to the active JARVIS model for visual analysis. */
     fun askAboutCameraPreview(): Boolean {
-        if (!sessionOn) {
-            val canUseMic = checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED
-            startSession(listenNow = canUseMic)
-        }
+        ensureCameraVoiceSession()
+        if (!sessionOn) startSession(listenNow = false)
         if (!sessionOn) return false
         agent.handle("Analyze the current live camera preview visible on my screen. Describe the clearly visible objects and relevant details. Use the latest visual frame, and say when something is unclear.")
         return true
