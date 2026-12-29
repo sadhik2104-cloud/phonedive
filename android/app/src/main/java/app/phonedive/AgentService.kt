@@ -301,15 +301,8 @@ class AgentService : AccessibilityService(), Voice.Listener {
         var visited = 0
         while (pending.isNotEmpty() && visited++ < 900) {
             val node = pending.removeAt(pending.lastIndex)
-            val labels = listOf(node.text?.toString().orEmpty(), node.contentDescription?.toString().orEmpty())
-                .map { Words.norm(it).trim() }
-            val viewId = node.viewIdResourceName.orEmpty().lowercase()
-            val exactSkipLabel = labels.any { it in setOf(
-                "skip ad", "skip ads", "skip advertisement", "skip advertisements",
-                "تخطي الإعلان", "تخطي الإعلانات", "विज्ञापन छोड़ें", "விளம்பரத்தைத் தவிர்",
-            ) }
-            val adSkipId = viewId.contains("skip_ad") || viewId.contains("skip_ads") || viewId.contains("ad_skip")
-            if ((exactSkipLabel || (adSkipId && labels.any { it == "skip" || it == "skip ad" || it == "skip ads" })) &&
+            val viewId = node.viewIdResourceName.orEmpty()
+            if (YouTubeAdSkipMatcher.matches(node.text?.toString(), node.contentDescription?.toString(), viewId) &&
                 node.isVisibleToUser && node.isEnabled) {
                 var clickTarget: android.view.accessibility.AccessibilityNodeInfo? = node
                 var depth = 0

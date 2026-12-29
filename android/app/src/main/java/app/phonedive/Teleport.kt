@@ -101,7 +101,22 @@ internal object YouTubeVoiceCommand {
     fun parse(raw: String): String? {
         val normalized = Words.norm(LocalTools.arabicDigitsToLatin(raw))
         return patterns.firstNotNullOfOrNull { it.matchEntire(normalized)?.groupValues?.getOrNull(1) }
-            ?.trim()?.replace(Regex("\\s+"), " ")?.takeIf { it.length in 2..140 }
+            ?.trim()?.replace(Regex("\\s+"), " ")
+            ?.takeIf { it.length in 2..140 && it !in setOf("video", "a video", "the video") }
+    }
+}
+
+internal object YouTubeAdSkipMatcher {
+    private val exactLabels = setOf(
+        "skip ad", "skip ads", "skip advertisement", "skip advertisements",
+        "تخطي الإعلان", "تخطي الإعلانات", "विज्ञापन छोड़ें", "விளம்பரத்தைத் தவிர்",
+    )
+    fun matches(text: String?, description: String?, viewId: String?): Boolean {
+        val labels = listOf(text.orEmpty(), description.orEmpty()).map { Words.norm(it).trim() }
+        val id = viewId.orEmpty().lowercase()
+        val exact = labels.any { it in exactLabels }
+        val semanticId = id.contains("skip_ad") || id.contains("skip_ads") || id.contains("ad_skip")
+        return exact || (semanticId && labels.any { it == "skip" || it == "skip ad" || it == "skip ads" })
     }
 }
 

@@ -44,6 +44,7 @@ class NewFeaturesTest {
         assertEquals("mgr song", YouTubeVoiceCommand.parse("Hey YouTube kku poi MGR song play pannu"))
         assertEquals("mgr song", YouTubeVoiceCommand.parse("YouTube la MGR song play pannu"))
         assertNull(YouTubeVoiceCommand.parse("Search YouTube for MGR songs"))
+        assertNull(YouTubeVoiceCommand.parse("Open YouTube and play video"))
         assertEquals("yt_play", Grammar.parse("yt_play \"mgr songs\"")?.verb)
     }
 
@@ -56,7 +57,16 @@ class NewFeaturesTest {
             YouTubeUiRow(4, "Settings", "", "com.google.android.youtube:id/settings", "button", 1200, 1300, 200, 100, true, true),
         )
         assertEquals(2, YouTubeVideoSelector.firstVideoRow(rows, "MGR songs", 1080, 2400))
-        assertNull(YouTubeVideoSelector.firstVideoRow(rows.drop(1), "MGR songs", 1080, 2400))
+        assertNull(YouTubeVideoSelector.firstVideoRow(rows.take(1), "MGR songs", 1080, 2400))
+        assertNull(YouTubeVideoSelector.firstVideoRow(rows.drop(2), "MGR songs", 1080, 2400))
+    }
+
+    @Test
+    fun youtubeSkipAdMatcherRequiresAnExplicitSkipAdControl() {
+        assertTrue(YouTubeAdSkipMatcher.matches(null, "Skip ad", ""))
+        assertTrue(YouTubeAdSkipMatcher.matches("Skip", null, "com.google.android.youtube:id/skip_ad_button"))
+        assertFalse(YouTubeAdSkipMatcher.matches(null, "Skip intro", ""))
+        assertFalse(YouTubeAdSkipMatcher.matches(null, "Skip", ""))
     }
 
     // ---- Split-Screen Awareness ----
