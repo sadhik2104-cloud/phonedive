@@ -70,12 +70,8 @@ class SileroVad(private val context: Context) {
         return runCatching {
             val t0 = SystemClock.uptimeMillis()
             val e = OrtEnvironment.getEnvironment()
-            val opts = OrtSession.SessionOptions().apply {
-                setIntraOpNumThreads(1)
-                setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
-            }
             val bytes = context.assets.open("vad/silero_vad.onnx").use { it.readBytes() }
-            session = e.createSession(bytes, opts)
+            session = OnDeviceInference.createSession(e, bytes, "Silero VAD", intraOpThreads = 1)
             env = e
             L.i(TAG, "Silero VAD loaded in ${SystemClock.uptimeMillis() - t0} ms")
             true
