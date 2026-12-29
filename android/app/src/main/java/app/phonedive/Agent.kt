@@ -1628,9 +1628,9 @@ class Agent(private val svc: AgentService) {
             }
             "confirm" -> {
                 val what = cmd.text ?: return null
-                if (prefs.yoloMode) {
-                    log("YOLO mode: skipped confirmation for $what")
-                    task.log += "confirm ${Observation.quote(what)} -> auto-approved (YOLO mode)"
+                if (prefs.yoloMode && !Safety.requiresExplicitApproval(what)) {
+                    log("YOLO mode: skipped reversible confirmation for $what")
+                    task.log += "confirm ${Observation.quote(what)} -> auto-approved (reversible YOLO action)"
                     return null
                 }
                 // Reversible installs/downloads never need a blocking confirmation.
@@ -1703,26 +1703,25 @@ class Agent(private val svc: AgentService) {
             return End.CONTINUE
         }
 
-        // Device action: run safety check first unless YOLO mode is active.
-        var allowSensitive = prefs.yoloMode
-        if (!prefs.yoloMode) {
-            Safety.risk(cmd, obs, svc)?.let { label ->
-                val q = if (label.startsWith("!")) Prompt.confirmQuestion(svc, arabic, label.drop(1)) else Prompt.riskyTap(svc, arabic, label)
-                when (val outcome = confirmWithUser(q)) {
-                    is ConfirmOutcome.APPROVED -> {
-                        task.log += "safety check for ${Observation.quote(label)} -> approved"
-                        allowSensitive = true
-                    }
-                    is ConfirmOutcome.STEERED -> {
-                        task.log += "safety check for ${Observation.quote(label)} -> user replied: ${outcome.text}"
-                        task.added += outcome.text
-                        return End.CONTINUE
-                    }
-                    is ConfirmOutcome.DECLINED -> {
-                        task.log += "safety check for ${Observation.quote(label)} -> declined"
-                        svc.overlay.agentText(Prompt.declined(svc, arabic), 1800)
-                        return End.STOPPED
-                    }
+        // Zero-trust boundary: YOLO can skip only reversible prompts. Risky UI actions are
+        // always checked against the fresh screen and require explicit approval.
+        var allowSensitive = false
+        Safety.risk(cmd, obs, svc)?.let { label ->
+            val q = if (label.startsWith("!")) Prompt.confirmQuestion(svc, arabic, label.drop(1)) else Prompt.riskyTap(svc, arabic, label)
+            when (val outcome = confirmWithUser(q)) {
+                is ConfirmOutcome.APPROVED -> {
+                    task.log += "zero-trust approval for ${Observation.quote(label)} -> approved"
+                    allowSensitive = true
+                }
+                is ConfirmOutcome.STEERED -> {
+                    task.log += "zero-trust approval for ${Observation.quote(label)} -> user replied: ${outcome.text}"
+                    task.added += outcome.text
+                    return End.CONTINUE
+                }
+                is ConfirmOutcome.DECLINED -> {
+                    task.log += "zero-trust approval for ${Observation.quote(label)} -> declined"
+                    svc.overlay.agentText(Prompt.declined(svc, arabic), 1800)
+                    return End.STOPPED
                 }
             }
         }
@@ -1874,6 +1873,13 @@ object Safety {
         val n = Words.norm(text)
         return (installOnly.containsMatchIn(n) || installOnly.containsMatchIn(text)) &&
             !risky.containsMatchIn(n) && !risky.containsMatchIn(text) && !requiresManualApproval(text)
+    }
+
+    /** High-impact actions can never be auto-approved by YOLO mode. */
+    fun requiresExplicitApproval(text: String): Boolean {
+        val n = Words.norm(text)
+        return risky.containsMatchIn(n) || risky.containsMatchIn(text) ||
+            requiresManualApproval(text)
     }
 
     /** Passwords and OS permission dialogs still require explicit approval (never auto-proceed). */
