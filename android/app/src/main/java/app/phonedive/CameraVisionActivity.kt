@@ -28,8 +28,8 @@ import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Private, on-device object detection. Frames are processed in memory only and are never
- * persisted or uploaded by this screen. The camera runs only while this Activity is visible.
+ * Private, on-device object detection. Camera frames are processed in memory and are not saved.
+ * A single screen frame is shared with the configured AI only after the user taps ASK JARVIS.
  */
 class CameraVisionActivity : ComponentActivity() {
     private lateinit var preview: PreviewView
@@ -48,8 +48,8 @@ class CameraVisionActivity : ComponentActivity() {
     private val processing = AtomicBoolean(false)
     private val detectorDelegate = lazy(LazyThreadSafetyMode.NONE) {
         val options = ObjectDetectorOptions.Builder()
+            // STREAM_MODE tracks the prominent object with lower latency on mobile devices.
             .setDetectorMode(ObjectDetectorOptions.STREAM_MODE)
-            .enableMultipleObjects()
             .enableClassification()
             .build()
         ObjectDetection.getClient(options)
