@@ -44,6 +44,20 @@ class ConversationMemory {
             lines.asReversed().joinToString("")
     }
 
+    /** Relevant historical turns for this question, ranked locally and bounded before prompt injection. */
+    @Synchronized
+    fun relevantContext(query: String): String {
+        val docs = turns.mapIndexed { index, turn ->
+            ContextDocument(
+                id = "turn-$index-${turn.atMs}",
+                source = "recent conversation",
+                text = listOf(turn.userText, turn.app, turn.summary, turn.agentMessage.orEmpty())
+                    .filter { it.isNotBlank() }.joinToString(" | ")
+            )
+        }
+        return LocalContextRag.retrieve(query, docs, limit = 3, maxChars = 800)
+    }
+
     private fun line(t: ConversationTurn, detailed: Boolean) = buildString {
         fun clip(s: String, n: Int) = s.replace('\n', ' ').trim().take(n)
         append("- User: \"").append(clip(t.userText, if (detailed) 160 else 80)).append('"')
