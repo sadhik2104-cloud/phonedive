@@ -49,7 +49,7 @@ interface LiveSession {
     fun pushScreenIfChanged(force: Boolean = false)
     fun stopPlayback()
     /** Marks the current user turn as handled locally; any matching Live tool call is suppressed. */
-    fun suppressCurrentTurnForLocalCommand()
+    fun suppressCurrentTurnForLocalCommand() {}
     /** Android just hid the front app from the screen share. */
     fun onHiddenFromShare() {}
     fun close()
@@ -544,6 +544,7 @@ class OpenAIRealtimeClient(
                                 .put("call_id", callId)
                                 .put("output", "The Spotify request was already handled locally by the Android fast path. Do not repeat it."))
                             .toString())
+                        send(JSONObject().put("type", "response.create").toString())
                         return
                     }
                     if (svc.prefs.quietAfterActions && isPhoneAction(name, argsStr) && !actionMode) {
