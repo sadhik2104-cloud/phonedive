@@ -413,6 +413,27 @@ class AgentService : AccessibilityService(), Voice.Listener {
         }
     }
 
+    /** Opens a first-party JARVIS utility directly from voice or AI tool calls. */
+    fun openBuiltInTool(tool: JarvisBuiltInTool) {
+        val target = when (tool) {
+            JarvisBuiltInTool.CAMERA_VISION -> CameraVisionActivity::class.java
+            JarvisBuiltInTool.FILE_HUB -> FileHubActivity::class.java
+        }
+        runCatching {
+            startActivity(Intent(this, target).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }.onFailure { error ->
+            overlay.agentText("Could not open ${tool.name.lowercase().replace('_', ' ')}: ${error.message ?: "unknown error"}", 4500)
+        }
+    }
+
+    /** Sends the current in-app camera preview to the active JARVIS model for visual analysis. */
+    fun askAboutCameraPreview(): Boolean {
+        if (!sessionOn) startSession(listenNow = false)
+        if (!sessionOn) return false
+        agent.handle("Analyze the current live camera preview visible on my screen. Describe the clearly visible objects and relevant details. Use the latest visual frame, and say when something is unclear.")
+        return true
+    }
+
     /** Call after the provider, the Live model, or the microphone mode changes. It restarts the listening setup. */
     fun applySettings() {
         if (!sessionOn) return
