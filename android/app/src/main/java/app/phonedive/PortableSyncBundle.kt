@@ -4,9 +4,8 @@ import android.util.Base64
 import org.json.JSONObject
 import java.security.SecureRandom
 import javax.crypto.Cipher
-import javax.crypto.SecretKeyFactory
+import javax.crypto.Mac
 import javax.crypto.spec.GCMParameterSpec
-import javax.crypto.spec.PBEKeySpec
 import javax.crypto.spec.SecretKeySpec
 
 /** Interoperable Android/iOS AES-GCM encrypted sync bundle. No keychain/API tokens are included. */
@@ -63,10 +62,17 @@ object PortableSyncBundle {
         return payload
     }
 
+    /** PBKDF2 over explicit UTF-8 bytes keeps Android and CryptoKit/CommonCrypto byte-identical. */
     private fun deriveKey(passphrase: String, salt: ByteArray): SecretKeySpec {
-        val factory = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
-        val spec = PBEKeySpec(passphrase.toCharArray(), salt, ITERATIONS, KEY_BYTES * 8)
-        val encoded = try { factory.generateSecret(spec).encoded } finally { spec.clearPassword() }
-        return SecretKeySpec(encoded, "AES")
+        val mac = Mac.getInstance("HmacSHA256")
+        mac.init(SecretKeySpec(passphrase.toByteArray(Charsets.UTF_8), "HmacSHA256"))
+        val blockInput = salt + byteArrayOf(0, 0, 0, 1)
+        var u = mac.doFinal(blockInput)
+        val derived = u.clone()
+        for (round in 2..ITERATIONS) {
+            u = mac.doFinal(u)
+            for (index in derived.indices) derived[index] = (derived[index].toInt() xor u[index].toInt()).toByte()
+        }
+        return SecretKeySpec(derived, "AES")
     }
 }
