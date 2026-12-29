@@ -49,6 +49,7 @@ struct ContentView: View {
     @State private var openRouterProbeOK: Bool?
     @State private var showKeyboardLayoutSheet = false
     @State private var otherLanguageCode = ""
+    @State private var personalMemoryDraft = ""
     @State private var showSyncPasswordSheet = false
     @State private var showSyncExporter = false
     @State private var showSyncImporter = false
@@ -1792,6 +1793,7 @@ struct ContentView: View {
     private var advancedSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             Button {
+                if !showAdvanced { personalMemoryDraft = agent.prefs.personalMemory }
                 withAnimation { showAdvanced.toggle() }
             } label: {
                 HStack {
@@ -1833,6 +1835,30 @@ struct ContentView: View {
                     }
                     .font(.subheadline)
                     .tint(accentBlue)
+                    .padding(16)
+                    .diveCard(radius: 22)
+
+                    // Long-term personal profile stored in iOS Keychain.
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("JARVIS PERSONAL MEMORY")
+                            .font(.subheadline.weight(.bold))
+                            .foregroundStyle(textPrimary)
+                        Text("Save stable preferences and background. This profile stays in Keychain and is included in a sync file only when you explicitly export one.")
+                            .font(.caption)
+                            .foregroundStyle(textMuted)
+                        TextEditor(text: $personalMemoryDraft)
+                            .frame(minHeight: 90)
+                            .scrollContentBackground(.hidden)
+                            .padding(8)
+                            .background(bgField, in: RoundedRectangle(cornerRadius: 12))
+                        Button("Save personal memory") {
+                            agent.prefs.personalMemory = String(personalMemoryDraft.prefix(1800))
+                        }
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 12).padding(.vertical, 9)
+                        .background(DivePalette.primaryGradient, in: RoundedRectangle(cornerRadius: 10))
+                    }
                     .padding(16)
                     .diveCard(radius: 22)
 
