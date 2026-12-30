@@ -573,7 +573,7 @@ class MainActivity : Activity() {
         capCard.addView(switchRow(
             "Remember our conversations",
             prefs.conversationMemoryEnabled,
-            "Keeps a limited encrypted history on this phone and recalls relevant details in future chats. Passwords, OTPs and likely secrets are excluded."
+            "Stores a limited encrypted history on this phone. Relevant excerpts may be sent to your selected AI provider to answer follow-ups. Credentials and sensitive personal records are excluded."
         ) {
             prefs.conversationMemoryEnabled = it
             if (!it) {
