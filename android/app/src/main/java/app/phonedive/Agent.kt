@@ -49,6 +49,9 @@ class Agent(private val svc: AgentService) {
     private var prefetch: Deferred<Observation>? = null
     private var lastUserTouch = 0L
     private var planner: Planner? = null
+    private var plannerConfigFingerprint: String? = null
+    private var plannerWarmJob: Job? = null
+    @Volatile private var anticipatedIntent: AnticipatedIntent? = null
     var liveClient: LiveSession? = null
         private set
 
@@ -77,6 +80,7 @@ class Agent(private val svc: AgentService) {
         val blocks = ArrayList<String>()
         svc.memory.personalPromptBlock().takeIf { it.isNotBlank() }?.let(blocks::add)
         conversation.promptBlock().takeIf { it.isNotBlank() }?.let(blocks::add)
+        anticipatedIntent?.let(IntentAnticipator::promptHint)?.takeIf { it.isNotBlank() }?.let(blocks::add)
         if (!query.isNullOrBlank()) {
             svc.memory.relevantContext(query).takeIf { it.isNotBlank() }?.let(blocks::add)
             conversation.relevantContext(query).takeIf { it.isNotBlank() }?.let(blocks::add)
@@ -316,10 +320,15 @@ class Agent(private val svc: AgentService) {
         earlySpotifyQuery = null
         earlySpotifySince = 0L
         earlySpotifyOpenedQuery = null
-        if (!busy && reply == null) svc.overlay.state(AgentState.HEARING)
-        // Prefetch only the accessibility tree while the user speaks. Screenshot capture is
-        // deferred until the final request proves it needs visual understanding.
-        if (!busy && reply == null && prefetch == null) prefetch = scope.async { svc.screen.tree() }
+        if (!busy && reply == null) {
+            svc.overlay.state(AgentState.HEARING)
+            // Use idle time to predict likely intent and warm the planner; never execute from a guess.
+            refreshAnticipation(show = false)
+            preparePlanner()
+            // Prefetch only the accessibility tree while the user speaks. Screenshot capture is
+            // deferred until the final request proves it needs visual understanding.
+            if (prefetch == null) prefetch = scope.async { svc.screen.tree() }
+        }
     }
 
     fun onSpeech(raw: String, final: Boolean, nearField: Boolean) {
@@ -833,8 +842,8 @@ class Agent(private val svc: AgentService) {
     }
 
     fun warm() {
-        planner = makePlanner()
-        scope.launch(Dispatchers.IO) { planner?.warm(Prompt.systemPrompt(prefs.provider, prefs.languageMode, prefs.yoloMode)) }
+        preparePlanner()
+        refreshAnticipation(show = true)
     }
 
     /** Sends one fresh live-camera frame to a vision-capable planner for read-only Q&A. */
@@ -1144,6 +1153,47 @@ class Agent(private val svc: AgentService) {
         }
     }
 
+    /** Stable key excludes raw credentials but changes when a selected provider/model changes. */
+    private fun plannerConfigKey(): String = listOf(
+        prefs.provider, prefs.backupProvider,
+        prefs.geminiKey?.hashCode(), prefs.geminiFlashModel,
+        prefs.openrouterKey?.hashCode(), prefs.openrouterModel, prefs.openrouterBackupModel,
+        prefs.deepseekKey?.hashCode(), prefs.deepseekModel,
+        prefs.chatGptSignedIn, prefs.chatGptModel,
+        prefs.claudeModel, prefs.bridgeUrl
+    ).joinToString("|")
+
+    /**
+     * Reuse the warmed planner instead of constructing a fresh provider client for every task.
+     * Warm-up runs off the UI thread and is started while the user is speaking or the session is idle.
+     */
+    private fun preparePlanner(): Planner? {
+        val key = plannerConfigKey()
+        planner?.takeIf { plannerConfigFingerprint == key }?.let { return it }
+        val created = makePlanner() ?: return null
+        planner = created
+        plannerConfigFingerprint = key
+        plannerWarmJob?.cancel()
+        val system = Prompt.systemPrompt(prefs.provider, prefs.languageMode, prefs.yoloMode)
+        plannerWarmJob = scope.launch(Dispatchers.IO) {
+            runCatching { created.warm(system) }
+                .onFailure { log("planner warm-up skipped: ${it.message ?: it.javaClass.simpleName}") }
+        }
+        return created
+    }
+
+    /** Predict only a likely category from local context; this is a preparation hint, never an action. */
+    private fun refreshAnticipation(show: Boolean) {
+        val app = runCatching { svc.frontApp().orEmpty() }.getOrDefault("")
+        val prediction = IntentAnticipator.predict(app, conversation.recentTurns(10))
+        anticipatedIntent = prediction
+        if (show && prediction != null) {
+            svc.overlay.detail(IntentAnticipator.statusLine(prediction))
+        } else if (show) {
+            svc.overlay.detail("JARVIS ready · waiting for your request")
+        }
+    }
+
     // ---- Instant & Macro Execution ----
 
     private fun runInstant(lines: List<String>) {
@@ -1325,7 +1375,7 @@ class Agent(private val svc: AgentService) {
     // ---- Streaming Multi-Action Task Loop ----
 
     private fun startTask(text: String, openFirst: String? = null, resume: TaskCheckpoint? = null) {
-        val p = makePlanner() ?: run {
+        val p = preparePlanner() ?: run {
             val hint = when (prefs.provider) {
                 "chatgpt" -> uiRes.getString(R.string.err_signin_chatgpt)
                 "gemini_flash", "gemini_live" -> uiRes.getString(R.string.err_add_gemini_key)
