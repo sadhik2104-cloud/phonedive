@@ -70,6 +70,8 @@ class Agent(private val svc: AgentService) {
         }
     }
 
+    fun clearConversationMemory() = conversation.clear()
+
     /** Shared short- and long-term memory, with relevant local retrieval for this particular query. */
     private fun contextMemoryBlock(query: String? = null): String {
         val blocks = ArrayList<String>()
