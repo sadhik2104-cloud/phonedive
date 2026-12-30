@@ -23,6 +23,7 @@ class JarvisAvatarView(context: Context) : View(context) {
     private var speaking = false
     private var thinking = false
     private var alert = false
+    private var faceOnly = false
     private var audioLevel = 0f
     private val face = Paint(Paint.ANTI_ALIAS_FLAG)
     private val glow = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -47,6 +48,17 @@ class JarvisAvatarView(context: Context) : View(context) {
         speaking = isSpeaking
         thinking = isThinking
         alert = hasAlert
+        postInvalidateOnAnimation()
+    }
+
+    fun setFaceOnlyMode(enabled: Boolean) {
+        if (faceOnly == enabled) return
+        faceOnly = enabled
+        contentDescription = if (enabled) {
+            "Full-screen JARVIS face. Tap to start or stop the voice session."
+        } else {
+            "Animated JARVIS holographic avatar"
+        }
         postInvalidateOnAnimation()
     }
 
@@ -82,8 +94,9 @@ class JarvisAvatarView(context: Context) : View(context) {
         val t = now / 1000f
         val cx = w * .5f
         val cy = h * .47f
-        val scale = minOf(w / 260f, h / 260f).coerceAtLeast(.55f)
-        val pulse = if (speaking) .08f + audioLevel * .16f else if (listening) .055f else .025f
+        val scale = if (faceOnly) minOf(w / 176f, h / 214f).coerceAtLeast(.55f)
+            else minOf(w / 260f, h / 260f).coerceAtLeast(.55f)
+        val pulse = if (speaking) .045f + audioLevel * .11f else if (listening) .035f else .018f
         val breathe = 1f + sin(t * 1.35f) * pulse
         val blinkPhase = now % 4800L
         val blink = if (blinkPhase in 0L..150L) (blinkPhase / 150f) else if (blinkPhase in 150L..220L) (1f - (blinkPhase - 150L) / 70f) else 0f
@@ -93,31 +106,44 @@ class JarvisAvatarView(context: Context) : View(context) {
         canvas.translate(cx, cy)
         canvas.scale(scale * breathe, scale * breathe)
         canvas.translate(-130f, -130f)
+        if (faceOnly) {
+            val tilt = when {
+                thinking -> -1.7f
+                listening -> sin(t * .7f) * 1.4f
+                speaking -> sin(t * 1.5f) * .7f
+                else -> sin(t * .32f) * .65f
+            }
+            canvas.rotate(tilt, 130f, 125f)
+        }
 
         // Concentric holographic rings.
-        for (i in 0..3) {
-            val radius = 104f + i * 12f + sin(t * 1.1f + i) * 2.5f
-            line.color = if (alert) 0xFFFF6B9A.toInt() else if (speaking) 0xFFEC55FF.toInt() else 0xFF55D6FF.toInt()
-            line.alpha = 90 - i * 15
-            line.strokeWidth = if (i == 0) 2.2f else 1.1f
-            oval.set(130f - radius, 130f - radius, 130f + radius, 130f + radius)
-            canvas.drawArc(oval, (t * 20f + i * 70f) % 360f, 235f, false, line)
+        if (!faceOnly) {
+            for (i in 0..3) {
+                val radius = 104f + i * 12f + sin(t * 1.1f + i) * 2.5f
+                line.color = if (alert) 0xFFFF6B9A.toInt() else if (speaking) 0xFFEC55FF.toInt() else 0xFF55D6FF.toInt()
+                line.alpha = 90 - i * 15
+                line.strokeWidth = if (i == 0) 2.2f else 1.1f
+                oval.set(130f - radius, 130f - radius, 130f + radius, 130f + radius)
+                canvas.drawArc(oval, (t * 20f + i * 70f) % 360f, 235f, false, line)
+            }
         }
 
         // Shoulder / upper torso silhouette.
-        val shoulders = Path().apply {
-            moveTo(30f, 252f); cubicTo(42f, 208f, 82f, 196f, 130f, 196f)
-            cubicTo(178f, 196f, 218f, 208f, 230f, 252f)
-        }
-        line.shader = LinearGradient(25f, 200f, 235f, 260f, intArrayOf(0xFF55D6FF.toInt(), 0xFF9B6CFF.toInt(), 0xFFEC55FF.toInt()), null, Shader.TileMode.CLAMP)
-        line.strokeWidth = 5f
-        canvas.drawPath(shoulders, line)
-        line.shader = null
-        for (i in 0..8) {
-            val y = 208f + i * 5f
-            line.color = 0x6655D6FF
-            line.strokeWidth = 1f
-            canvas.drawLine(52f + i * 2f, y, 208f - i * 2f, y, line)
+        if (!faceOnly) {
+            val shoulders = Path().apply {
+                moveTo(30f, 252f); cubicTo(42f, 208f, 82f, 196f, 130f, 196f)
+                cubicTo(178f, 196f, 218f, 208f, 230f, 252f)
+            }
+            line.shader = LinearGradient(25f, 200f, 235f, 260f, intArrayOf(0xFF55D6FF.toInt(), 0xFF9B6CFF.toInt(), 0xFFEC55FF.toInt()), null, Shader.TileMode.CLAMP)
+            line.strokeWidth = 5f
+            canvas.drawPath(shoulders, line)
+            line.shader = null
+            for (i in 0..8) {
+                val y = 208f + i * 5f
+                line.color = 0x6655D6FF
+                line.strokeWidth = 1f
+                canvas.drawLine(52f + i * 2f, y, 208f - i * 2f, y, line)
+            }
         }
 
         // Head silhouette and luminous contour.
@@ -139,11 +165,13 @@ class JarvisAvatarView(context: Context) : View(context) {
         canvas.drawPath(head, line)
 
         // Fine facial scan lines.
-        for (i in 0..17) {
-            val y = 43f + i * 7.5f
-            line.color = 0x337DEBFF
-            line.strokeWidth = .7f
-            canvas.drawLine(76f, y, 184f, y, line)
+        if (!faceOnly) {
+            for (i in 0..17) {
+                val y = 43f + i * 7.5f
+                line.color = 0x337DEBFF
+                line.strokeWidth = .7f
+                canvas.drawLine(76f, y, 184f, y, line)
+            }
         }
 
         // Brows and expressive eyes.
@@ -178,12 +206,14 @@ class JarvisAvatarView(context: Context) : View(context) {
         line.strokeWidth = 2f
         canvas.drawArc(oval, 5f, 170f, false, line)
 
-        // Small orbiting particles.
-        for (i in 0..7) {
-            val a = t * (if (thinking) 1.8f else .65f) + i * (PI.toFloat() / 4f)
-            val r = 116f + sin(t * 1.7f + i) * 3f
-            fill.color = if (i % 2 == 0) 0xFF55D6FF.toInt() else 0xFFE879F9.toInt()
-            canvas.drawCircle(130f + cos(a) * r, 130f + sin(a) * r, if (speaking) 2.8f else 2f, fill)
+        // Orbiting particles are hidden in the face-only call view.
+        if (!faceOnly) {
+            for (i in 0..7) {
+                val a = t * (if (thinking) 1.8f else .65f) + i * (PI.toFloat() / 4f)
+                val r = 116f + sin(t * 1.7f + i) * 3f
+                fill.color = if (i % 2 == 0) 0xFF55D6FF.toInt() else 0xFFE879F9.toInt()
+                canvas.drawCircle(130f + cos(a) * r, 130f + sin(a) * r, if (speaking) 2.8f else 2f, fill)
+            }
         }
         canvas.restore()
 
