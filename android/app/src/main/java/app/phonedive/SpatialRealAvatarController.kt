@@ -96,6 +96,7 @@ internal class SpatialRealAvatarController(
 
     /** Start billing only while the user's voice session is active in the foreground. */
     fun setActive(active: Boolean) {
+        if (wantedLive == active) return
         wantedLive = active
         if (disposed || tokenUrl.isBlank()) return
         lifecycleScope.launch {
