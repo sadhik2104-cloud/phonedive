@@ -276,7 +276,7 @@ class CosmicAvatarView(context: Context) : View(context) {
         } * ry
         mouthPath.reset()
         mouthPath.moveTo(cx - rx * 0.22f, mouthY)
-        mouthPath.quadTo(cx, mouthY + mouthHeight * if (mood == Mood.HAPPY) -0.3f else 0.18f, cx + rx * 0.22f, mouthY)
+        mouthPath.quadTo(cx, mouthY + mouthHeight * (if (mood == Mood.HAPPY) -0.3f else 0.18f), cx + rx * 0.22f, mouthY)
         if (speaking || mood == Mood.SURPRISED) {
             mouthPath.quadTo(cx, mouthY + mouthHeight * 1.25f, cx - rx * 0.22f, mouthY)
             mouthPath.close()
@@ -300,6 +300,6 @@ class CosmicAvatarView(context: Context) : View(context) {
         }
 
         removeCallbacks(frameTick)
-        if (isAttachedToWindow && visibility == VISIBLE) postDelayed(frameTick, 34L)
+        if (isAttachedToWindow && visibility == VISIBLE) postDelayed(frameTick, if (active) 34L else 60L)
     }
 }
