@@ -63,4 +63,35 @@ class ConversationMemoryTest {
     fun splitsCommandsOutsideQuotes() {
         assertEquals(listOf("back", "tap 951 525", "type \"a | b; c\""), Grammar.splitCommands("back | tap 951 525\ntype \"a | b; c\""))
     }
+
+    @Test
+    fun excludesLikelySecretsFromSavedArchive() {
+        val m = ConversationMemory()
+        m.record(ConversationTurn("My OTP is 123456", "Messages", "read message", "Done", now + 1))
+        assertEquals(0, m.savedCount)
+        m.record(ConversationTurn("Remember my favorite theme is violet", "JARVIS", "answered", "I will use violet", now + 2))
+        assertEquals(1, m.savedCount)
+    }
+
+    @Test
+    fun boundsTheSavedArchiveToThreeHundredTurns() {
+        val m = ConversationMemory()
+        for (i in 1..320) m.record(ConversationTurn("request $i", "App", "done", "Done", now + i))
+        assertEquals(300, m.savedCount)
+    }
+
+    @Test
+    fun savedContextBlockMakesOlderConversationAvailableToLiveSession() {
+        val m = ConversationMemory()
+        m.record(ConversationTurn(
+            "My workshop project is a needle-plate machine",
+            "JARVIS",
+            "saved project detail",
+            "I can recall that project detail.",
+            now + 1
+        ))
+        val block = m.savedContextBlock()
+        assertTrue(block.contains("needle-plate machine"))
+        assertTrue(block.contains("Saved past conversation memory"))
+    }
 }

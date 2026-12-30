@@ -41,6 +41,7 @@ import kotlin.math.sqrt
 /** Common full-duplex Live session contract shared by [GeminiLiveClient] and [OpenAIRealtimeClient]. */
 interface LiveSession {
     val micStreaming: Boolean
+    val assistantSpeaking: Boolean get() = false
     fun start()
     fun setMicActive(active: Boolean, hold: Boolean = false)
     fun releaseHold()
@@ -857,7 +858,9 @@ class OpenAIRealtimeClient(
                         continue
                     }
                     setOutputSpeaking(true)
-                    svc.overlay.level(audioOutputLevel(bytes))
+                    val outputLevel = audioOutputLevel(bytes)
+                    svc.overlay.level(outputLevel)
+                    MainActivity.updateVoiceLevel(outputLevel)
                     runCatching { track.write(bytes, 0, bytes.size) }
                 }
             } catch (_: InterruptedException) {}
@@ -865,6 +868,7 @@ class OpenAIRealtimeClient(
     }
 
     @Volatile private var outputSpeaking = false
+    override val assistantSpeaking: Boolean get() = outputSpeaking
 
     private fun setOutputSpeaking(value: Boolean) {
         if (outputSpeaking == value) return
@@ -872,7 +876,11 @@ class OpenAIRealtimeClient(
         main.post {
             if (value && closed) return@post
             svc.overlay.voiceActivity(value)
-            if (!value) svc.overlay.level(0f)
+            MainActivity.updateVoiceActivity(micStreaming, value)
+            if (!value) {
+                svc.overlay.level(0f)
+                MainActivity.updateVoiceLevel(0f)
+            }
         }
     }
 

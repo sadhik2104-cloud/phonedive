@@ -59,7 +59,7 @@ class Agent(private val svc: AgentService) {
     @Volatile private var taskRunning = false
     private var pausedTaskText: String? = null
     private var lastTaskSummary: String = ""
-    private val conversation = ConversationMemory()
+    private val conversation = ConversationMemory(prefs)
     private val taskJournal by lazy { TaskJournal(prefs) }
 
     init {
@@ -71,10 +71,13 @@ class Agent(private val svc: AgentService) {
     }
 
     /** Shared short- and long-term memory, with relevant local retrieval for this particular query. */
+    fun clearConversationMemory() = conversation.clearSaved()
+
     private fun contextMemoryBlock(query: String? = null): String {
         val blocks = ArrayList<String>()
         svc.memory.personalPromptBlock().takeIf { it.isNotBlank() }?.let(blocks::add)
         conversation.promptBlock().takeIf { it.isNotBlank() }?.let(blocks::add)
+        conversation.savedContextBlock().takeIf { it.isNotBlank() }?.let(blocks::add)
         if (!query.isNullOrBlank()) {
             svc.memory.relevantContext(query).takeIf { it.isNotBlank() }?.let(blocks::add)
             conversation.relevantContext(query).takeIf { it.isNotBlank() }?.let(blocks::add)
@@ -106,12 +109,22 @@ class Agent(private val svc: AgentService) {
         val sleepAfterMs = prefs.followUpSeconds.coerceAtLeast(4) * 1000L
         val onStateCb: (AgentState, String?) -> Unit = { st, det ->
             svc.overlay.state(st)
+            MainActivity.updateAvatarExpression(det ?: st.name.lowercase())
             if (det != null) svc.overlay.detail(det)
         }
-        val onUserCb: (String) -> Unit = { txt -> onLiveUserTranscript(txt) }
+        val onUserCb: (String) -> Unit = { txt ->
+            MainActivity.updateAvatarExpression(txt)
+            onLiveUserTranscript(txt)
+        }
         // Keep the latest live voice reply visible while preserving spoken playback.
-        val onAgentCb: (String) -> Unit = { txt -> svc.overlay.agentText(txt, 7000L) }
-        val onRmsCb: (Float) -> Unit = { rms -> svc.overlay.level(rms) }
+        val onAgentCb: (String) -> Unit = { txt ->
+            svc.overlay.agentText(txt, 7000L)
+            MainActivity.updateAvatarExpression(txt)
+        }
+        val onRmsCb: (Float) -> Unit = { rms ->
+            // This is microphone/input energy, not JARVIS output speech. Keep it off the avatar mouth.
+            svc.overlay.level(rms)
+        }
         val onMicSleepCb: () -> Unit = {
             if (prefs.micMode == "wake") svc.armWakeIfEnabled() else svc.overlay.state(AgentState.IDLE)
         }

@@ -59,7 +59,7 @@ class MainActivity : Activity() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     private lateinit var skyDrawable: DiveSkyDrawable
-    private lateinit var heroCloud: DiveCloudView
+    private lateinit var avatarView: CosmicAvatarView
     private lateinit var voiceFlowView: VoiceFlowView
     private lateinit var heroHeadline: TextView
     private lateinit var statusDot: View
@@ -279,10 +279,10 @@ class MainActivity : Activity() {
             clipToPadding = false
             setPadding(0, dp(4f), 0, dp(4f))
         }
-        heroCloud = DiveCloudView(this)
-        heroStage.addView(heroCloud, LinearLayout.LayoutParams(dp(184f), dp(184f)).apply { bottomMargin = dp(2f) })
+        avatarView = CosmicAvatarView(this)
+        heroStage.addView(avatarView, LinearLayout.LayoutParams(-1, dp(326f)).apply { bottomMargin = dp(0f) })
         voiceFlowView = VoiceFlowView(this)
-        heroStage.addView(voiceFlowView, LinearLayout.LayoutParams(-1, dp(58f)).apply { bottomMargin = dp(8f) })
+        heroStage.addView(voiceFlowView, LinearLayout.LayoutParams(-1, dp(34f)).apply { bottomMargin = dp(5f) })
 
         heroHeadline = TextView(this).apply {
             text = getString(R.string.hero_headline_ready)
@@ -570,6 +570,29 @@ class MainActivity : Activity() {
             prefs.affectiveAdaptationEnabled,
             "Adjusts wording to the current text request. No voice-tone, face or biometric emotion analysis."
         ) { prefs.affectiveAdaptationEnabled = it })
+        capCard.addView(switchRow(
+            "Remember our conversations",
+            prefs.conversationMemoryEnabled,
+            "Stores a limited encrypted history on this phone. Relevant excerpts may be sent to your selected AI provider to answer follow-ups. Credentials and sensitive personal records are excluded."
+        ) {
+            prefs.conversationMemoryEnabled = it
+            if (!it) {
+                runCatching { AgentService.instance?.agent?.clearConversationMemory() }
+                prefs.savedConversationHistory = null
+            }
+        })
+        capCard.addView(setupLink("Clear saved conversation memory") {
+            AlertDialog.Builder(this, dialogTheme)
+                .setTitle("Clear saved memory?")
+                .setMessage("This permanently clears JARVIS conversation history stored on this phone.")
+                .setPositiveButton("Clear") { _, _ ->
+                    runCatching { AgentService.instance?.agent?.clearConversationMemory() }
+                    prefs.savedConversationHistory = null
+                    Toast.makeText(this, "Saved conversation memory cleared", Toast.LENGTH_SHORT).show()
+                }
+                .setNegativeButton(android.R.string.cancel, null)
+                .show()
+        }, lp(bottom = 8))
 
         capCard.addView(setupLink(getString(R.string.test_repeat)) {
             setSettingsVisible(false, sync = false)
@@ -725,7 +748,7 @@ class MainActivity : Activity() {
             insets
         }
         val shell = FrameLayout(this).apply {
-            setBackgroundColor(Color.WHITE)
+            setBackgroundColor(0xFF080316.toInt())
             // NOVA AETHRA floats slowly behind every screen, including the command dock.
             addView(NovaBackgroundView(this@MainActivity),
                 FrameLayout.LayoutParams(-1, -1))
@@ -967,7 +990,7 @@ class MainActivity : Activity() {
         voiceFlowView.visibility = if (prefs.voiceFlowEnabled) View.VISIBLE else View.GONE
         voiceFlowView.setVoiceActivity(
             isListening = on && service?.voice?.listening == true,
-            isSpeaking = on && service?.voice?.tts?.speaking == true
+            isSpeaking = on && (service?.voice?.tts?.speaking == true || service?.agent?.liveClient?.assistantSpeaking == true)
         )
 
         (statusDot.background as GradientDrawable).setColor(when {
@@ -983,8 +1006,10 @@ class MainActivity : Activity() {
         // "Ready" is already the headline, so the pill shows only the other states.
         statusPill.visibility = if (on || setupRequired(access, mic)) View.VISIBLE else View.GONE
 
-        heroCloud.live = on
-        heroCloud.alert = AgentService.lastFault != null
+        avatarView.setVoiceActivity(
+            isListening = on && (service?.voice?.listening == true || service?.agent?.liveClient?.micStreaming == true),
+            isSpeaking = on && (service?.voice?.tts?.speaking == true || service?.agent?.liveClient?.assistantSpeaking == true)
+        )
         heroHeadline.text = getString(when {
             !access -> R.string.btn_enable_controls
             on -> R.string.hero_headline_active
@@ -2827,14 +2852,21 @@ class MainActivity : Activity() {
         fun updateVoiceLevel(level: Float) {
             val activity = activeActivity ?: return
             activity.runOnUiThread {
-                if (activeActivity === activity) activity.voiceFlowView.setAudioLevel(level)
+                if (activeActivity === activity) { activity.voiceFlowView.setAudioLevel(level); activity.avatarView.setAudioLevel(level) }
             }
         }
 
         fun updateVoiceActivity(listening: Boolean, speaking: Boolean) {
             val activity = activeActivity ?: return
             activity.runOnUiThread {
-                if (activeActivity === activity) activity.voiceFlowView.setVoiceActivity(listening, speaking)
+                if (activeActivity === activity) { activity.voiceFlowView.setVoiceActivity(listening, speaking); activity.avatarView.setVoiceActivity(listening, speaking) }
+            }
+        }
+
+        fun updateAvatarExpression(text: String) {
+            val activity = activeActivity ?: return
+            activity.runOnUiThread {
+                if (activeActivity === activity) activity.avatarView.reactTo(text)
             }
         }
 

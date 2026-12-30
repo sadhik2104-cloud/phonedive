@@ -2,7 +2,7 @@ name: Build & Release Android APK
 
 on:
   push:
-    branches: [main, sadhik-jarvis-redesign]
+    branches: [main, sadhik-jarvis-redesign, feature/jarvis-v1-8-memory-cosmic-avatar-ultrafast]
     tags: ["v*"]
     paths-ignore:
       - "**.md"
