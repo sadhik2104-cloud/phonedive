@@ -399,7 +399,7 @@ class GeminiLiveClient(
                 .put("parameters", JSONObject().put("type", "OBJECT").put("properties", JSONObject())))
             .put(JSONObject()
                 .put("name", "scan_qr")
-                .put("description", LivePrompt.QR_SCAN_DESC)
+                .put("description", ModelPrompts.QR_SCAN_DESC)
                 .put("behavior", behavior)
                 .put("parameters", JSONObject().put("type", "OBJECT").put("properties", JSONObject())))
             .put(JSONObject()

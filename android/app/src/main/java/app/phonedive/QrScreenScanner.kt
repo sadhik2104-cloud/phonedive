@@ -111,7 +111,8 @@ object QrScreenScanner {
         if (value.startsWith("https://", true) || value.startsWith("http://", true) || value.startsWith("www.", true)) {
             val uri = runCatching { URI(if (value.startsWith("www.", true)) "https://$value" else value) }.getOrNull()
             val host = uri?.host ?: value.removePrefix("https://").removePrefix("http://").substringBefore('/').substringBefore('?')
-            return "இந்த QR code ஒரு website link-ஐ கொண்டுள்ளது. Website: ${host}. Link-ஐ நான் open செய்யவில்லை."
+            val path = uri?.rawPath?.takeIf { it.isNotBlank() && it != "/" }?.take(70)
+            return "இந்த QR code ஒரு website link-ஐ கொண்டுள்ளது. Website: ${host}.${path?.let { " Path: ${it}." } ?: ""} Link-ஐ நான் open செய்யவில்லை."
         }
         if (value.startsWith("tel:", true)) return "இது phone number QR. Number: ${value.substringAfter(':').take(50)}. Call செய்யவில்லை."
         if (value.startsWith("mailto:", true)) return "இது email QR. Address: ${value.substringAfter(':').substringBefore('?').take(100)}. Email அனுப்பவில்லை."
