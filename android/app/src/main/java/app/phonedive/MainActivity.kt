@@ -742,7 +742,7 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(Color.TRANSPARENT)
             addView(pageScroll, LinearLayout.LayoutParams(-1, 0, 1f))
-            addView(dock, LinearLayout.LayoutParams(-1, -2))
+            // Voice-only home: the bottom command/suggestion dock is intentionally not attached.
         }
         shellFrame = frame
         frame.setOnApplyWindowInsetsListener { v, insets ->
@@ -1098,7 +1098,7 @@ class MainActivity : Activity() {
         renderUpdateCard()
         val homeReady = on || !setupRequired(access, mic)
         cockpitMain.visibility = if (homeReady) View.VISIBLE else View.GONE
-        dock.visibility = if (homeReady && !showingSettings) View.VISIBLE else View.GONE
+        dock.visibility = View.GONE
         renderFaultCard()
         renderShortcutTip(access, mic)
         renderSuggestions()
@@ -1172,12 +1172,7 @@ class MainActivity : Activity() {
             val access = AgentService.instance != null
             val mic = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
             renderShortcutTip(access, mic)
-            dock.visibility = if (!showingSettings &&
-                (AgentService.instance?.sessionOn == true || !setupRequired(access, mic))) {
-                View.VISIBLE
-            } else {
-                View.GONE
-            }
+            dock.visibility = View.GONE
         } else {
             dock.visibility = View.GONE
             heroStage.layoutParams = heroStage.layoutParams.apply {
