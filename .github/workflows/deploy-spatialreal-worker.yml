@@ -1,6 +1,11 @@
 name: Deploy SpatialReal token Worker
 
 on:
+  push:
+    branches: [feature/jarvis-v1-7-web-research-whatsapp-3d]
+    paths:
+      - ".github/workflows/deploy-spatialreal-worker.yml"
+      - "spatialreal-worker/**"
   workflow_dispatch:
 
 permissions:
