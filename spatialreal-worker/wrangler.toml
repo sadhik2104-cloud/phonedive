@@ -1,0 +1,11 @@
+name = "sadhik-jarvis-spatialreal-token"
+main = "src/index.js"
+compatibility_date = "2026-12-30"
+workers_dev = true
+
+[[ratelimits]]
+name = "TOKEN_LIMITER"
+namespace_id = "940601"
+[ratelimits.simple]
+limit = 10
+period = 60
