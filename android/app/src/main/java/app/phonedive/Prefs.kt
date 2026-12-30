@@ -271,6 +271,7 @@ class Prefs(context: Context) {
             "openrouter" -> !openrouterKey.isNullOrBlank()
             "chatgpt" -> chatGptSignedIn
             "deepseek" -> !deepseekKey.isNullOrBlank()
+            "freemodel" -> !freeModelKey.isNullOrBlank()
             "claude" -> bridgeUrl.isNotBlank()
             else -> true
         }
@@ -282,6 +283,7 @@ class Prefs(context: Context) {
         "openrouter" -> !openrouterKey.isNullOrBlank()
         "chatgpt" -> chatGptSignedIn
         "deepseek" -> !deepseekKey.isNullOrBlank()
+        "freemodel" -> !freeModelKey.isNullOrBlank()
         "claude" -> bridgeUrl.isNotBlank()
         else -> false
     }
