@@ -87,6 +87,13 @@ class Prefs(context: Context) {
     var savedSkillMacros: String?
         get() = getSecret("skill_macros")
         set(v) = setSecret("skill_macros", v)
+    /** Conversation archive is encrypted with the same Android Keystore AES-GCM key. */
+    var savedConversationHistory: String?
+        get() = getSecret("conversation_history")
+        set(v) = setSecret("conversation_history", v)
+    var conversationMemoryEnabled: Boolean
+        get() = bool("conversation_memory_enabled", true)
+        set(v) = put("conversation_memory_enabled", v)
 
     /** Automatic backup failover for turn-based providers: "auto" | "off" | provider id. */
     var backupProvider: String
