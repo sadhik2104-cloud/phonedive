@@ -155,7 +155,7 @@ class ConversationMemory(private val prefs: Prefs? = null) {
         private const val MAX_SUMMARY_CHARS = 500
         private const val MAX_REPLY_CHARS = 1400
         private val PRIVATE_DATA_RX = Regex(
-            "(?i)\\b(password|passcode|pin|otp|one[ -]?time(?: password| code)?|cvv|cvc|api[ _-]?key|access[ _-]?token|refresh[ _-]?token|private[ _-]?key|secret key)\\b" +
+            "(?i)\\b(password|passcode|pin|otp|one[ -]?time(?: password| code)?|cvv|cvc|api[ _-]?key|access[ _-]?token|refresh[ _-]?token|private[ _-]?key|secret key|aadhaar|aadhar|passport|credit card|debit card|bank account|account number|phone number|mobile number|email address|home address|personal address|medical record|diagnosis|prescription|medication|religious affiliation|political affiliation|sexual orientation|criminal record)\\b" +
                 "|\\b(?:AIza[0-9A-Za-z_-]{20,}|sk-[A-Za-z0-9]{20,}|Bearer\\s+[A-Za-z0-9._-]{16,})\\b" +
                 "|\\b\\d{12,19}\\b"
         )
