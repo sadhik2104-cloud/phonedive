@@ -990,7 +990,7 @@ class MainActivity : Activity() {
         voiceFlowView.visibility = if (prefs.voiceFlowEnabled) View.VISIBLE else View.GONE
         voiceFlowView.setVoiceActivity(
             isListening = on && service?.voice?.listening == true,
-            isSpeaking = on && service?.voice?.tts?.speaking == true
+            isSpeaking = on && (service?.voice?.tts?.speaking == true || service?.agent?.liveClient?.assistantSpeaking == true)
         )
 
         (statusDot.background as GradientDrawable).setColor(when {
