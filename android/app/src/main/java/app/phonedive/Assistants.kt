@@ -16,6 +16,7 @@ object Assistants {
         Provider("deepseek", "DeepSeek", "DeepSeek", R.drawable.ic_ai_deepseek),
         Provider("openrouter", "OpenRouter", "OpenRouter", R.drawable.ic_ai_openrouter),
         Provider("claude", "Claude", "Claude", R.drawable.ic_ai_claude),
+        Provider("freemodel", "FreeModel", "FreeModel", R.drawable.ic_ai_openrouter),
     )
 
     fun provider(id: String) = all.firstOrNull { it.id == id } ?: all.first()
@@ -61,6 +62,7 @@ object Assistants {
             "gemini_live" -> listOf("gemini-4-live", "gemini-live-1")
             "openai_realtime" -> listOf("gpt-realtime-2.1", "gpt-realtime-2.1-mini", "gpt-realtime-2")
             "deepseek" -> listOf("deepseek-flash", "deepseek-chat")
+            "freemodel" -> listOf("deepseek-v4.1-flash-1017", "gpt-6-luna", "grok-4.7", "claude-haiku-5.5", "glm-5.3-flash")
             "claude" -> listOf("sonnet", "opus", "haiku")
             "chatgpt" -> return prefs.chatGptModels.map { Model(it.id, it.name, it.description) }.let { list ->
                 if (list.any { it.id == current }) list else listOf(Model(current, displayName(provider, current))) + list
