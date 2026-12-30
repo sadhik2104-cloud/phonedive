@@ -41,6 +41,7 @@ import kotlin.math.sqrt
 /** Common full-duplex Live session contract shared by [GeminiLiveClient] and [OpenAIRealtimeClient]. */
 interface LiveSession {
     val micStreaming: Boolean
+    val assistantSpeaking: Boolean get() = false
     fun start()
     fun setMicActive(active: Boolean, hold: Boolean = false)
     fun releaseHold()
