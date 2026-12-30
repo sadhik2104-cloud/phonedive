@@ -77,6 +77,7 @@ class Agent(private val svc: AgentService) {
         val blocks = ArrayList<String>()
         svc.memory.personalPromptBlock().takeIf { it.isNotBlank() }?.let(blocks::add)
         conversation.promptBlock().takeIf { it.isNotBlank() }?.let(blocks::add)
+        conversation.savedContextBlock().takeIf { it.isNotBlank() }?.let(blocks::add)
         if (!query.isNullOrBlank()) {
             svc.memory.relevantContext(query).takeIf { it.isNotBlank() }?.let(blocks::add)
             conversation.relevantContext(query).takeIf { it.isNotBlank() }?.let(blocks::add)
