@@ -22,7 +22,7 @@ class NovaBackgroundView(context: Context) : View(context) {
 
     private val imagePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
     private val washPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0x2FFFFFFF.toInt()
+        color = 0x26030010.toInt()
     }
     private val destination = RectF()
 
@@ -39,7 +39,7 @@ class NovaBackgroundView(context: Context) : View(context) {
         isClickable = false
         isFocusable = false
         contentDescription = null
-        setBackgroundColor(Color.WHITE)
+        setBackgroundColor(0xFF080316.toInt())
     }
 
     override fun onAttachedToWindow() {
@@ -73,7 +73,7 @@ class NovaBackgroundView(context: Context) : View(context) {
         removeCallbacks(animationTick)
         if (isAttachedToWindow && visibility == VISIBLE) postDelayed(animationTick, 48L)
 
-        canvas.drawColor(Color.WHITE)
+        canvas.drawColor(0xFF080316.toInt())
         val bitmap = artwork
         if (bitmap != null && bitmap.width > 0 && bitmap.height > 0) {
             // Cover the whole display and drift gently so the complete wide artwork moves through view.
@@ -90,7 +90,7 @@ class NovaBackgroundView(context: Context) : View(context) {
             canvas.drawBitmap(bitmap, null, destination, imagePaint)
         }
 
-        // A subtle white veil gives the app a clean light theme without hiding NOVA.
+        // A subtle dark veil preserves contrast while keeping the cosmic artwork visible.
         canvas.drawRect(0f, 0f, w, h, washPaint)
     }
 }
