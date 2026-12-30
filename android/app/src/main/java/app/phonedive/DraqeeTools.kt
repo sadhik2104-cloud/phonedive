@@ -15,7 +15,7 @@ object DraqeeTools {
             "free ai tools",
             "free tools",
             "open source ai tools"
-        ).any(text::contains)
+        ).any { term -> text.contains(term) }
 
         val asksToOpen = listOf(
             "open", "launch", "browse", "visit", "show", "go to",
