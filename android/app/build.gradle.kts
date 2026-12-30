@@ -77,6 +77,7 @@ dependencies {
     implementation("androidx.camera:camera-lifecycle:1.4.2")
     implementation("androidx.camera:camera-view:1.4.2")
     implementation("com.google.mlkit:object-detection:17.0.2")
+    implementation("com.google.mlkit:barcode-scanning:17.3.0")
     implementation("com.google.android.material:material:1.14.0")
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.32.0")
     implementation("io.getstream:stream-webrtc-android:1.3.10")

@@ -42,6 +42,7 @@ class Agent(private val svc: AgentService) {
     private val skydiveAuth by lazy { SkydiveAuth(prefs) }
 
     private var taskJob: Job? = null
+    private var qrScanJob: Job? = null
     private var turnJob: Deferred<End>? = null
     private var current: Task? = null
     private var reply: CompletableDeferred<String>? = null
@@ -642,6 +643,12 @@ class Agent(private val svc: AgentService) {
             return
         }
 
+        // QR reading is a deterministic on-device screen tool; it must not be deferred to generic vision chat.
+        if (QrScreenScanner.isScanRequest(trimmed)) {
+            scanCurrentScreenQr(trimmed)
+            return
+        }
+
         // A live-camera visual question must use the fresh CameraX frame, not a screenshot of its Surface.
         if (isLikelyAnswerOnlyQuestion(trimmed) && Prompt.visual(trimmed)) {
             svc.liveCameraFrameForVision()?.let { frame ->
@@ -722,6 +729,46 @@ class Agent(private val svc: AgentService) {
 
         // 5. Full Multi-Action Streaming AI Task.
         startTask(trimmed, Instant.leadingOpen(trimmed, svc.apps))
+    }
+
+    private fun scanCurrentScreenQr(request: String) {
+        if (qrScanJob?.isActive == true) {
+            svc.overlay.agentText("QR scan is already running.", 2500L)
+            return
+        }
+        val activeLive = liveClient
+        val resumeLiveMic = activeLive?.micStreaming == true
+        if (resumeLiveMic) activeLive?.setMicActive(false)
+
+        qrScanJob = scope.launch {
+            try {
+                svc.overlay.state(AgentState.THINKING)
+                val result = runCatching {
+                    QrScreenScanner.describeScreenScan(QrScreenScanner.scanScreen(svc.screen))
+                }.getOrElse { error ->
+                    log("QR screen scan failed: ${error.message ?: error.javaClass.simpleName}")
+                    "QR scan failed. Keep the QR code visible on the current screen and try again."
+                }
+                svc.overlay.agentText(result, 12_000L)
+                conversation.record(ConversationTurn(
+                    userText = request,
+                    app = svc.frontApp().orEmpty(),
+                    summary = "scanned QR code from the current screen",
+                    agentMessage = result,
+                ))
+                val spoken = CompletableDeferred<Unit>()
+                svc.voice.sayLocal(result) { spoken.complete(Unit) }
+                withTimeoutOrNull(35_000L) { spoken.await() }
+            } catch (e: CancellationException) {
+                throw e
+            } finally {
+                if (resumeLiveMic && liveClient === activeLive && prefs.micMode != "type") {
+                    activeLive?.setMicActive(true)
+                } else if (activeLive == null) {
+                    svc.overlay.state(AgentState.IDLE)
+                }
+            }
+        }
     }
 
     private fun showLocalAnswer(ans: String) {

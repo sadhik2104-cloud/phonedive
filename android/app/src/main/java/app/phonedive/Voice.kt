@@ -190,6 +190,24 @@ class Voice(private val context: Context, private val prefs: Prefs, private val 
         }
     }
 
+    /** Speaks a local result with Android TTS; this never calls a cloud TTS provider. */
+    fun sayLocal(text: String, then: (() -> Unit)? = null) {
+        onMain {
+            val wasListening = wanted
+            val wasFollowUp = inFollowUp
+            lastSpokenText = text
+            if (wasListening) {
+                stt.stop()
+                runCatching { recognizer?.cancel() }
+            }
+            tts.speakCue(text) {
+                lastSpokenEndedAt = SystemClock.uptimeMillis()
+                if (then != null) then.invoke()
+                else if (wanted && (!singleShot || wasFollowUp) && !tts.speaking) begin()
+            }
+        }
+    }
+
     /** Plays a short offline confirmation cue without closing Live's active microphone. */
     fun sayCue(text: String) {
         onMain {

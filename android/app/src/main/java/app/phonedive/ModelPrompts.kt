@@ -116,6 +116,9 @@ object ModelPrompts {
     const val PHONE_BRAIN_DESC =
         "Read recent Android notifications ('notifications'), extract the latest SMS/app OTP code ('otp'), or read clipboard text ('clipboard')."
 
+    const val QR_SCAN_DESC =
+        "Read QR codes currently visible on the Android screen using the device's local on-device scanner. Call immediately when the user asks to scan, read, or explain a QR code on screen. No parameters. Returns decoded content and its type. Does not open links, connect to Wi-Fi, or make payments."
+
     val RUN_COMMANDS_DESC = """
         Execute one or more newline-separated PhoneDive commands on this live Android phone, wait for the UI to settle, then return a fresh screenshot and [Screen #N] element table (#1..#M on 0-1000 grid).
         Valid syntax ONLY (never add prose or explanations):
@@ -177,6 +180,11 @@ object ModelPrompts {
             - Start speaking as soon as the core answer is clear; avoid greetings, filler, repeated wording and long preambles.
             - Give longer explanations only when requested or when complexity, uncertainty or safety requires them.
             - Speed never overrides accuracy, fresh-screen checks, tool verification or required user confirmation.
+
+            QR CODE REQUESTS:
+            - When the user asks to scan, read, or explain a QR code visible on the current screen, call `scan_qr` immediately. Do not ask whether to scan, do not tell the user to use another app, and do not guess from the screenshot.
+            - Explain the returned QR content in the user's language. Never open the encoded link or execute a payment, sign-in, Wi-Fi connection, or other action automatically.
+            - Do not reveal Wi-Fi passwords or authenticator setup secrets in speech; describe their type and identify the network/account only when safe.
 
             Follow the latest request
             - Treat corrections, short follow-ups and interruptions as instructions in context. Stop superseded steps. Ignore clear background noise and echoes. Ask briefly if the intended target or wording is ambiguous.

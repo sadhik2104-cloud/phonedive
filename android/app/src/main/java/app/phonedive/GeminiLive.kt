@@ -398,6 +398,11 @@ class GeminiLiveClient(
                 .put("behavior", behavior)
                 .put("parameters", JSONObject().put("type", "OBJECT").put("properties", JSONObject())))
             .put(JSONObject()
+                .put("name", "scan_qr")
+                .put("description", LivePrompt.QR_SCAN_DESC)
+                .put("behavior", behavior)
+                .put("parameters", JSONObject().put("type", "OBJECT").put("properties", JSONObject())))
+            .put(JSONObject()
                 .put("name", "run_commands")
                 .put("description", LivePrompt.RUN_COMMANDS_DESC)
                 .put("behavior", behavior)
@@ -738,6 +743,7 @@ class GeminiLiveClient(
                             }
                             "list_apps" -> svc.apps.formatListResponse(args.optString("query"), limit = 25)
                             "device_info" -> LocalTools.deviceSummary(svc, svc.screen.tree().app)
+                            "scan_qr" -> QrScreenScanner.describeScreenScan(QrScreenScanner.scanScreen(svc.screen))
                             "phone_brain" -> when (args.optString("source")) {
                                 "otp" -> PhoneBrain.latestOtp() ?: "No recent OTP found in notifications."
                                 "clipboard" -> PhoneBrain.readClipboard(svc)
