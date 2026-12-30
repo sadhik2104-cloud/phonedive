@@ -122,8 +122,8 @@ class Agent(private val svc: AgentService) {
             MainActivity.updateAvatarExpression(txt)
         }
         val onRmsCb: (Float) -> Unit = { rms ->
+            // This is microphone/input energy, not JARVIS output speech. Keep it off the avatar mouth.
             svc.overlay.level(rms)
-            MainActivity.updateVoiceLevel(rms)
         }
         val onMicSleepCb: () -> Unit = {
             if (prefs.micMode == "wake") svc.armWakeIfEnabled() else svc.overlay.state(AgentState.IDLE)
