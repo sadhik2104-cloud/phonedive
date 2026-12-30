@@ -28,6 +28,7 @@ object Assistants {
         "openrouter" -> prefs.openrouterModel
         "chatgpt" -> prefs.chatGptModel
         "deepseek" -> prefs.deepseekModel
+        "freemodel" -> prefs.freeModelModel
         "gemini_flash" -> prefs.geminiFlashModel
         "claude" -> prefs.claudeModel
         else -> ""
@@ -81,6 +82,7 @@ object Assistants {
             "openrouter" -> prefs.openrouterModel = model
             "chatgpt" -> prefs.chatGptModel = model
             "deepseek" -> prefs.deepseekModel = model
+            "freemodel" -> prefs.freeModelModel = model
             "gemini_flash" -> prefs.geminiFlashModel = model
             "claude" -> prefs.claudeModel = model
         }
