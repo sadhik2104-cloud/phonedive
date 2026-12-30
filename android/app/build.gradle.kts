@@ -23,7 +23,7 @@ android {
         versionCode = 27
         versionName = "1.9.4"
         // Phones only. The x86 libraries are for emulators and added more than 110 MB.
-        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
+        ndk { abiFilters += listOf("arm64-v8a") }
         buildConfigField("String", "SEED_GEMINI_KEY", "\"${localStr("phonedive.gemini.key")}\"")
         buildConfigField("String", "SEED_DEEPSEEK_KEY", "\"${localStr("phonedive.deepseek.key")}\"")
         buildConfigField("String", "SPATIALREAL_TOKEN_URL", "\"$spatialRealTokenUrl\"")
