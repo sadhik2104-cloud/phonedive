@@ -5,7 +5,6 @@ import android.util.Log
 import android.widget.FrameLayout
 import ai.spatialreal.android.facade.AvatarSession
 import ai.spatialreal.android.facade.AvatarSessionOptions
-import ai.spatialreal.android.facade.Endpoints
 import ai.spatialreal.android.facade.LogLevelName
 import ai.spatialreal.android.facade.SessionAudioFormat
 import ai.spatialreal.android.facade.SpatialReal
@@ -50,12 +49,29 @@ internal class SpatialRealAvatarController(
     private val appContext = context.applicationContext
     private val tokenUrl = BuildConfig.SPATIALREAL_TOKEN_URL.trim()
     private val spatialRealApiBaseUrl = BuildConfig.SPATIALREAL_API_BASE_URL.trim()
-    private val spatialReal = SpatialReal(
-        appContext,
-        appId = APP_ID,
-        endpoints = Endpoints(api = spatialRealApiBaseUrl),
-        logLevel = LogLevelName.WARNING,
-    )
+    private val spatialReal = createSpatialRealClient()
+
+    /**
+     * The beta13 artifact exposes the endpoint settings as the fourth constructor
+     * parameter, although its generated facade package does not export Endpoints
+     * as a directly importable Kotlin symbol. Resolve that public constructor type
+     * from the installed SDK so the API origin can still be overridden safely.
+     */
+    private fun createSpatialRealClient(): SpatialReal {
+        val ctor = SpatialReal::class.java.constructors.firstOrNull { candidate ->
+            val p = candidate.parameterTypes
+            p.size == 5 && p[0] == Context::class.java && p[1] == String::class.java
+        } ?: throw IllegalStateException("SpatialReal SDK endpoint configuration is unavailable")
+
+        val endpointType = ctor.parameterTypes[3]
+        val endpointCtor = endpointType.getConstructor(
+            String::class.java, String::class.java, String::class.java, String::class.java,
+        )
+        val endpointConfig = endpointCtor.newInstance(spatialRealApiBaseUrl, "", "", "")
+        return ctor.newInstance(
+            appContext, APP_ID, "us-west", endpointConfig, LogLevelName.WARNING,
+        ) as SpatialReal
+    }
     private val lifecycleScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val audioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val lifecycleMutex = Mutex()
