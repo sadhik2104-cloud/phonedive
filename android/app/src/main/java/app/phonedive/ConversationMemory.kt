@@ -59,6 +59,8 @@ class ConversationMemory(private val prefs: Prefs? = null) {
 
     val size: Int @Synchronized get() = turns.size
 
+    @Synchronized fun clear() { turns.clear(); persist() }
+
     /** Adds a turn. A turn with the same start time replaces the last one: a Live turn grows while it runs. */
     @Synchronized
     fun record(turn: ConversationTurn) {
