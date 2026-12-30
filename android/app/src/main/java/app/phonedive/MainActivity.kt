@@ -59,11 +59,6 @@ class MainActivity : Activity() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     private lateinit var skyDrawable: DiveSkyDrawable
-    private lateinit var heroCloud: CosmicAvatarView
-    private lateinit var avatarFrame: android.widget.FrameLayout
-    private lateinit var spatialRealContainer: android.widget.FrameLayout
-    private var spatialAvatarController: SpatialRealAvatarController? = null
-    private var spatialAvatarErrorDialog: AlertDialog? = null
     private lateinit var voiceFlowView: VoiceFlowView
     private lateinit var heroHeadline: TextView
     private lateinit var statusDot: View
@@ -290,26 +285,7 @@ class MainActivity : Activity() {
             clipToPadding = false
             setPadding(0, dp(4f), 0, dp(4f))
         }
-        avatarFrame = android.widget.FrameLayout(this).apply {
-            clipChildren = false
-            clipToPadding = false
-            setOnClickListener { handleStartOrStopTap() }
-        }
-        heroCloud = CosmicAvatarView(this).apply {
-            contentDescription = "JARVIS face. Tap to start or stop the voice session."
-            setOnClickListener { handleStartOrStopTap() }
-        }
-        avatarFrame.addView(heroCloud, android.widget.FrameLayout.LayoutParams(-1, -1))
-        spatialRealContainer = android.widget.FrameLayout(this).apply {
-            // INVISIBLE keeps the SDK host attached and measured before the avatar
-            // is ready. GONE prevents layout, so SpatialReal never receives a size.
-            visibility = View.INVISIBLE
-            setBackgroundColor(Color.TRANSPARENT)
-            clipChildren = false
-            clipToPadding = false
-        }
-        avatarFrame.addView(spatialRealContainer, android.widget.FrameLayout.LayoutParams(-1, -1))
-        heroStage.addView(avatarFrame, LinearLayout.LayoutParams(dp(252f), dp(320f)).apply { bottomMargin = dp(0f) })
+        // Voice-only home: no avatar, face placeholder, or SpatialReal view.
         voiceFlowView = VoiceFlowView(this)
         heroStage.addView(voiceFlowView, LinearLayout.LayoutParams(-1, dp(58f)).apply { bottomMargin = dp(8f) })
 
@@ -335,39 +311,6 @@ class MainActivity : Activity() {
         startButton = pillButton(getString(R.string.btn_start_diving), accentBlue, large = true) { handleStartOrStopTap() }
         heroStage.addView(startButton, LinearLayout.LayoutParams(-1, -2))
         cockpitMain.addView(heroStage, lp(bottom = 14))
-
-        // Native offline tool: live camera vision.
-        val localToolsRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-        }
-        localToolsRow.addView(
-            pillButton("LIVE CAMERA", accentBlue) { openLiveCamera() },
-            LinearLayout.LayoutParams(-1, -2)
-        )
-        cockpitMain.addView(localToolsRow, lp(bottom = 8))
-
-        // Direct live-research shortcut, sized for one-handed phone use.
-        val onlineToolsRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-        }
-        onlineToolsRow.addView(
-            pillButton("WEB SEARCH", accentBlue) {
-                val field = quickInputField
-                if (field != null) {
-                    field.setText("Search the web for ")
-                    field.setSelection(field.text.length)
-                    field.requestFocus()
-                    field.post {
-                        val keyboard = getSystemService(INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager
-                        keyboard?.showSoftInput(field, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
-                    }
-                }
-            },
-            LinearLayout.LayoutParams(-1, -2)
-        )
-        cockpitMain.addView(onlineToolsRow, lp(bottom = 14))
 
         // Actionable Coded Session Fault Card (PD-60..PD-65)
         faultCardBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
@@ -969,7 +912,6 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         activeActivity = this
-        setupSpatialRealAvatar()
         AgentService.onStateChanged = { runOnUiThread { refresh() } }
         memory.load()
         continueRestriction()
@@ -978,7 +920,6 @@ class MainActivity : Activity() {
     }
 
     override fun onPause() {
-        spatialAvatarController?.setActive(false)
         AgentService.onStateChanged = null
         if (activeActivity === this) activeActivity = null
         super.onPause()
@@ -989,95 +930,8 @@ class MainActivity : Activity() {
             onBackInvokedDispatcher.unregisterOnBackInvokedCallback(settingsBackCallback)
             backCallbackRegistered = false
         }
-        spatialAvatarController?.close()
-        spatialAvatarController = null
         scope.cancel()
         super.onDestroy()
-    }
-
-    private fun setupSpatialRealAvatar() {
-        if (BuildConfig.SPATIALREAL_TOKEN_URL.isBlank() || spatialAvatarController != null) return
-        if (prefs.spatialRealAccessKey.isNullOrBlank()) {
-            val field = EditText(this).apply {
-                hint = "Device access key"
-                inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
-                setSingleLine(true)
-                setTextColor(textPrimary)
-                setHintTextColor(textHint)
-            }
-            android.app.AlertDialog.Builder(this)
-                .setTitle("Secure SpatialReal connection")
-                .setMessage("Enter the private device access key stored in GitHub as SPATIALREAL_DEVICE_ACCESS_KEY. This is not your SpatialReal API key.")
-                .setView(field)
-                .setCancelable(false)
-                .setPositiveButton("Save") { _, _ ->
-                    val value = field.text.toString().trim()
-                    if (value.length < 32) {
-                        Toast.makeText(this, "Use an access key with at least 32 characters.", Toast.LENGTH_LONG).show()
-                    } else {
-                        prefs.spatialRealAccessKey = value
-                        setupSpatialRealAvatar()
-                    }
-                }
-                .setNegativeButton("Later", null)
-                .show()
-            return
-        }
-        spatialAvatarController = SpatialRealAvatarController(
-            context = this,
-            container = spatialRealContainer,
-            accessKey = { prefs.spatialRealAccessKey },
-            onReady = { ready ->
-                spatialRealContainer.visibility = if (ready) View.VISIBLE else View.GONE
-                heroCloud.visibility = if (ready) View.GONE else View.VISIBLE
-            },
-            onError = { message ->
-                android.util.Log.w("SpatialRealAvatar", message)
-                showSpatialAvatarError(message)
-            },
-        )
-        spatialRealContainer.post {
-            spatialAvatarController?.initialize()
-            spatialAvatarController?.setActive(AgentService.instance?.sessionOn == true)
-        }
-    }
-
-    private fun showSpatialAvatarError(message: String) {
-        if (isFinishing || isDestroyed) return
-        runOnUiThread {
-            if (isFinishing || isDestroyed || spatialAvatarErrorDialog?.isShowing == true) return@runOnUiThread
-            spatialAvatarErrorDialog = AlertDialog.Builder(this)
-                .setTitle("SpatialReal avatar could not load")
-                .setMessage(
-                    "$message\n\nThe animated placeholder is shown until SpatialReal connects. " +
-                        "Retry the connection, or change the device access key if it was entered incorrectly."
-                )
-                .setPositiveButton("Retry") { _, _ -> restartSpatialAvatar(clearKey = false) }
-                .setNeutralButton("Change key") { _, _ -> restartSpatialAvatar(clearKey = true) }
-                .setNegativeButton("Close", null)
-                .create()
-                .also { dialog ->
-                    dialog.setOnDismissListener {
-                        if (spatialAvatarErrorDialog === dialog) spatialAvatarErrorDialog = null
-                    }
-                    dialog.show()
-                }
-        }
-    }
-
-    private fun restartSpatialAvatar(clearKey: Boolean) {
-        if (clearKey) prefs.spatialRealAccessKey = null
-        val previous = spatialAvatarController
-        spatialAvatarController = null
-        previous?.close()
-        spatialRealContainer.visibility = View.GONE
-        heroCloud.visibility = View.VISIBLE
-        spatialRealContainer.postDelayed({
-            if (!isFinishing && !isDestroyed && spatialAvatarController == null) {
-                spatialRealContainer.removeAllViews()
-                setupSpatialRealAvatar()
-            }
-        }, 700L)
     }
 
     private fun refresh() {
@@ -1085,7 +939,6 @@ class MainActivity : Activity() {
         val mic = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         val service = AgentService.instance
         val on = service?.sessionOn == true
-        spatialAvatarController?.setActive(on)
         voiceFlowView.visibility = if (prefs.voiceFlowEnabled) View.VISIBLE else View.GONE
         voiceFlowView.setVoiceActivity(
             isListening = on && service?.voice?.listening == true,
@@ -1105,14 +958,6 @@ class MainActivity : Activity() {
         // "Ready" is already the headline, so the pill shows only the other states.
         statusPill.visibility = if (on || setupRequired(access, mic)) View.VISIBLE else View.GONE
 
-        heroCloud.setVoiceActivity(
-            isListening = on && (service?.voice?.listening == true || service?.agent?.liveClient?.micStreaming == true),
-            isSpeaking = on && (service?.voice?.tts?.speaking == true || service?.agent?.liveClient?.assistantSpeaking == true),
-        )
-        when {
-            AgentService.lastFault != null -> heroCloud.reactTo("error")
-            service?.agent?.busy == true -> heroCloud.reactTo("thinking")
-        }
         heroHeadline.text = getString(when {
             !access -> R.string.btn_enable_controls
             on -> R.string.hero_headline_active
@@ -1150,77 +995,6 @@ class MainActivity : Activity() {
         renderVoiceControls()
         renderPermissions()
         renderMemory()
-        applyFaceOnlyMode(on && !showingSettings)
-    }
-
-    /**
-     * Face-first voice-call layout: hide every text/control panel while a voice session is active.
-     * The avatar itself is the start/stop surface; Settings remains as one small top-right control.
-     */
-    private fun applyFaceOnlyMode(enabled: Boolean) {
-        if (faceOnlyActive != enabled) {
-            faceOnlyActive = enabled
-            if (enabled) {
-                rootContainer.setPadding(dp(4f), dp(4f), dp(4f), dp(4f))
-                shellFrame.setBackgroundColor(0xFF05040B.toInt())
-                pageScroll.isVerticalScrollBarEnabled = false
-                brandRow.visibility = View.INVISIBLE // retain the spacer so Settings stays at the top-right
-                heroStage.setPadding(0, 0, 0, 0)
-                heroStage.layoutParams = heroStage.layoutParams.apply {
-                    height = (pageScroll.height - dp(64f)).coerceAtLeast(dp(420f))
-                }
-                avatarFrame.layoutParams = LinearLayout.LayoutParams(-1, -1)
-                heroCloud.setFaceOnlyMode(true)
-                settingsToggleBtn.background = GradientDrawable().apply {
-                    shape = GradientDrawable.OVAL
-                    setColor(0x33202030)
-                    setStroke(dp(1f), 0x446D65FF)
-                }
-                settingsToggleBtn.elevation = dp(1f).toFloat()
-            } else {
-                rootContainer.setPadding(dp(20f), dp(12f), dp(20f), dp(16f))
-                shellFrame.setBackgroundColor(Color.TRANSPARENT)
-                pageScroll.isVerticalScrollBarEnabled = true
-                brandRow.visibility = View.VISIBLE
-                heroStage.setPadding(0, dp(4f), 0, dp(4f))
-                heroStage.layoutParams = heroStage.layoutParams.apply { height = LinearLayout.LayoutParams.WRAP_CONTENT }
-                avatarFrame.layoutParams = LinearLayout.LayoutParams(dp(252f), dp(320f))
-                heroCloud.setFaceOnlyMode(false)
-                settingsToggleBtn.background = diveCardDrawable(d, 999f)
-                settingsToggleBtn.applySkyElevation(3f)
-                // These are re-evaluated by the normal refresh renderers below.
-                renderFaultCard()
-                val access = AgentService.instance != null
-                val mic = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-                renderShortcutTip(access, mic)
-            }
-        }
-
-        // Re-apply all hidden states on every refresh, because status renderers may run during a session.
-        brandRow.visibility = if (enabled) View.INVISIBLE else View.VISIBLE
-        statusPill.visibility = if (enabled) View.GONE else statusPill.visibility
-        setupBanner.visibility = if (enabled) View.GONE else setupBanner.visibility
-        updateBox.visibility = if (enabled) View.GONE else updateBox.visibility
-        voiceFlowView.visibility = if (enabled) View.GONE else if (prefs.voiceFlowEnabled) View.VISIBLE else View.GONE
-        heroHeadline.visibility = if (enabled) View.GONE else View.VISIBLE
-        heroChips.visibility = if (enabled) View.GONE else View.VISIBLE
-        startButton.visibility = if (enabled) View.GONE else View.VISIBLE
-
-        for (index in 1 until cockpitMain.childCount) {
-            cockpitMain.getChildAt(index).visibility = if (enabled) View.GONE else View.VISIBLE
-        }
-        if (!enabled) {
-            renderFaultCard()
-            val access = AgentService.instance != null
-            val mic = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-            renderShortcutTip(access, mic)
-            dock.visibility = View.GONE
-        } else {
-            dock.visibility = View.GONE
-            heroStage.layoutParams = heroStage.layoutParams.apply {
-                height = (pageScroll.height - dp(64f)).coerceAtLeast(dp(420f))
-            }
-        }
     }
 
     private fun renderAppLanguageControls() {
@@ -3028,7 +2802,6 @@ class MainActivity : Activity() {
             activity.runOnUiThread {
                 if (activeActivity === activity) {
                     activity.voiceFlowView.setAudioLevel(level)
-                    activity.heroCloud.setAudioLevel(level)
                 }
             }
         }
@@ -3038,28 +2811,18 @@ class MainActivity : Activity() {
             activity.runOnUiThread {
                 if (activeActivity === activity) {
                     activity.voiceFlowView.setVoiceActivity(listening, speaking)
-                    activity.heroCloud.setVoiceActivity(listening, speaking)
                 }
             }
         }
 
-        fun updateAvatarExpression(text: String) {
-            val activity = activeActivity ?: return
-            activity.runOnUiThread {
-                if (activeActivity === activity) activity.heroCloud.reactTo(text)
-            }
-        }
+        // Avatar integration intentionally removed: JARVIS is voice-only.
+        fun updateAvatarExpression(text: String) = Unit
 
-        fun sendSpatialRealAudio(bytes: ByteArray): Boolean =
-            activeActivity?.spatialAvatarController?.sendAudio(bytes) ?: false
+        fun sendSpatialRealAudio(bytes: ByteArray): Boolean = false
 
-        fun endSpatialRealTurn() {
-            activeActivity?.spatialAvatarController?.endTurn()
-        }
+        fun endSpatialRealTurn() = Unit
 
-        fun interruptSpatialRealAvatar() {
-            activeActivity?.spatialAvatarController?.interrupt()
-        }
+        fun interruptSpatialRealAvatar() = Unit
 
         const val REQ_MIC_AND_START = 101
         const val REQ_SETUP_MIC = 102
