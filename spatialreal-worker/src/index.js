@@ -25,8 +25,13 @@ export default {
     if (request.method !== "POST" || url.pathname !== "/session-token") {
       return json({ error: "not found" }, 404);
     }
-    if (!env.SPATIALREAL_API_KEY) {
+    if (!env.SPATIALREAL_API_KEY || !env.SPATIALREAL_DEVICE_ACCESS_KEY) {
       return json({ error: "server is not configured" }, 503);
+    }
+
+    const authorization = request.headers.get("Authorization") || "";
+    if (authorization !== `Bearer ${env.SPATIALREAL_DEVICE_ACCESS_KEY}`) {
+      return json({ error: "unauthorized" }, 401);
     }
 
     // Personal-app guardrail. Cloudflare documents these limits as approximate
