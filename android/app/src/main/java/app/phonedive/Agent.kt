@@ -794,6 +794,8 @@ class Agent(private val svc: AgentService) {
     private fun answerLocalQuestion(question: String) {
         svc.overlay.state(AgentState.THINKING)
         svc.overlay.detail("OFFLINE BRAIN · running on this phone")
+        val activeLive = liveClient
+        activeLive?.setMicActive(false)
         scope.launch {
             val answerText = StringBuilder()
             try {
@@ -804,17 +806,18 @@ class Agent(private val svc: AgentService) {
                     control apps, or execute phone actions. Never claim that you performed an action.
                     Do not invent latest news, live prices, current events, or facts you cannot know.
                     Say plainly when you are unsure. Keep normal replies short and natural.
-                    \${contextMemoryBlock(question)}
+                    ${contextMemoryBlock(question)}
                 """.trimIndent()
                 LocalBrainPlanner(svc).stream(
-                    Turn("offline-\${UUID.randomUUID()}", system, question, null, thinking = false)
+                    Turn("offline-${UUID.randomUUID()}", system, question, null, thinking = false)
                 ) { chunk ->
                     if (answerText.length < 3500) answerText.append(chunk)
                 }
                 val answer = answerText.toString().trim()
                 if (answer.isBlank()) {
                     svc.overlay.agentText("Offline Brain couldn't form an answer. Try again or reconnect to the internet.", 4500L)
-                    enterFollowUpIfSmart()
+                    if (activeLive != null && liveClient === activeLive) activeLive.setMicActive(true)
+                    else enterFollowUpIfSmart()
                     return@launch
                 }
                 conversation.record(
@@ -826,13 +829,18 @@ class Agent(private val svc: AgentService) {
                     )
                 )
                 svc.overlay.agentText(answer, 12_000L)
-                svc.voice.sayLocal(answer) { enterFollowUpIfSmart() }
+                svc.voice.sayLocal(answer) {
+                    if (activeLive != null && liveClient === activeLive) activeLive.setMicActive(true)
+                    else enterFollowUpIfSmart()
+                }
             } catch (e: CancellationException) {
+                if (activeLive != null && liveClient === activeLive) activeLive.setMicActive(true)
                 throw e
             } catch (e: Exception) {
-                log("offline brain failed: \${e.message ?: e.javaClass.simpleName}")
+                log("offline brain failed: ${e.message ?: e.javaClass.simpleName}")
                 svc.overlay.agentText("Offline Brain couldn't start. Reconnect to the internet or free some phone memory.", 5000L)
-                enterFollowUpIfSmart()
+                if (activeLive != null && liveClient === activeLive) activeLive.setMicActive(true)
+                else enterFollowUpIfSmart()
             }
         }
     }
