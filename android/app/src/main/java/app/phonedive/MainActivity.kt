@@ -1955,6 +1955,7 @@ class MainActivity : Activity() {
         if (prefs.provider != "skydive" && prefs.provider != "gemini_live" && prefs.provider != "openai_realtime") {
             addBackupProviderPicker()
         }
+        addLocalBrainControls()
     }
 
     // ---- Segmented Voice & TTS Controls ----
@@ -2588,6 +2589,60 @@ class MainActivity : Activity() {
             }
             .setNegativeButton(getString(R.string.btn_cancel), null)
             .show()
+    }
+
+    /** Optional offline model download; the model is stored separately from the APK. */
+    private fun addLocalBrainControls() {
+        providerConfig.addView(divider(), lp(top = 10, bottom = 10))
+        providerConfig.addView(rowLabel("ON-DEVICE OFFLINE BRAIN"), lp(bottom = 6))
+        val supported = LocalBrain.deviceSupported(this)
+        val ready = LocalBrain.isInstalled(this)
+        val explanation = when {
+            !supported -> "Not enabled on this device: Local Brain needs at least 5 GiB physical RAM."
+            ready -> "Offline Q&A model is downloaded. When internet is weak, normal questions can be answered on this phone."
+            else -> "Download the Qwen3 mini model once (${LocalBrain.MODEL_SIZE_LABEL}). After that, basic text Q&A can work without internet. Wi-Fi recommended."
+        }
+        providerConfig.addView(mutedText(explanation), lp(bottom = 8))
+        if (!supported || ready) return
+
+        val progress = TextView(this).apply {
+            text = "Model not downloaded"
+            textSize = 12f
+            setTextColor(textMuted)
+            setPadding(0, dp(3f), 0, dp(8f))
+        }
+        providerConfig.addView(progress, lp(bottom = 4))
+        var downloadButton: Button? = null
+        val button = pillButton("Download Offline Brain · ~347 MB", accentGreen) {
+            AlertDialog.Builder(this, dialogTheme)
+                .setTitle("Download Offline Brain?")
+                .setMessage("This downloads about 347 MB to this phone. The model is not included in the APK and will stay on this phone.")
+                .setPositiveButton("Download") { _, _ ->
+                    downloadButton?.isEnabled = false
+                    progress.text = "Starting model download…"
+                    scope.launch {
+                        try {
+                            LocalBrain.download(this@MainActivity) { done, total ->
+                                runOnUiThread {
+                                    val doneMb = done / 1_000_000
+                                    val totalMb = if (total > 0) total / 1_000_000 else 347
+                                    progress.text = "Downloading offline model: $doneMb / $totalMb MB"
+                                }
+                            }
+                            progress.text = "Offline Brain ready. Weak-network Q&A will use it automatically."
+                            Toast.makeText(this@MainActivity, "Offline Brain downloaded", Toast.LENGTH_LONG).show()
+                            AgentService.instance?.applySettings()
+                        } catch (e: Exception) {
+                            progress.text = "Download failed: ${e.message ?: "check storage and internet"}"
+                            downloadButton?.isEnabled = true
+                        }
+                    }
+                }
+                .setNegativeButton(getString(R.string.btn_cancel), null)
+                .show()
+        }
+        downloadButton = button
+        providerConfig.addView(button, lp(bottom = 8))
     }
 
     private fun backupOptions() = listOf(
