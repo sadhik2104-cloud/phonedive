@@ -80,7 +80,7 @@ class Agent(private val svc: AgentService) {
         val blocks = ArrayList<String>()
         svc.memory.personalPromptBlock().takeIf { it.isNotBlank() }?.let(blocks::add)
         conversation.promptBlock().takeIf { it.isNotBlank() }?.let(blocks::add)
-        anticipatedIntent?.let(IntentAnticipator::promptHint)?.takeIf { it.isNotBlank() }?.let(blocks::add)
+        anticipatedIntent?.let { IntentAnticipator.promptHint(it) }?.takeIf { it.isNotBlank() }?.let(blocks::add)
         if (!query.isNullOrBlank()) {
             svc.memory.relevantContext(query).takeIf { it.isNotBlank() }?.let(blocks::add)
             conversation.relevantContext(query).takeIf { it.isNotBlank() }?.let(blocks::add)
@@ -310,6 +310,7 @@ class Agent(private val svc: AgentService) {
 
     fun onWindowChanged() {
         liveClient?.pushScreenIfChanged(force = true)
+        if (!busy) refreshAnticipation(show = false)
     }
 
     // ---- Voice, PTT, Touch & Pill Input ----
@@ -1251,6 +1252,12 @@ class Agent(private val svc: AgentService) {
 
     /** Speaks only verified YouTube playback results; mute Live input during TTS to prevent echo. */
     private fun speakYouTubeOutcome(query: String, outcome: Outcome) {
+        conversation.record(ConversationTurn(
+            userText = "play $query",
+            app = "YouTube",
+            summary = if (outcome.ok) "verified video playback" else "video playback failed",
+        ))
+        refreshAnticipation(show = false)
         val message = if (outcome.ok) "YouTube-la $query play aaguthu." else "YouTube-la play panna mudiyala. ${outcome.note}"
         val live = liveClient
         if (live != null) {
@@ -1267,6 +1274,12 @@ class Agent(private val svc: AgentService) {
 
     /** Speaks only the verified Spotify playback result; mute Live input during TTS to prevent echo. */
     private fun speakSpotifyOutcome(query: String, outcome: Outcome) {
+        conversation.record(ConversationTurn(
+            userText = "play $query",
+            app = "Spotify",
+            summary = if (outcome.ok) "verified music playback" else "music playback failed",
+        ))
+        refreshAnticipation(show = false)
         val message = if (outcome.ok) {
             "Spotify-la $query play aaguthu."
         } else {
@@ -1533,6 +1546,7 @@ class Agent(private val svc: AgentService) {
                         summary = outcomeSummary,
                         agentMessage = task.lastAgentMessage,
                     ))
+                    refreshAnticipation(show = true)
                 }
                 scope.launch(Dispatchers.IO) { p.end(task.id) }
                 // A stopped or paused task is cancelled. It does not start the queue.
