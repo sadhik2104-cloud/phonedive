@@ -22,5 +22,7 @@ jobs:
           command: deploy
           secrets: |
             SPATIALREAL_API_KEY
+            SPATIALREAL_DEVICE_ACCESS_KEY
         env:
           SPATIALREAL_API_KEY: ${{ secrets.SPATIALREAL_API_KEY }}
+          SPATIALREAL_DEVICE_ACCESS_KEY: ${{ secrets.SPATIALREAL_DEVICE_ACCESS_KEY }}
