@@ -34,17 +34,17 @@ import kotlin.math.sin
  */
 object DivePalette {
     // Typography & surfaces
-    const val INK = 0xFF1B2430.toInt()
-    const val DETAIL = 0xFF5E6B7A.toInt()
-    const val MUTED = 0xFF8994A3.toInt()
-    const val HAIRLINE = 0xFFDDE4EC.toInt()
+    const val INK = 0xFFF5EEFF.toInt()
+    const val DETAIL = 0xFFD1C2EA.toInt()
+    const val MUTED = 0xFFAA9BC8.toInt()
+    const val HAIRLINE = 0x665F4A99.toInt()
 
     // Sky canvas
-    const val SKY_TOP = 0xFFFFFFFF.toInt()
-    const val SKY_CALM_TOP = 0xFFF8FAFF.toInt()
-    const val SKY_SHEET = 0xFFFFFFFF.toInt()
-    const val CARD_FILL = 0xF7FFFFFF.toInt()
-    const val FIELD_FILL = 0xFFF4F7FB.toInt()
+    const val SKY_TOP = 0xFF080316.toInt()
+    const val SKY_CALM_TOP = 0xFF100821.toInt()
+    const val SKY_SHEET = 0xFF080316.toInt()
+    const val CARD_FILL = 0xD91A0D35.toInt()
+    const val FIELD_FILL = 0xB30D071E.toInt()
 
     // App icon brand accents
     const val SKY_BLUE = 0xFF9B6CFF.toInt()
@@ -84,8 +84,8 @@ fun applyLightEdgeToEdge(activity: Activity) {
             try {
                 val lightBarFlags = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
                     WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
-                // Light surfaces use dark system-bar glyphs.
-                w.insetsController?.setSystemBarsAppearance(lightBarFlags, lightBarFlags)
+                // Cosmic surfaces use light system-bar glyphs.
+                w.insetsController?.setSystemBarsAppearance(0, lightBarFlags)
             } catch (_: Throwable) {
             }
         }
