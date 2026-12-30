@@ -59,7 +59,7 @@ class Agent(private val svc: AgentService) {
     @Volatile private var taskRunning = false
     private var pausedTaskText: String? = null
     private var lastTaskSummary: String = ""
-    private val conversation = ConversationMemory()
+    private val conversation = ConversationMemory(prefs)
     private val taskJournal by lazy { TaskJournal(prefs) }
 
     init {
@@ -71,6 +71,8 @@ class Agent(private val svc: AgentService) {
     }
 
     /** Shared short- and long-term memory, with relevant local retrieval for this particular query. */
+    fun clearConversationMemory() = conversation.clearSaved()
+
     private fun contextMemoryBlock(query: String? = null): String {
         val blocks = ArrayList<String>()
         svc.memory.personalPromptBlock().takeIf { it.isNotBlank() }?.let(blocks::add)
