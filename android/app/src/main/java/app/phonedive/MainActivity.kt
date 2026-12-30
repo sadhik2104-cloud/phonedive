@@ -674,11 +674,12 @@ class MainActivity : Activity() {
             pillButton("Clear memory", accentRed) {
                 AlertDialog.Builder(this, dialogTheme)
                     .setTitle("Clear JARVIS personal memory?")
-                    .setMessage("This permanently clears the saved profile from this phone.")
+                    .setMessage("This permanently clears the saved profile and conversation history from this phone.")
                     .setNegativeButton("Cancel", null)
                     .setPositiveButton("Clear") { _, _ ->
                         memory.clearPersonalMemory()
                         AgentService.instance?.memory?.load()
+                        AgentService.instance?.agent?.clearConversationMemory()
                         profileField.setText("")
                         Toast.makeText(this, "JARVIS memory cleared", Toast.LENGTH_SHORT).show()
                     }
