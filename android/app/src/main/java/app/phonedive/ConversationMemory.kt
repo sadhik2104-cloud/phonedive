@@ -62,6 +62,28 @@ class ConversationMemory(private val prefs: Prefs? = null) {
             lines.asReversed().joinToString("")
     }
 
+    /** A compact set of saved turns is included in Live session setup, so memory survives app restarts. */
+    @Synchronized
+    fun savedContextBlock(): String {
+        if (!isEnabled() || archive.isEmpty()) return ""
+        val lines = ArrayList<String>()
+        var used = 0
+        for (turn in archive.toList().asReversed().take(8)) {
+            val item = buildString {
+                append("- You: ").append(turn.userText.replace('\\n', ' ').take(110))
+                if (turn.summary.isNotBlank()) append(" | Outcome: ").append(turn.summary.replace('\\n', ' ').take(90))
+                if (!turn.agentMessage.isNullOrBlank()) append(" | JARVIS: ").append(turn.agentMessage.replace('\\n', ' ').take(90))
+                append('\\n')
+            }
+            if (used + item.length > MAX_SAVED_CONTEXT_CHARS) break
+            used += item.length
+            lines += item
+        }
+        if (lines.isEmpty()) return ""
+        return "Saved past conversation memory (use only when relevant; never assume an old task is still active):\\n" +
+            lines.asReversed().joinToString("")
+    }
+
     /** Retrieves matching recent and older saved turns locally; only a small ranked excerpt reaches the model. */
     @Synchronized
     fun relevantContext(query: String): String {
@@ -150,6 +172,7 @@ class ConversationMemory(private val prefs: Prefs? = null) {
         const val MAX_CHARS = 2400
         const val MAX_SAVED_TURNS = 300
         const val MAX_RETRIEVED_CHARS = 1600
+        const val MAX_SAVED_CONTEXT_CHARS = 1100
         private const val MAX_USER_CHARS = 900
         private const val MAX_APP_CHARS = 100
         private const val MAX_SUMMARY_CHARS = 500
