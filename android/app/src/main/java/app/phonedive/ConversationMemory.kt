@@ -59,6 +59,11 @@ class ConversationMemory(private val prefs: Prefs? = null) {
 
     val size: Int @Synchronized get() = turns.size
 
+    /** Read-only snapshot for local prediction and speech-context preparation. */
+    @Synchronized
+    fun recentTurns(limit: Int = 8): List<ConversationTurn> =
+        turns.takeLast(limit.coerceIn(0, MAX_TURNS)).toList()
+
     @Synchronized fun clear() { turns.clear(); persist() }
 
     /** Adds a turn. A turn with the same start time replaces the last one: a Live turn grows while it runs. */
