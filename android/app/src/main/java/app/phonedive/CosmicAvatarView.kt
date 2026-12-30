@@ -312,3 +312,5 @@ class CosmicAvatarView(context: Context) : View(context) {
         if (isAttachedToWindow && visibility == VISIBLE) postDelayed(frameTick, if (active) 34L else 60L)
     }
 }
+
+// CI validation marker for the 1.9.5 reactive avatar integration.
