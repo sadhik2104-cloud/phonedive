@@ -63,6 +63,7 @@ class MainActivity : Activity() {
     private lateinit var avatarFrame: android.widget.FrameLayout
     private lateinit var spatialRealContainer: android.widget.FrameLayout
     private var spatialAvatarController: SpatialRealAvatarController? = null
+    private var spatialAvatarErrorDialog: AlertDialog? = null
     private lateinit var voiceFlowView: VoiceFlowView
     private lateinit var heroHeadline: TextView
     private lateinit var statusDot: View
@@ -1030,12 +1031,51 @@ class MainActivity : Activity() {
             },
             onError = { message ->
                 android.util.Log.w("SpatialRealAvatar", message)
+                showSpatialAvatarError(message)
             },
         )
         spatialRealContainer.post {
             spatialAvatarController?.initialize()
             spatialAvatarController?.setActive(AgentService.instance?.sessionOn == true)
         }
+    }
+
+    private fun showSpatialAvatarError(message: String) {
+        if (isFinishing || isDestroyed) return
+        runOnUiThread {
+            if (isFinishing || isDestroyed || spatialAvatarErrorDialog?.isShowing == true) return@runOnUiThread
+            spatialAvatarErrorDialog = AlertDialog.Builder(this)
+                .setTitle("SpatialReal avatar could not load")
+                .setMessage(
+                    "$message\n\nThe animated placeholder is shown until SpatialReal connects. " +
+                        "Retry the connection, or change the device access key if it was entered incorrectly."
+                )
+                .setPositiveButton("Retry") { _, _ -> restartSpatialAvatar(clearKey = false) }
+                .setNeutralButton("Change key") { _, _ -> restartSpatialAvatar(clearKey = true) }
+                .setNegativeButton("Close", null)
+                .create()
+                .also { dialog ->
+                    dialog.setOnDismissListener {
+                        if (spatialAvatarErrorDialog === dialog) spatialAvatarErrorDialog = null
+                    }
+                    dialog.show()
+                }
+        }
+    }
+
+    private fun restartSpatialAvatar(clearKey: Boolean) {
+        if (clearKey) prefs.spatialRealAccessKey = null
+        val previous = spatialAvatarController
+        spatialAvatarController = null
+        previous?.close()
+        spatialRealContainer.visibility = View.GONE
+        heroCloud.visibility = View.VISIBLE
+        spatialRealContainer.postDelayed({
+            if (!isFinishing && !isDestroyed && spatialAvatarController == null) {
+                spatialRealContainer.removeAllViews()
+                setupSpatialRealAvatar()
+            }
+        }, 700L)
     }
 
     private fun refresh() {
