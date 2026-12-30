@@ -765,7 +765,7 @@ class Agent(private val svc: AgentService) {
                 if (resumeLiveMic && liveClient === activeLive && prefs.micMode != "type") {
                     activeLive?.setMicActive(true)
                 } else if (activeLive == null) {
-                    svc.overlay.state(AgentState.IDLE)
+                    enterFollowUpIfSmart()
                 }
             }
         }

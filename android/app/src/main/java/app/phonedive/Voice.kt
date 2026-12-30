@@ -203,7 +203,7 @@ class Voice(private val context: Context, private val prefs: Prefs, private val 
             tts.speakCue(text) {
                 lastSpokenEndedAt = SystemClock.uptimeMillis()
                 if (then != null) then.invoke()
-                else if (wanted && (!singleShot || wasFollowUp) && !tts.speaking) begin()
+                if (wanted && (!singleShot || wasFollowUp) && !tts.speaking) begin()
             }
         }
     }
