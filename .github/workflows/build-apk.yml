@@ -68,6 +68,7 @@ jobs:
       - name: Run unit tests and assemble APK
         env:
           SPATIALREAL_TOKEN_URL: https://sadhik-jarvis-spatialreal-token.aethrajarvis.workers.dev/session-token
+          SPATIALREAL_API_BASE_URL: https://sadhik-jarvis-spatialreal-token.aethrajarvis.workers.dev
           SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
           SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
           SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
