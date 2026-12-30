@@ -1065,7 +1065,7 @@ class MainActivity : Activity() {
                     setColor(0x33202030)
                     setStroke(dp(1f), 0x446D65FF)
                 }
-                settingsToggleBtn.elevation = dp(1f)
+                settingsToggleBtn.elevation = dp(1f).toFloat()
             } else {
                 rootContainer.setPadding(dp(20f), dp(12f), dp(20f), dp(16f))
                 shellFrame.setBackgroundColor(Color.TRANSPARENT)
@@ -1088,6 +1088,8 @@ class MainActivity : Activity() {
         // Re-apply all hidden states on every refresh, because status renderers may run during a session.
         brandRow.visibility = if (enabled) View.INVISIBLE else View.VISIBLE
         statusPill.visibility = if (enabled) View.GONE else statusPill.visibility
+        setupBanner.visibility = if (enabled) View.GONE else setupBanner.visibility
+        updateBox.visibility = if (enabled) View.GONE else updateBox.visibility
         voiceFlowView.visibility = if (enabled) View.GONE else if (prefs.voiceFlowEnabled) View.VISIBLE else View.GONE
         heroHeadline.visibility = if (enabled) View.GONE else View.VISIBLE
         heroChips.visibility = if (enabled) View.GONE else View.VISIBLE
