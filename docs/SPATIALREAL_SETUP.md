@@ -16,8 +16,9 @@ In the GitHub repository, open **Settings → Secrets and variables → Actions 
 | `CLOUDFLARE_API_TOKEN` | Cloudflare API token with permission to deploy Workers Scripts |
 | `CLOUDFLARE_ACCOUNT_ID` | Your Cloudflare account ID |
 | `SPATIALREAL_API_KEY` | The API key created for the SpatialReal App ID above (not the App ID) |
+| `SPATIALREAL_DEVICE_ACCESS_KEY` | A random, private device gate key of at least 32 characters. Generate it in a password manager. Enter the same value into JARVIS when the app prompts you.
 
-Do not put the SpatialReal API key in the Android app, `local.properties`, or a committed file. Only the Worker receives it.
+Do not put the SpatialReal API key in the Android app, `local.properties`, or a committed file. Only the Worker receives it. The device gate key is also a GitHub/Worker secret; JARVIS stores the value you enter in Android Keystore-encrypted preferences and sends it only to your Worker as a Bearer token.
 
 ## 2. Deploy the token Worker
 
@@ -29,7 +30,7 @@ The Worker is named `sadhik-jarvis-spatialreal-token`. In Cloudflare, open **Wor
 https://<your-worker-host>/session-token
 ```
 
-The Worker exchanges the server-side SpatialReal API key for a one-hour session token. It applies a best-effort per-IP rate limit of 10 token requests per 60 seconds.
+The Worker requires the private device gate key and applies a best-effort per-IP rate limit of 10 token requests per 60 seconds before exchanging the server-side SpatialReal API key for a one-hour session token. The key is not bundled in the APK or repository. On the first launch with the Worker URL configured, JARVIS prompts for this device key once and stores it encrypted with Android Keystore.
 
 ## 3. Give Android builds the public Worker URL
 
