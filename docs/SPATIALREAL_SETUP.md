@@ -39,7 +39,7 @@ In GitHub repository **Settings → Secrets and variables → Actions → Variab
 - Name: `SPATIALREAL_TOKEN_URL`
 - Value: the full HTTPS endpoint from step 2, ending in `/session-token`
 
-Then run **GitHub → Actions → Build & Release Android APK → Run workflow** on this branch. The Android build reads the variable into `BuildConfig`; it is a public endpoint, not a secret. The next signed build is version `1.9.4` (versionCode `27`).
+Then run **GitHub → Actions → Build & Release Android APK → Run workflow** on this branch. The Android build reads the variable into `BuildConfig`; it is a public endpoint, not a secret. The current signed build is version `1.9.6` (versionCode `29`).
 
 For a local Android Studio build instead, add this line to the ignored `android/local.properties` file:
 
