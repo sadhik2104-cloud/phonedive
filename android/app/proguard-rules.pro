@@ -6,3 +6,5 @@
 -keep class ai.onnxruntime.** { *; }
 
 # org.webrtc is kept by the rules inside stream-webrtc-android.
+# SpatialReal endpoint settings are resolved reflectively in the beta13 facade.
+-keep class ai.spatialreal.android.** { *; }
