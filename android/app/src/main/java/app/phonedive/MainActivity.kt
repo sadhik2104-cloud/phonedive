@@ -301,7 +301,9 @@ class MainActivity : Activity() {
         }
         avatarFrame.addView(heroCloud, android.widget.FrameLayout.LayoutParams(-1, -1))
         spatialRealContainer = android.widget.FrameLayout(this).apply {
-            visibility = View.GONE
+            // INVISIBLE keeps the SDK host attached and measured before the avatar
+            // is ready. GONE prevents layout, so SpatialReal never receives a size.
+            visibility = View.INVISIBLE
             setBackgroundColor(Color.TRANSPARENT)
             clipChildren = false
             clipToPadding = false
