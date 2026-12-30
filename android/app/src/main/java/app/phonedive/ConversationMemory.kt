@@ -70,17 +70,17 @@ class ConversationMemory(private val prefs: Prefs? = null) {
         var used = 0
         for (turn in archive.toList().asReversed().take(8)) {
             val item = buildString {
-                append("- You: ").append(turn.userText.replace('\\n', ' ').take(110))
-                if (turn.summary.isNotBlank()) append(" | Outcome: ").append(turn.summary.replace('\\n', ' ').take(90))
-                if (!turn.agentMessage.isNullOrBlank()) append(" | JARVIS: ").append(turn.agentMessage.replace('\\n', ' ').take(90))
-                append('\\n')
+                append("- You: ").append(turn.userText.replace('\n', ' ').take(110))
+                if (turn.summary.isNotBlank()) append(" | Outcome: ").append(turn.summary.replace('\n', ' ').take(90))
+                if (!turn.agentMessage.isNullOrBlank()) append(" | JARVIS: ").append(turn.agentMessage.replace('\n', ' ').take(90))
+                append('\n')
             }
             if (used + item.length > MAX_SAVED_CONTEXT_CHARS) break
             used += item.length
             lines += item
         }
         if (lines.isEmpty()) return ""
-        return "Saved past conversation memory (use only when relevant; never assume an old task is still active):\\n" +
+        return "Saved past conversation memory (use only when relevant; never assume an old task is still active):\n" +
             lines.asReversed().joinToString("")
     }
 
