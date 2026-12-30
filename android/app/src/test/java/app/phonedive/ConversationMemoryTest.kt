@@ -79,4 +79,19 @@ class ConversationMemoryTest {
         for (i in 1..320) m.record(ConversationTurn("request $i", "App", "done", "Done", now + i))
         assertEquals(300, m.savedCount)
     }
+
+    @Test
+    fun savedContextBlockMakesOlderConversationAvailableToLiveSession() {
+        val m = ConversationMemory()
+        m.record(ConversationTurn(
+            "My workshop project is a needle-plate machine",
+            "JARVIS",
+            "saved project detail",
+            "I can recall that project detail.",
+            now + 1
+        ))
+        val block = m.savedContextBlock()
+        assertTrue(block.contains("needle-plate machine"))
+        assertTrue(block.contains("Saved past conversation memory"))
+    }
 }
