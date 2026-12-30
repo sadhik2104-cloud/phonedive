@@ -78,6 +78,11 @@ class MainActivity : Activity() {
     private lateinit var setupBanner: LinearLayout
     private lateinit var updateBox: LinearLayout
     private lateinit var cockpitMain: LinearLayout
+    private lateinit var rootContainer: LinearLayout
+    private lateinit var shellFrame: LinearLayout
+    private lateinit var brandRow: LinearLayout
+    private lateinit var heroStage: LinearLayout
+    private var faceOnlyActive = false
     private var showKeyEntry = false
     private var pendingRequest: String? = null
     private var showMoreAi = false
@@ -170,6 +175,8 @@ class MainActivity : Activity() {
             setPadding(dp(20f), dp(48f), dp(20f), dp(36f))
         }
 
+        rootContainer = root
+
         // ---- Top Airy Header ----
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -177,7 +184,7 @@ class MainActivity : Activity() {
             clipChildren = false
             clipToPadding = false
         }
-        val brandRow = LinearLayout(this).apply {
+        brandRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
@@ -272,14 +279,17 @@ class MainActivity : Activity() {
         }
 
         // Airy Hero Stage (floating DiveCloud + Origami Glider + crisp headline + capsule CTA)
-        val heroStage = LinearLayout(this).apply {
+        heroStage = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
             clipChildren = false
             clipToPadding = false
             setPadding(0, dp(4f), 0, dp(4f))
         }
-        heroCloud = JarvisAvatarView(this)
+        heroCloud = JarvisAvatarView(this).apply {
+            contentDescription = "JARVIS face. Tap to start or stop the voice session."
+            setOnClickListener { handleStartOrStopTap() }
+        }
         heroStage.addView(heroCloud, LinearLayout.LayoutParams(dp(252f), dp(252f)).apply { bottomMargin = dp(0f) })
         voiceFlowView = VoiceFlowView(this)
         heroStage.addView(voiceFlowView, LinearLayout.LayoutParams(-1, dp(58f)).apply { bottomMargin = dp(8f) })
@@ -718,10 +728,12 @@ class MainActivity : Activity() {
             addView(pageScroll, LinearLayout.LayoutParams(-1, 0, 1f))
             addView(dock, LinearLayout.LayoutParams(-1, -2))
         }
+        shellFrame = frame
         frame.setOnApplyWindowInsetsListener { v, insets ->
             val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
             val keyboard = insets.getInsets(WindowInsets.Type.ime()).bottom
-            root.setPadding(dp(20f), dp(12f), dp(20f), dp(16f))
+            if (faceOnlyActive) root.setPadding(dp(4f), dp(4f), dp(4f), dp(4f))
+            else root.setPadding(dp(20f), dp(12f), dp(20f), dp(16f))
             v.setPadding(0, bars.top, 0, maxOf(bars.bottom, keyboard))
             insets
         }
@@ -1027,6 +1039,76 @@ class MainActivity : Activity() {
         renderVoiceControls()
         renderPermissions()
         renderMemory()
+        applyFaceOnlyMode(on && !showingSettings)
+    }
+
+    /**
+     * Face-first voice-call layout: hide every text/control panel while a voice session is active.
+     * The avatar itself is the start/stop surface; Settings remains as one small top-right control.
+     */
+    private fun applyFaceOnlyMode(enabled: Boolean) {
+        if (faceOnlyActive != enabled) {
+            faceOnlyActive = enabled
+            if (enabled) {
+                rootContainer.setPadding(dp(4f), dp(4f), dp(4f), dp(4f))
+                shellFrame.setBackgroundColor(0xFF05040B.toInt())
+                pageScroll.isVerticalScrollBarEnabled = false
+                brandRow.visibility = View.INVISIBLE // retain the spacer so Settings stays at the top-right
+                heroStage.setPadding(0, 0, 0, 0)
+                heroStage.layoutParams = heroStage.layoutParams.apply {
+                    height = (pageScroll.height - dp(64f)).coerceAtLeast(dp(420f))
+                }
+                heroCloud.layoutParams = LinearLayout.LayoutParams(-1, -1)
+                heroCloud.setFaceOnlyMode(true)
+                settingsToggleBtn.background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(0x33202030)
+                    setStroke(dp(1f), 0x446D65FF)
+                }
+                settingsToggleBtn.elevation = dp(1f)
+            } else {
+                rootContainer.setPadding(dp(20f), dp(12f), dp(20f), dp(16f))
+                shellFrame.setBackgroundColor(Color.TRANSPARENT)
+                pageScroll.isVerticalScrollBarEnabled = true
+                brandRow.visibility = View.VISIBLE
+                heroStage.setPadding(0, dp(4f), 0, dp(4f))
+                heroStage.layoutParams = heroStage.layoutParams.apply { height = LinearLayout.LayoutParams.WRAP_CONTENT }
+                heroCloud.layoutParams = LinearLayout.LayoutParams(dp(252f), dp(252f))
+                heroCloud.setFaceOnlyMode(false)
+                settingsToggleBtn.background = diveCardDrawable(d, 999f)
+                settingsToggleBtn.applySkyElevation(3f)
+                // These are re-evaluated by the normal refresh renderers below.
+                renderFaultCard()
+                val access = AgentService.instance != null
+                val mic = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+                renderShortcutTip(access, mic)
+            }
+        }
+
+        // Re-apply all hidden states on every refresh, because status renderers may run during a session.
+        brandRow.visibility = if (enabled) View.INVISIBLE else View.VISIBLE
+        statusPill.visibility = if (enabled) View.GONE else statusPill.visibility
+        voiceFlowView.visibility = if (enabled) View.GONE else if (prefs.voiceFlowEnabled) View.VISIBLE else View.GONE
+        heroHeadline.visibility = if (enabled) View.GONE else View.VISIBLE
+        heroChips.visibility = if (enabled) View.GONE else View.VISIBLE
+        startButton.visibility = if (enabled) View.GONE else View.VISIBLE
+
+        for (index in 1 until cockpitMain.childCount) {
+            cockpitMain.getChildAt(index).visibility = if (enabled) View.GONE else View.VISIBLE
+        }
+        if (!enabled) {
+            renderFaultCard()
+            val access = AgentService.instance != null
+            val mic = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+            renderShortcutTip(access, mic)
+            dock.visibility = !showingSettings && (AgentService.instance?.sessionOn == true ||
+                !setupRequired(access, mic)) .let { if (it) View.VISIBLE else View.GONE }
+        } else {
+            dock.visibility = View.GONE
+            heroStage.layoutParams = heroStage.layoutParams.apply {
+                height = (pageScroll.height - dp(64f)).coerceAtLeast(dp(420f))
+            }
+        }
     }
 
     private fun renderAppLanguageControls() {
