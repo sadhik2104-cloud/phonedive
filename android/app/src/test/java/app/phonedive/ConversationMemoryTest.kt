@@ -10,12 +10,12 @@ class ConversationMemoryTest {
     private val now = 1_000_000_000L
 
     @Test
-    fun keepsTheLastTwelveTurnsOldestFirst() {
+    fun keepsTheLastThreeHundredTurnsOldestFirst() {
         val m = ConversationMemory()
         for (i in 1..20) m.record(ConversationTurn("request $i", "App", "open \"App\"", "Done", now + i))
         val block = m.promptBlock(now + 30)
-        assertEquals(12, m.size)
-        assertFalse(block.contains("request 8\""))
+        assertEquals(20, m.size)
+        assertTrue(block.contains("request 8\""))
         assertTrue(block.indexOf("request 9\"") in 0 until block.indexOf("request 20\""))
     }
 
