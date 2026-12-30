@@ -16,6 +16,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Base64
+import android.util.Size
 import android.provider.Settings
 import android.view.Gravity
 import android.view.Surface
@@ -310,6 +311,7 @@ class CameraVisionActivity : ComponentActivity() {
                     .build()
                     .also { it.setSurfaceProvider(preview.surfaceProvider) }
                 val analysis = ImageAnalysis.Builder()
+                    .setTargetResolution(Size(640, 480))
                     .setTargetRotation(preview.display?.rotation ?: Surface.ROTATION_0)
                     .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                     .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_YUV_420_888)
@@ -474,7 +476,7 @@ class CameraVisionActivity : ComponentActivity() {
 
         val jpegBytes = ByteArrayOutputStream()
         val converted = YuvImage(nv21, ImageFormat.NV21, width, height, null)
-            .compressToJpeg(Rect(0, 0, width, height), 82, jpegBytes)
+            .compressToJpeg(Rect(0, 0, width, height), 68, jpegBytes)
         if (!converted) return null
         val decoded = BitmapFactory.decodeByteArray(jpegBytes.toByteArray(), 0, jpegBytes.size()) ?: return null
         val rotation = proxy.imageInfo.rotationDegrees
@@ -484,7 +486,7 @@ class CameraVisionActivity : ComponentActivity() {
                 Matrix().apply { postRotate(rotation.toFloat()) }, true
             ).also { if (it !== decoded) decoded.recycle() }
         } else decoded
-        val scale = minOf(1f, 960f / maxOf(rotated.width, rotated.height))
+        val scale = minOf(1f, 640f / maxOf(rotated.width, rotated.height))
         val scaled = if (scale < 1f) {
             Bitmap.createScaledBitmap(
                 rotated,
@@ -494,7 +496,7 @@ class CameraVisionActivity : ComponentActivity() {
             ).also { if (it !== rotated) rotated.recycle() }
         } else rotated
         val finalJpeg = ByteArrayOutputStream()
-        scaled.compress(Bitmap.CompressFormat.JPEG, 78, finalJpeg)
+        scaled.compress(Bitmap.CompressFormat.JPEG, 68, finalJpeg)
         scaled.recycle()
         return Base64.encodeToString(finalJpeg.toByteArray(), Base64.NO_WRAP)
     }
