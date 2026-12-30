@@ -80,6 +80,8 @@ dependencies {
     implementation("com.google.mlkit:barcode-scanning:17.3.0")
     implementation("com.google.android.material:material:1.14.0")
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.32.0")
+    // Optional on-device Qwen3 0.6B INT4 inference (model downloads separately, not bundled in APK).
+    implementation("com.google.ai.edge.litertlm:litertlm-android:0.17.1")
     implementation("io.getstream:stream-webrtc-android:1.3.10")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
