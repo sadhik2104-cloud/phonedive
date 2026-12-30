@@ -1156,12 +1156,12 @@ class Agent(private val svc: AgentService) {
 
     /** Stable key excludes raw credentials but changes when a selected provider/model changes. */
     private fun plannerConfigKey(): String = listOf(
-        prefs.provider, prefs.backupProvider,
+        prefs.provider, prefs.backupProvider, prefs.languageMode, prefs.yoloMode,
         prefs.geminiKey?.hashCode(), prefs.geminiFlashModel,
         prefs.openrouterKey?.hashCode(), prefs.openrouterModel, prefs.openrouterBackupModel,
         prefs.deepseekKey?.hashCode(), prefs.deepseekModel,
-        prefs.chatGptSignedIn, prefs.chatGptModel,
-        prefs.claudeModel, prefs.bridgeUrl
+        prefs.chatGptSignedIn, prefs.chatGptModel, prefs.chatGptEffectiveEffort(prefs.chatGptModel),
+        prefs.claudeModel, prefs.claudeEffort, prefs.bridgeUrl
     ).joinToString("|")
 
     /**
