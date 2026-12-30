@@ -34,17 +34,17 @@ import kotlin.math.sin
  */
 object DivePalette {
     // Typography & surfaces
-    const val INK = 0xFF1B2430.toInt()
-    const val DETAIL = 0xFF5E6B7A.toInt()
-    const val MUTED = 0xFF8994A3.toInt()
-    const val HAIRLINE = 0xFFDDE4EC.toInt()
+    const val INK = 0xFFF5F1FF.toInt()
+    const val DETAIL = 0xFFC9BDEB.toInt()
+    const val MUTED = 0xFF9F94C2.toInt()
+    const val HAIRLINE = 0x447E68FF
 
     // Sky canvas
-    const val SKY_TOP = 0xFFFFFFFF.toInt()
-    const val SKY_CALM_TOP = 0xFFF8FAFF.toInt()
-    const val SKY_SHEET = 0xFFFFFFFF.toInt()
-    const val CARD_FILL = 0xF7FFFFFF.toInt()
-    const val FIELD_FILL = 0xFFF4F7FB.toInt()
+    const val SKY_TOP = 0xFF080516.toInt()
+    const val SKY_CALM_TOP = 0xFF100A24.toInt()
+    const val SKY_SHEET = 0xFF080516.toInt()
+    const val CARD_FILL = 0xD91A1234.toInt()
+    const val FIELD_FILL = 0xCC130D29.toInt()
 
     // App icon brand accents
     const val SKY_BLUE = 0xFF9B6CFF.toInt()
