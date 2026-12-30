@@ -1,0 +1,26 @@
+name: Deploy SpatialReal token Worker
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Deploy Worker and store SpatialReal API key as a Worker secret
+        uses: cloudflare/wrangler-action@v4
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          workingDirectory: spatialreal-worker
+          command: deploy
+          secrets: |
+            SPATIALREAL_API_KEY
+        env:
+          SPATIALREAL_API_KEY: ${{ secrets.SPATIALREAL_API_KEY }}
