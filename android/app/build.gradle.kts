@@ -11,6 +11,10 @@ fun localStr(key: String): String =
 val spatialRealTokenUrl = (System.getenv("SPATIALREAL_TOKEN_URL")
     ?: localProps.getProperty("phonedive.spatialreal.token_url") ?: "")
     .replace("\\", "\\\\").replace("\"", "\\\"")
+val spatialRealApiBaseUrl = (System.getenv("SPATIALREAL_API_BASE_URL")
+    ?: localProps.getProperty("phonedive.spatialreal.api_base_url")
+    ?: "https://sadhik-jarvis-spatialreal-token.aethrajarvis.workers.dev")
+    .replace("\\", "\\\\").replace("\"", "\\\"")
 
 android {
     buildFeatures { buildConfig = true }
@@ -20,13 +24,14 @@ android {
         applicationId = "app.phonedive"
         minSdk = 30
         targetSdk = 36
-        versionCode = 31
-        versionName = "1.9.8"
+        versionCode = 32
+        versionName = "1.9.9"
         // Phones only. The x86 libraries are for emulators and added more than 110 MB.
         ndk { abiFilters += listOf("arm64-v8a") }
         buildConfigField("String", "SEED_GEMINI_KEY", "\"${localStr("phonedive.gemini.key")}\"")
         buildConfigField("String", "SEED_DEEPSEEK_KEY", "\"${localStr("phonedive.deepseek.key")}\"")
         buildConfigField("String", "SPATIALREAL_TOKEN_URL", "\"$spatialRealTokenUrl\"")
+        buildConfigField("String", "SPATIALREAL_API_BASE_URL", "\"$spatialRealApiBaseUrl\"")
     }
     // People download the APK directly, so compress the libraries and the code inside it.
     packaging {
