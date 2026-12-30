@@ -502,13 +502,14 @@ class GeminiTranscriber(private val context: Context, private val prefs: Prefs, 
                             }
                         } else silenceFrames++
                         val silenceMs = silenceFrames * FRAME_MS
+                        val endpointMs = AdaptiveSpeechEndpoint.thresholdMs(pauseMs, partial)
                         if (!r.hold && !speechEndShown && silenceMs >= 400) {
                             speechEndShown = true
                             post(r) { cb.sttSpeechEnd() }
                         }
                         when {
                             r.endRequested -> endTurn(now, "push-to-talk released")
-                            !r.hold && silenceMs >= pauseMs -> endTurn(now, "silence $silenceMs ms")
+                            !r.hold && silenceMs >= endpointMs -> endTurn(now, "silence $silenceMs ms (endpoint $endpointMs ms)")
                             now - turnStartAt > MAX_TURN_MS -> endTurn(now, "maximum length")
                         }
                     }
