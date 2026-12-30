@@ -688,17 +688,6 @@ class Agent(private val svc: AgentService) {
             return
         }
 
-        // Weak or unavailable network: use the downloaded on-device model for read-only Q&A.
-        if (isLikelyAnswerOnlyQuestion(trimmed) &&
-            LocalBrain.isInstalled(svc) &&
-            LocalBrain.deviceSupported(svc) &&
-            !NetworkHealth.cloudIsUsable(svc)
-        ) {
-            log("weak network -> answering with on-device Local Brain")
-            answerLocalQuestion(trimmed)
-            return
-        }
-
         // 2. Zero-LLM 0.1s OS shortcuts ("back", "scroll down", "open WhatsApp").
         Instant.match(trimmed, lastScroll, svc.apps)?.let { lines ->
             runInstant(lines)
@@ -725,6 +714,17 @@ class Agent(private val svc: AgentService) {
                 conversation.record(ConversationTurn(trimmed, "", "replayed the saved routine \"${macro.name}\""))
                 return
             }
+        }
+
+        // Weak or unavailable network: use the downloaded on-device model for read-only Q&A.
+        if (isLikelyAnswerOnlyQuestion(trimmed) &&
+            LocalBrain.isInstalled(svc) &&
+            LocalBrain.deviceSupported(svc) &&
+            !NetworkHealth.cloudIsUsable(svc)
+        ) {
+            log("weak network -> answering with on-device Local Brain")
+            answerLocalQuestion(trimmed)
+            return
         }
 
         // If a Live session (Skydive / Gemini Live / OpenAI Realtime) is running and user typed a request, route straight into it.
