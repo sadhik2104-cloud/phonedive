@@ -1,5 +1,8 @@
 package app.phonedive
 
+import org.json.JSONArray
+import org.json.JSONObject
+
 /** One request of the user and what the agent did for it. */
 data class ConversationTurn(
     val userText: String,
@@ -15,8 +18,44 @@ data class ConversationTurn(
  * The text goes to the model with every step of a task, so its size is a direct cost.
  * The newest turns keep their detail. Older turns are short. [MAX_CHARS] limits the total.
  */
-class ConversationMemory {
+class ConversationMemory(private val prefs: Prefs? = null) {
     private val turns = ArrayDeque<ConversationTurn>()
+
+    init { restore() }
+
+    @Synchronized private fun restore() {
+        val raw = prefs?.savedConversationTurns ?: return
+        runCatching {
+            val rows = JSONArray(raw)
+            val start = (rows.length() - MAX_TURNS).coerceAtLeast(0)
+            for (i in start until rows.length()) {
+                val row = rows.getJSONObject(i)
+                turns.addLast(ConversationTurn(
+                    userText = row.optString("u"),
+                    app = row.optString("a"),
+                    summary = row.optString("s"),
+                    agentMessage = row.optString("r").takeIf { it.isNotBlank() },
+                    atMs = row.optLong("t", System.currentTimeMillis()),
+                ))
+            }
+        }.onFailure { L.w("PhoneDive", "Conversation memory restore failed: ${it.message}") }
+    }
+
+    @Synchronized private fun persist() {
+        val store = prefs ?: return
+        runCatching {
+            val rows = JSONArray()
+            turns.forEach { turn ->
+                rows.put(JSONObject()
+                    .put("u", turn.userText)
+                    .put("a", turn.app)
+                    .put("s", turn.summary)
+                    .put("r", turn.agentMessage.orEmpty())
+                    .put("t", turn.atMs))
+            }
+            store.savedConversationTurns = rows.toString()
+        }.onFailure { L.w("PhoneDive", "Conversation memory save failed: ${it.message}") }
+    }
 
     val size: Int @Synchronized get() = turns.size
 
@@ -26,6 +65,7 @@ class ConversationMemory {
         if (turns.lastOrNull()?.atMs == turn.atMs) turns.removeLast()
         turns.addLast(turn)
         while (turns.size > MAX_TURNS) turns.removeFirst()
+        persist()
     }
 
     /** The memory as prompt text, oldest first. Empty when there is nothing recent. */
@@ -68,7 +108,7 @@ class ConversationMemory {
     }
 
     companion object {
-        const val MAX_TURNS = 12
+        const val MAX_TURNS = 300
         const val DETAILED_TURNS = 4
         const val MAX_AGE_MS = 30 * 60_000L
         const val MAX_CHARS = 2400
