@@ -59,7 +59,7 @@ class MainActivity : Activity() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     private lateinit var skyDrawable: DiveSkyDrawable
-    private lateinit var heroCloud: DiveCloudView
+    private lateinit var heroCloud: JarvisAvatarView
     private lateinit var voiceFlowView: VoiceFlowView
     private lateinit var heroHeadline: TextView
     private lateinit var statusDot: View
@@ -279,8 +279,8 @@ class MainActivity : Activity() {
             clipToPadding = false
             setPadding(0, dp(4f), 0, dp(4f))
         }
-        heroCloud = DiveCloudView(this)
-        heroStage.addView(heroCloud, LinearLayout.LayoutParams(dp(184f), dp(184f)).apply { bottomMargin = dp(2f) })
+        heroCloud = JarvisAvatarView(this)
+        heroStage.addView(heroCloud, LinearLayout.LayoutParams(dp(252f), dp(252f)).apply { bottomMargin = dp(0f) })
         voiceFlowView = VoiceFlowView(this)
         heroStage.addView(voiceFlowView, LinearLayout.LayoutParams(-1, dp(58f)).apply { bottomMargin = dp(8f) })
 
@@ -983,8 +983,12 @@ class MainActivity : Activity() {
         // "Ready" is already the headline, so the pill shows only the other states.
         statusPill.visibility = if (on || setupRequired(access, mic)) View.VISIBLE else View.GONE
 
-        heroCloud.live = on
-        heroCloud.alert = AgentService.lastFault != null
+        heroCloud.setState(
+            isListening = on && service?.voice?.listening == true,
+            isSpeaking = on && service?.voice?.tts?.speaking == true,
+            isThinking = on && service?.agent?.busy == true,
+            hasAlert = AgentService.lastFault != null,
+        )
         heroHeadline.text = getString(when {
             !access -> R.string.btn_enable_controls
             on -> R.string.hero_headline_active
@@ -2827,7 +2831,10 @@ class MainActivity : Activity() {
         fun updateVoiceLevel(level: Float) {
             val activity = activeActivity ?: return
             activity.runOnUiThread {
-                if (activeActivity === activity) activity.voiceFlowView.setAudioLevel(level)
+                if (activeActivity === activity) {
+                    activity.voiceFlowView.setAudioLevel(level)
+                    activity.heroCloud.setAudioLevel(level)
+                }
             }
         }
 
