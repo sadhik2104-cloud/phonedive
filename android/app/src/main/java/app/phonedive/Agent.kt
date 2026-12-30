@@ -112,11 +112,18 @@ class Agent(private val svc: AgentService) {
         val sleepAfterMs = prefs.followUpSeconds.coerceAtLeast(4) * 1000L
         val onStateCb: (AgentState, String?) -> Unit = { st, det ->
             svc.overlay.state(st)
+            MainActivity.updateAvatarExpression(det ?: st.name.lowercase())
             if (det != null) svc.overlay.detail(det)
         }
-        val onUserCb: (String) -> Unit = { txt -> onLiveUserTranscript(txt) }
+        val onUserCb: (String) -> Unit = { txt ->
+            MainActivity.updateAvatarExpression(txt)
+            onLiveUserTranscript(txt)
+        }
         // Keep the latest live voice reply visible while preserving spoken playback.
-        val onAgentCb: (String) -> Unit = { txt -> svc.overlay.agentText(txt, 7000L) }
+        val onAgentCb: (String) -> Unit = { txt ->
+            svc.overlay.agentText(txt, 7000L)
+            MainActivity.updateAvatarExpression(txt)
+        }
         val onRmsCb: (Float) -> Unit = { rms -> svc.overlay.level(rms) }
         val onMicSleepCb: () -> Unit = {
             if (prefs.micMode == "wake") svc.armWakeIfEnabled() else svc.overlay.state(AgentState.IDLE)

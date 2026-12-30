@@ -253,6 +253,7 @@ class OpenAIRealtimeClient(
     }
 
     override fun stopPlayback() {
+        MainActivity.interruptSpatialRealAvatar()
         playQueue.clear()
         playbackEndsAt = 0L
         setOutputSpeaking(false)
@@ -270,6 +271,7 @@ class OpenAIRealtimeClient(
         recorderJob?.cancel()
         watchdogJob?.cancel()
         disconnect()
+        MainActivity.interruptSpatialRealAvatar()
         setOutputSpeaking(false)
         playThread?.interrupt()
         playThread = null
@@ -570,6 +572,7 @@ class OpenAIRealtimeClient(
                         }
                         if (!actionMode || question) recorder.answered(said)
                     }
+                    if (!actionMode || quietAudio.size() > 0) playQueue.offer(ByteArray(0))
                     quietAudio.reset()
                     recordTurn()
                     agentTurn.setLength(0)
@@ -856,9 +859,17 @@ class OpenAIRealtimeClient(
                         if (outputSpeaking && SystemClock.uptimeMillis() >= playbackEndsAt + 100L) setOutputSpeaking(false)
                         continue
                     }
+                    if (bytes.isEmpty()) {
+                        MainActivity.endSpatialRealTurn()
+                        continue
+                    }
                     setOutputSpeaking(true)
-                    svc.overlay.level(audioOutputLevel(bytes))
-                    runCatching { track.write(bytes, 0, bytes.size) }
+                    val outputLevel = audioOutputLevel(bytes)
+                    svc.overlay.level(outputLevel)
+                    MainActivity.updateVoiceLevel(outputLevel)
+                    if (!MainActivity.sendSpatialRealAudio(bytes)) {
+                        runCatching { track.write(bytes, 0, bytes.size) }
+                    }
                 }
             } catch (_: InterruptedException) {}
         }, "PhoneDive-OaiAudio").apply { start() }
@@ -872,7 +883,11 @@ class OpenAIRealtimeClient(
         main.post {
             if (value && closed) return@post
             svc.overlay.voiceActivity(value)
-            if (!value) svc.overlay.level(0f)
+            MainActivity.updateVoiceActivity(micStreaming, value)
+            if (!value) {
+                svc.overlay.level(0f)
+                MainActivity.updateVoiceLevel(0f)
+            }
         }
     }
 

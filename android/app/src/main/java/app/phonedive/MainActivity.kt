@@ -59,7 +59,7 @@ class MainActivity : Activity() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     private lateinit var skyDrawable: DiveSkyDrawable
-    private lateinit var heroCloud: JarvisAvatarView
+    private lateinit var heroCloud: CosmicAvatarView
     private lateinit var avatarFrame: android.widget.FrameLayout
     private lateinit var spatialRealContainer: android.widget.FrameLayout
     private var spatialAvatarController: SpatialRealAvatarController? = null
@@ -294,7 +294,7 @@ class MainActivity : Activity() {
             clipToPadding = false
             setOnClickListener { handleStartOrStopTap() }
         }
-        heroCloud = JarvisAvatarView(this).apply {
+        heroCloud = CosmicAvatarView(this).apply {
             contentDescription = "JARVIS face. Tap to start or stop the voice session."
             setOnClickListener { handleStartOrStopTap() }
         }
@@ -1063,12 +1063,14 @@ class MainActivity : Activity() {
         // "Ready" is already the headline, so the pill shows only the other states.
         statusPill.visibility = if (on || setupRequired(access, mic)) View.VISIBLE else View.GONE
 
-        heroCloud.setState(
-            isListening = on && service?.voice?.listening == true,
-            isSpeaking = on && service?.voice?.tts?.speaking == true,
-            isThinking = on && service?.agent?.busy == true,
-            hasAlert = AgentService.lastFault != null,
+        heroCloud.setVoiceActivity(
+            isListening = on && (service?.voice?.listening == true || service?.agent?.liveClient?.micStreaming == true),
+            isSpeaking = on && (service?.voice?.tts?.speaking == true || service?.agent?.liveClient?.assistantSpeaking == true),
         )
+        when {
+            AgentService.lastFault != null -> heroCloud.reactTo("error")
+            service?.agent?.busy == true -> heroCloud.reactTo("thinking")
+        }
         heroHeadline.text = getString(when {
             !access -> R.string.btn_enable_controls
             on -> R.string.hero_headline_active
@@ -2997,7 +2999,17 @@ class MainActivity : Activity() {
         fun updateVoiceActivity(listening: Boolean, speaking: Boolean) {
             val activity = activeActivity ?: return
             activity.runOnUiThread {
-                if (activeActivity === activity) activity.voiceFlowView.setVoiceActivity(listening, speaking)
+                if (activeActivity === activity) {
+                    activity.voiceFlowView.setVoiceActivity(listening, speaking)
+                    activity.heroCloud.setVoiceActivity(listening, speaking)
+                }
+            }
+        }
+
+        fun updateAvatarExpression(text: String) {
+            val activity = activeActivity ?: return
+            activity.runOnUiThread {
+                if (activeActivity === activity) activity.heroCloud.reactTo(text)
             }
         }
 
