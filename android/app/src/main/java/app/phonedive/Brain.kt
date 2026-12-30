@@ -121,6 +121,52 @@ class ChatGptPlanner(
 }
 
 /**
+ * FreeModel OpenAI-compatible API. Uses the user's own key and free-plan model selection.
+ * API keys are stored in Android Keystore through Prefs; never hard-coded.
+ */
+class FreeModelPlanner(private val key: String, private val model: String) : Planner {
+    override val name = "freemodel:$model"
+
+    override suspend fun stream(turn: Turn, onText: (String) -> Unit) {
+        val userContent: Any = if (turn.image != null) {
+            JSONArray()
+                .put(JSONObject().put("type", "text").put("text", turn.text))
+                .put(JSONObject().put("type", "image_url").put("image_url", JSONObject().put("url", "data:image/jpeg;base64,${turn.image}")))
+        } else turn.text
+        val body = JSONObject()
+            .put("model", model)
+            .put("stream", true)
+            .put("max_tokens", if (turn.thinking) 3072 else 900)
+            .put("messages", JSONArray()
+                .put(JSONObject().put("role", "system").put("content", turn.system))
+                .put(JSONObject().put("role", "user").put("content", userContent)))
+            .toString()
+        val req = Request.Builder()
+            .url("https://freemodel.in/v1/chat/completions")
+            .header("Authorization", "Bearer $key")
+            .header("Accept", "text/event-stream")
+            .post(body.toRequestBody(JSON_MEDIA))
+            .build()
+        executeCancellable(Http.cloud.newCall(req)) { res ->
+            if (!res.isSuccessful) {
+                val err = res.body?.string()?.take(400).orEmpty()
+                throw PlannerError("FreeModel HTTP ${res.code} $err".trim())
+            }
+            val reader = res.body?.charStream()?.buffered() ?: return@executeCancellable
+            while (true) {
+                coroutineContext.ensureActive()
+                val line = reader.readLine() ?: break
+                if (!line.startsWith("data:")) continue
+                val data = line.substring(5).trim()
+                if (data == "[DONE]") break
+                val delta = extractChatDeltaContent(data)
+                if (!delta.isNullOrEmpty()) onText(delta)
+            }
+        }
+    }
+}
+
+/**
  * 2. DeepSeek Planner (`deepseek-flash` = DeepSeek-V4.1-Flash) over warm OkHttp HTTP/2 pool.
  * Thinking disabled for instant first-token streaming; prompt-cache-first structure gives $0.003/1M off-peak hits.
  */
