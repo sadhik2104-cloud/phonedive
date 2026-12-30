@@ -136,7 +136,7 @@ class MainActivity : Activity() {
     private val accentBlueDeep = DivePalette.SKY_DEEP
     private val accentGreen = DivePalette.SEA
     private val accentRed = DivePalette.CORAL_DEEP
-    private val dialogTheme = android.R.style.Theme_DeviceDefault_Light_Dialog_Alert
+    private val dialogTheme = android.R.style.Theme_DeviceDefault_Dialog_Alert
 
     override fun attachBaseContext(newBase: Context) {
         val lang = Prefs(newBase).appLanguage
