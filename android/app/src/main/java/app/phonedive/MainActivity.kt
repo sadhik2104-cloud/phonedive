@@ -1101,8 +1101,12 @@ class MainActivity : Activity() {
             val access = AgentService.instance != null
             val mic = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
             renderShortcutTip(access, mic)
-            dock.visibility = !showingSettings && (AgentService.instance?.sessionOn == true ||
-                !setupRequired(access, mic)) .let { if (it) View.VISIBLE else View.GONE }
+            dock.visibility = if (!showingSettings &&
+                (AgentService.instance?.sessionOn == true || !setupRequired(access, mic))) {
+                View.VISIBLE
+            } else {
+                View.GONE
+            }
         } else {
             dock.visibility = View.GONE
             heroStage.layoutParams = heroStage.layoutParams.apply {
