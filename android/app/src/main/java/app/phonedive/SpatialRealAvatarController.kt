@@ -179,6 +179,7 @@ internal class SpatialRealAvatarController(
             // for each new start instead of reusing a token that may have expired.
             target.start(credential ?: fetchSessionToken())
             live = true
+            onReady(true)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
