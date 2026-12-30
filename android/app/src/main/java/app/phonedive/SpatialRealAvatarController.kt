@@ -57,6 +57,7 @@ internal class SpatialRealAvatarController(
     @Volatile private var live = false
     @Volatile private var wantedLive = false
     @Volatile private var disposed = false
+    @Volatile private var failed = false
 
     init {
         audioScope.launch {
@@ -83,7 +84,7 @@ internal class SpatialRealAvatarController(
 
     /** Load the idle avatar after the container has been attached and measured. */
     fun initialize() {
-        if (disposed || tokenUrl.isBlank()) return
+        if (disposed || failed || tokenUrl.isBlank()) return
         if (!container.isAttachedToWindow || container.width <= 0 || container.height <= 0) {
             val listener = object : android.view.View.OnLayoutChangeListener {
                 override fun onLayoutChange(
@@ -110,7 +111,7 @@ internal class SpatialRealAvatarController(
     /** Start billing only while the user's voice session is active in the foreground. */
     fun setActive(active: Boolean) {
         wantedLive = active
-        if (disposed || tokenUrl.isBlank()) return
+        if (disposed || failed || tokenUrl.isBlank()) return
         lifecycleScope.launch {
             lifecycleMutex.withLock {
                 if (disposed) return@withLock
@@ -151,6 +152,8 @@ internal class SpatialRealAvatarController(
             )
             created.onError { error ->
                 live = false
+                failed = true
+                failed = true
                 lifecycleScope.launch {
                     if (!disposed) {
                         onReady(false)
@@ -168,6 +171,7 @@ internal class SpatialRealAvatarController(
             throw cancelled
         } catch (error: Exception) {
             live = false
+            failed = true
             Log.w(TAG, "Could not load SpatialReal avatar", error)
             onReady(false)
             onError("SpatialReal setup: ${error.message ?: "could not load avatar"}")
@@ -185,6 +189,7 @@ internal class SpatialRealAvatarController(
             throw cancelled
         } catch (error: Exception) {
             live = false
+            failed = true
             Log.w(TAG, "Could not start SpatialReal avatar session", error)
             onReady(false)
             onError("SpatialReal start: ${error.message ?: "could not start session"}")
@@ -199,13 +204,19 @@ internal class SpatialRealAvatarController(
             .header("Authorization", "Bearer $gate")
             .post("{}".toRequestBody("application/json; charset=utf-8".toMediaType()))
             .build()
-        Http.cloud.newCall(request).execute().use { response ->
+        Http.auth.newCall(request).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            val payload = runCatching { JSONObject(raw) }.getOrNull()
             if (!response.isSuccessful) {
-                throw IllegalStateException("Token server returned HTTP ${response.code}")
+                val reason = payload?.optString("error")?.takeIf { it.isNotBlank() }
+                val upstream = payload?.optInt("upstream_status", 0)?.takeIf { it > 0 }
+                val detail = buildString {
+                    append(reason ?: "Token server request failed")
+                    if (upstream != null) append(" (SpatialReal HTTP $upstream)")
+                }
+                throw IllegalStateException("$detail; token endpoint HTTP ${response.code}")
             }
-            val raw = response.body?.string()
-                ?: throw IllegalStateException("Token server returned an empty response")
-            JSONObject(raw).optString("session_token").takeIf { it.isNotBlank() }
+            payload?.optString("session_token")?.takeIf { it.isNotBlank() }
                 ?: throw IllegalStateException("Token response has no session_token")
         }
     }
