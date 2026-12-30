@@ -974,7 +974,9 @@ class GeminiLiveClient(
                         continue
                     }
                     setOutputSpeaking(true)
-                    svc.overlay.level(audioOutputLevel(bytes))
+                    val outputLevel = audioOutputLevel(bytes)
+                    svc.overlay.level(outputLevel)
+                    MainActivity.updateVoiceLevel(outputLevel)
                     runCatching { track.write(bytes, 0, bytes.size) }
                 }
             } catch (_: InterruptedException) {
@@ -990,7 +992,11 @@ class GeminiLiveClient(
         main.post {
             if (value && closed) return@post
             svc.overlay.voiceActivity(value)
-            if (!value) svc.overlay.level(0f)
+            MainActivity.updateVoiceActivity(micStreaming, value)
+            if (!value) {
+                svc.overlay.level(0f)
+                MainActivity.updateVoiceLevel(0f)
+            }
         }
     }
 
