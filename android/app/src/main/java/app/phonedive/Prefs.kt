@@ -87,6 +87,9 @@ class Prefs(context: Context) {
     var savedSkillMacros: String?
         get() = getSecret("skill_macros")
         set(v) = setSecret("skill_macros", v)
+    var savedConversationTurns: String?
+        get() = getSecret("conversation_turns")
+        set(v) = setSecret("conversation_turns", v)
 
     /** Automatic backup failover for turn-based providers: "auto" | "off" | provider id. */
     var backupProvider: String
