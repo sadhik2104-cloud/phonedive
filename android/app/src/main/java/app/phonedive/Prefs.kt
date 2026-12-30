@@ -31,7 +31,7 @@ class Prefs(context: Context) {
             sp.edit().putBoolean("free_gemini_provider_migrated", true).apply()
         }
         // Gemini 4 Live Free Tier: LOW + NON_BLOCKING tool declarations can stall without emitting toolCall.
-        // Use MINIMAL for fast, reliable phone-tool execution. Keep a short 400 ms speech endpoint by default.
+        // Use MINIMAL for fast, reliable phone-tool execution. Keep a short speech endpoint by default.
         if (!sp.getBoolean("gemini4_live_fast_tools_migrated", false)) {
             val liveModel = sp.getString("gemini_live_model", "gemini-4-live")
             if (liveModel == "gemini-4-live") {
@@ -39,6 +39,14 @@ class Prefs(context: Context) {
             }
             if (!sp.contains("pause_ms")) sp.edit().putInt("pause_ms", 400).apply()
             sp.edit().putBoolean("gemini4_live_fast_tools_migrated", true).apply()
+        }
+
+        // Faster tap-to-speak: reduce the old 400 ms default once, while preserving explicit custom values.
+        if (!sp.getBoolean("fast_voice_response_migrated", false)) {
+            val savedPauseMs = sp.getInt("pause_ms", 400)
+            val editor = sp.edit()
+            if (!sp.contains("pause_ms") || savedPauseMs == 400) editor.putInt("pause_ms", 300)
+            editor.putBoolean("fast_voice_response_migrated", true).apply()
         }
 
         // Move the user's requested default to Gemini 4 Live, with fast tool execution and spoken progress.
@@ -193,7 +201,7 @@ class Prefs(context: Context) {
     var sttEngine: String get() = str("stt_engine", "gemini"); set(v) = put("stt_engine", v)
     var sttModel: String get() = str("stt_model", "gemini-transcribe-live-1"); set(v) = put("stt_model", v)
     /** Silence that ends an utterance, in milliseconds. Used by the Gemini speech-to-text. */
-    var pauseMs: Int get() = int("pause_ms", 250); set(v) = put("pause_ms", v.coerceIn(250, 5000))
+    var pauseMs: Int get() = int("pause_ms", 300); set(v) = put("pause_ms", v.coerceIn(250, 5000))
 
     // ---- Natural Voice Output (TTS) ----
     // "off" (quiet, text card only) | "gemini_tts" (free Gemini neural Arabic+English) | "system" (Android / Sherpa-ONNX engine)

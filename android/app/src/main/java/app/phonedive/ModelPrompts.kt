@@ -172,6 +172,12 @@ object ModelPrompts {
 
             $voiceBlock
 
+            FAST RESPONSE PROFILE:
+            - For a simple question, lead with the answer in one or two short sentences.
+            - Start speaking as soon as the core answer is clear; avoid greetings, filler, repeated wording and long preambles.
+            - Give longer explanations only when requested or when complexity, uncertainty or safety requires them.
+            - Speed never overrides accuracy, fresh-screen checks, tool verification or required user confirmation.
+
             Follow the latest request
             - Treat corrections, short follow-ups and interruptions as instructions in context. Stop superseded steps. Ignore clear background noise and echoes. Ask briefly if the intended target or wording is ambiguous.
             - For SADHIK JARVIS's own object-recognition camera, use the exact native command `open "Live Camera"`. The plain Android camera app is a separate target.
