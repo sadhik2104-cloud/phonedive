@@ -66,9 +66,9 @@ class CosmicAvatarView(context: Context) : View(context) {
     fun reactTo(text: String) {
         val t = text.lowercase()
         mood = when {
-            t.contains("?") || listOf("why", "what", "how", "எப்படி", "ஏன்", "என்ன").any(t::contains) -> Mood.CURIOUS
+            t.contains("?") || listOf("why", "what", "how", "எப்படி", "ஏன்", "என்ன", "எதற்கு").any(t::contains) -> Mood.CURIOUS
             listOf("sorry", "failed", "error", "can't", "cannot", "முடியவில்லை", "தவறு").any(t::contains) -> Mood.CONCERNED
-            listOf("done", "success", "completed", "great", "சரியாக", "முடிந்தது").any(t::contains) -> Mood.HAPPY
+            listOf("done", "success", "completed", "great", "thanks", "thank you", "happy", "சரியாக", "முடிந்தது", "நன்றி", "சந்தோஷம்").any(t::contains) -> Mood.HAPPY
             listOf("thinking", "checking", "searching", "ஆராய்கிறேன்", "பார்க்கிறேன்").any(t::contains) -> Mood.THINKING
             listOf("wow", "surprise", "really", "உண்மையா").any(t::contains) -> Mood.SURPRISED
             else -> Mood.NEUTRAL
@@ -245,12 +245,14 @@ class CosmicAvatarView(context: Context) : View(context) {
             eyePath.close()
             fill.color = 0xFFE7D8FF.toInt()
             canvas.drawPath(eyePath, fill)
+            val gazeX = sin(phase * 0.72).toFloat() * rx * 0.035f
+            val gazeY = cos(phase * 0.58).toFloat() * ry * 0.018f
             fill.color = 0xFF24145E.toInt()
-            canvas.drawCircle(ex, eyeY, rx * 0.092f * max(0.05f, eyeOpen), fill)
+            canvas.drawCircle(ex + gazeX, eyeY + gazeY, rx * 0.092f * max(0.05f, eyeOpen), fill)
             fill.color = 0xFF56EFFF.toInt()
-            canvas.drawCircle(ex - rx * 0.018f, eyeY - ry * 0.02f, rx * 0.036f, fill)
+            canvas.drawCircle(ex + gazeX - rx * 0.018f, eyeY + gazeY - ry * 0.02f, rx * 0.036f, fill)
             fill.color = Color.WHITE
-            canvas.drawCircle(ex - rx * 0.035f, eyeY - ry * 0.045f, rx * 0.018f, fill)
+            canvas.drawCircle(ex + gazeX - rx * 0.035f, eyeY + gazeY - ry * 0.045f, rx * 0.018f, fill)
             line.color = 0xFF281457.toInt()
             line.strokeWidth = 1.6f * d
             canvas.drawPath(eyePath, line)
