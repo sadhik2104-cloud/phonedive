@@ -55,6 +55,22 @@ class Prefs(context: Context) {
                 .putBoolean("gemini4_live_migrated", true)
                 .apply()
         }
+
+        // One-time speed preset: concise answers and the fastest supported Android voice rate.
+        // Preserve settings already customised beyond the previous defaults.
+        if (!sp.getBoolean("jarvis_ultra_fast_preset_migrated", false)) {
+            val edit = sp.edit()
+            if (sp.getString("response_length", "balanced") == "balanced") {
+                edit.putString("response_length", "brief")
+            }
+            if (sp.getInt("voice_speed_percent", 120) == 120) {
+                edit.putInt("voice_speed_percent", 130)
+            }
+            if (sp.getString("gemini_live_reasoning", "MINIMAL") == "LOW") {
+                edit.putString("gemini_live_reasoning", "MINIMAL")
+            }
+            edit.putBoolean("jarvis_ultra_fast_preset_migrated", true).apply()
+        }
     }
 
     private fun str(name: String, default: String) = sp.getString(name, default) ?: default
