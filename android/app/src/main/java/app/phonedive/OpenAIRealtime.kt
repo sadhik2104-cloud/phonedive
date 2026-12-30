@@ -868,6 +868,7 @@ class OpenAIRealtimeClient(
     }
 
     @Volatile private var outputSpeaking = false
+    override val assistantSpeaking: Boolean get() = outputSpeaking
 
     private fun setOutputSpeaking(value: Boolean) {
         if (outputSpeaking == value) return
