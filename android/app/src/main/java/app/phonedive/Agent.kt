@@ -59,7 +59,7 @@ class Agent(private val svc: AgentService) {
     @Volatile private var taskRunning = false
     private var pausedTaskText: String? = null
     private var lastTaskSummary: String = ""
-    private val conversation = ConversationMemory()
+    private val conversation = ConversationMemory(prefs)
     private val taskJournal by lazy { TaskJournal(prefs) }
 
     init {
