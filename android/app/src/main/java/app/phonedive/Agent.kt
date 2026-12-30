@@ -860,7 +860,9 @@ class Agent(private val svc: AgentService) {
             svc.overlay.agentText("The live camera frame is not ready yet. Wait for CAMERA ACTIVE and try again.", 3000)
             return
         }
-        val visionPlanner = listOf(prefs.provider, "gemini_flash", "openrouter", "chatgpt", "claude", "deepseek")
+        // Reuse the already warmed provider client instead of constructing a fresh one
+        // for every camera question. This removes avoidable connection/setup work.
+        val visionPlanner = preparePlanner() ?: listOf("gemini_flash", "openrouter", "chatgpt", "claude", "deepseek")
             .distinct()
             .firstNotNullOfOrNull { provider -> makeSinglePlanner(provider) }
         if (visionPlanner == null) {
