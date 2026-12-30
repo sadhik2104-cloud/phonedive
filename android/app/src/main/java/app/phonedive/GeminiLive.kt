@@ -255,6 +255,7 @@ class GeminiLiveClient(
     }
 
     override fun stopPlayback() {
+        MainActivity.interruptSpatialRealAvatar()
         playQueue.clear()
         playbackEndsAt = 0L
         setOutputSpeaking(false)
@@ -272,6 +273,7 @@ class GeminiLiveClient(
         recorderJob?.cancel()
         watchdogJob?.cancel()
         disconnect()
+        MainActivity.interruptSpatialRealAvatar()
         setOutputSpeaking(false)
         playThread?.interrupt()
         playThread = null
@@ -634,6 +636,8 @@ class GeminiLiveClient(
                 quietAudio.reset()
                 agentTurn.setLength(0)
                 if (!finished) return
+                // Keep the end marker behind every queued PCM frame so the avatar gets one complete turn.
+                playQueue.offer(ByteArray(0))
                 modelBusy = false
                 turnEnded = true
                 recordTurn()
@@ -973,9 +977,15 @@ class GeminiLiveClient(
                         if (outputSpeaking && SystemClock.uptimeMillis() >= playbackEndsAt + 100L) setOutputSpeaking(false)
                         continue
                     }
+                    if (bytes.isEmpty()) {
+                        MainActivity.endSpatialRealTurn()
+                        continue
+                    }
                     setOutputSpeaking(true)
                     svc.overlay.level(audioOutputLevel(bytes))
-                    runCatching { track.write(bytes, 0, bytes.size) }
+                    if (!MainActivity.sendSpatialRealAudio(bytes)) {
+                        runCatching { track.write(bytes, 0, bytes.size) }
+                    }
                 }
             } catch (_: InterruptedException) {
             }
