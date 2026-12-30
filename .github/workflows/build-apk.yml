@@ -2,7 +2,7 @@ name: Build & Release Android APK
 
 on:
   push:
-    branches: [main, sadhik-jarvis-redesign]
+    branches: [main, sadhik-jarvis-redesign, feature/jarvis-v1-7-web-research-whatsapp-3d]
     tags: ["v*"]
     paths-ignore:
       - "**.md"
