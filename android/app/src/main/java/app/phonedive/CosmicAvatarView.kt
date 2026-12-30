@@ -157,7 +157,7 @@ class CosmicAvatarView(context: Context) : View(context) {
             cx + rx * 1.45f, shoulderTop + ry * 0.18f, cx + rx * 0.65f, shoulderTop)
         shoulderPath.close()
         fill.shader = LinearGradient(0f, shoulderTop, 0f, h,
-            intArrayOf(0xFF442C90.toInt(), 0xFF151044.toInt(), 0xFF08051E.toInt()), Shader.TileMode.CLAMP)
+            intArrayOf(0xFF442C90.toInt(), 0xFF151044.toInt(), 0xFF08051E.toInt()), null, Shader.TileMode.CLAMP)
         canvas.drawPath(shoulderPath, fill)
         fill.shader = null
         line.color = 0x887D77FF.toInt()
@@ -171,7 +171,7 @@ class CosmicAvatarView(context: Context) : View(context) {
         neckPath.lineTo(cx + rx * 0.43f, cy + ry * 0.50f)
         neckPath.close()
         fill.shader = LinearGradient(cx - rx * 0.3f, cy, cx + rx * 0.3f, cy + ry,
-            intArrayOf(0xFF9A6FF5.toInt(), 0xFF342277.toInt()), Shader.TileMode.CLAMP)
+            intArrayOf(0xFF9A6FF5.toInt(), 0xFF342277.toInt()), null, Shader.TileMode.CLAMP)
         canvas.drawPath(neckPath, fill)
         fill.shader = null
 
