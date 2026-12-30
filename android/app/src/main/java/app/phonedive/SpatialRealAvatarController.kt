@@ -84,7 +84,19 @@ internal class SpatialRealAvatarController(
     fun initialize() {
         if (disposed || tokenUrl.isBlank()) return
         if (!container.isAttachedToWindow || container.width <= 0 || container.height <= 0) {
-            container.post { initialize() }
+            val listener = object : android.view.View.OnLayoutChangeListener {
+                override fun onLayoutChange(
+                    view: android.view.View,
+                    left: Int, top: Int, right: Int, bottom: Int,
+                    oldLeft: Int, oldTop: Int, oldRight: Int, oldBottom: Int,
+                ) {
+                    if (view.isAttachedToWindow && view.width > 0 && view.height > 0) {
+                        container.removeOnLayoutChangeListener(this)
+                        initialize()
+                    }
+                }
+            }
+            container.addOnLayoutChangeListener(listener)
             return
         }
         lifecycleScope.launch {
