@@ -117,8 +117,7 @@ internal class SpatialRealAvatarController(
                     createSessionLocked()
                     val current = session ?: return@withLock
                     if (wantedLive && !live) {
-                        current.start()
-                        live = true
+                        startSessionLocked(current)
                     }
                 } else {
                     if (live) {
@@ -162,8 +161,7 @@ internal class SpatialRealAvatarController(
             onReady(true)
             Log.i(TAG, "SpatialReal avatar is ready")
             if (wantedLive && !disposed) {
-                created.start()
-                live = true
+                startSessionLocked(created, token)
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -172,6 +170,22 @@ internal class SpatialRealAvatarController(
             Log.w(TAG, "Could not load SpatialReal avatar", error)
             onReady(false)
             onError("SpatialReal setup: ${error.message ?: "could not load avatar"}")
+        }
+    }
+
+    private suspend fun startSessionLocked(target: AvatarSession, credential: String? = null) {
+        try {
+            // An SDK session can be ended and started again later. Mint a fresh token
+            // for each new start instead of reusing a token that may have expired.
+            target.start(credential ?: fetchSessionToken())
+            live = true
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            live = false
+            Log.w(TAG, "Could not start SpatialReal avatar session", error)
+            onReady(false)
+            onError("SpatialReal start: ${error.message ?: "could not start session"}")
         }
     }
 
