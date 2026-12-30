@@ -60,6 +60,9 @@ class MainActivity : Activity() {
 
     private lateinit var skyDrawable: DiveSkyDrawable
     private lateinit var heroCloud: JarvisAvatarView
+    private lateinit var avatarFrame: android.widget.FrameLayout
+    private lateinit var spatialRealContainer: android.widget.FrameLayout
+    private var spatialAvatarController: SpatialRealAvatarController? = null
     private lateinit var voiceFlowView: VoiceFlowView
     private lateinit var heroHeadline: TextView
     private lateinit var statusDot: View
@@ -286,11 +289,24 @@ class MainActivity : Activity() {
             clipToPadding = false
             setPadding(0, dp(4f), 0, dp(4f))
         }
+        avatarFrame = android.widget.FrameLayout(this).apply {
+            clipChildren = false
+            clipToPadding = false
+            setOnClickListener { handleStartOrStopTap() }
+        }
         heroCloud = JarvisAvatarView(this).apply {
             contentDescription = "JARVIS face. Tap to start or stop the voice session."
             setOnClickListener { handleStartOrStopTap() }
         }
-        heroStage.addView(heroCloud, LinearLayout.LayoutParams(dp(252f), dp(252f)).apply { bottomMargin = dp(0f) })
+        avatarFrame.addView(heroCloud, android.widget.FrameLayout.LayoutParams(-1, -1))
+        spatialRealContainer = android.widget.FrameLayout(this).apply {
+            visibility = View.GONE
+            setBackgroundColor(Color.TRANSPARENT)
+            clipChildren = false
+            clipToPadding = false
+        }
+        avatarFrame.addView(spatialRealContainer, android.widget.FrameLayout.LayoutParams(-1, -1))
+        heroStage.addView(avatarFrame, LinearLayout.LayoutParams(dp(252f), dp(320f)).apply { bottomMargin = dp(0f) })
         voiceFlowView = VoiceFlowView(this)
         heroStage.addView(voiceFlowView, LinearLayout.LayoutParams(-1, dp(58f)).apply { bottomMargin = dp(8f) })
 
@@ -950,6 +966,7 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         activeActivity = this
+        setupSpatialRealAvatar()
         AgentService.onStateChanged = { runOnUiThread { refresh() } }
         memory.load()
         continueRestriction()
@@ -958,6 +975,7 @@ class MainActivity : Activity() {
     }
 
     override fun onPause() {
+        spatialAvatarController?.setActive(false)
         AgentService.onStateChanged = null
         if (activeActivity === this) activeActivity = null
         super.onPause()
@@ -968,8 +986,29 @@ class MainActivity : Activity() {
             onBackInvokedDispatcher.unregisterOnBackInvokedCallback(settingsBackCallback)
             backCallbackRegistered = false
         }
+        spatialAvatarController?.close()
+        spatialAvatarController = null
         scope.cancel()
         super.onDestroy()
+    }
+
+    private fun setupSpatialRealAvatar() {
+        if (BuildConfig.SPATIALREAL_TOKEN_URL.isBlank() || spatialAvatarController != null) return
+        spatialAvatarController = SpatialRealAvatarController(
+            context = this,
+            container = spatialRealContainer,
+            onReady = { ready ->
+                spatialRealContainer.visibility = if (ready) View.VISIBLE else View.GONE
+                heroCloud.visibility = if (ready) View.GONE else View.VISIBLE
+            },
+            onError = { message ->
+                android.util.Log.w("SpatialRealAvatar", message)
+            },
+        )
+        spatialRealContainer.post {
+            spatialAvatarController?.initialize()
+            spatialAvatarController?.setActive(AgentService.instance?.sessionOn == true)
+        }
     }
 
     private fun refresh() {
@@ -977,6 +1016,7 @@ class MainActivity : Activity() {
         val mic = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         val service = AgentService.instance
         val on = service?.sessionOn == true
+        spatialAvatarController?.setActive(on)
         voiceFlowView.visibility = if (prefs.voiceFlowEnabled) View.VISIBLE else View.GONE
         voiceFlowView.setVoiceActivity(
             isListening = on && service?.voice?.listening == true,
@@ -1058,7 +1098,7 @@ class MainActivity : Activity() {
                 heroStage.layoutParams = heroStage.layoutParams.apply {
                     height = (pageScroll.height - dp(64f)).coerceAtLeast(dp(420f))
                 }
-                heroCloud.layoutParams = LinearLayout.LayoutParams(-1, -1)
+                avatarFrame.layoutParams = LinearLayout.LayoutParams(-1, -1)
                 heroCloud.setFaceOnlyMode(true)
                 settingsToggleBtn.background = GradientDrawable().apply {
                     shape = GradientDrawable.OVAL
@@ -1073,7 +1113,7 @@ class MainActivity : Activity() {
                 brandRow.visibility = View.VISIBLE
                 heroStage.setPadding(0, dp(4f), 0, dp(4f))
                 heroStage.layoutParams = heroStage.layoutParams.apply { height = LinearLayout.LayoutParams.WRAP_CONTENT }
-                heroCloud.layoutParams = LinearLayout.LayoutParams(dp(252f), dp(252f))
+                avatarFrame.layoutParams = LinearLayout.LayoutParams(dp(252f), dp(320f))
                 heroCloud.setFaceOnlyMode(false)
                 settingsToggleBtn.background = diveCardDrawable(d, 999f)
                 settingsToggleBtn.applySkyElevation(3f)
@@ -2932,6 +2972,17 @@ class MainActivity : Activity() {
             activity.runOnUiThread {
                 if (activeActivity === activity) activity.voiceFlowView.setVoiceActivity(listening, speaking)
             }
+        }
+
+        fun sendSpatialRealAudio(bytes: ByteArray): Boolean =
+            activeActivity?.spatialAvatarController?.sendAudio(bytes) ?: false
+
+        fun endSpatialRealTurn() {
+            activeActivity?.spatialAvatarController?.endTurn()
+        }
+
+        fun interruptSpatialRealAvatar() {
+            activeActivity?.spatialAvatarController?.interrupt()
         }
 
         const val REQ_MIC_AND_START = 101
