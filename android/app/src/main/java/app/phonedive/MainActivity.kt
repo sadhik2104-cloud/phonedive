@@ -994,9 +994,36 @@ class MainActivity : Activity() {
 
     private fun setupSpatialRealAvatar() {
         if (BuildConfig.SPATIALREAL_TOKEN_URL.isBlank() || spatialAvatarController != null) return
+        if (prefs.spatialRealAccessKey.isNullOrBlank()) {
+            val field = EditText(this).apply {
+                hint = "Device access key"
+                inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+                setSingleLine(true)
+                setTextColor(textPrimary)
+                setHintTextColor(textHint)
+            }
+            android.app.AlertDialog.Builder(this)
+                .setTitle("Secure SpatialReal connection")
+                .setMessage("Enter the private device access key stored in GitHub as SPATIALREAL_DEVICE_ACCESS_KEY. This is not your SpatialReal API key.")
+                .setView(field)
+                .setCancelable(false)
+                .setPositiveButton("Save") { _, _ ->
+                    val value = field.text.toString().trim()
+                    if (value.length < 32) {
+                        Toast.makeText(this, "Use an access key with at least 32 characters.", Toast.LENGTH_LONG).show()
+                    } else {
+                        prefs.spatialRealAccessKey = value
+                        setupSpatialRealAvatar()
+                    }
+                }
+                .setNegativeButton("Later", null)
+                .show()
+            return
+        }
         spatialAvatarController = SpatialRealAvatarController(
             context = this,
             container = spatialRealContainer,
+            accessKey = { prefs.spatialRealAccessKey },
             onReady = { ready ->
                 spatialRealContainer.visibility = if (ready) View.VISIBLE else View.GONE
                 heroCloud.visibility = if (ready) View.GONE else View.VISIBLE
