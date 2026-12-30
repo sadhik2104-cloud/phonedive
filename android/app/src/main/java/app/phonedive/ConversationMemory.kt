@@ -1,5 +1,8 @@
 package app.phonedive
 
+import org.json.JSONArray
+import org.json.JSONObject
+
 /** One request of the user and what the agent did for it. */
 data class ConversationTurn(
     val userText: String,
@@ -10,25 +13,40 @@ data class ConversationTurn(
 )
 
 /**
- * The short-term memory that all providers share, so "yes, install it" keeps its meaning after a provider change.
- *
- * The text goes to the model with every step of a task, so its size is a direct cost.
- * The newest turns keep their detail. Older turns are short. [MAX_CHARS] limits the total.
+ * Shared recent context plus a bounded, encrypted on-device archive.
+ * Recent turns keep follow-ups coherent; older turns are retrieved only when relevant to a query.
  */
-class ConversationMemory {
+class ConversationMemory(private val prefs: Prefs? = null) {
     private val turns = ArrayDeque<ConversationTurn>()
+    private val archive = ArrayDeque<ConversationTurn>()
+
+    init { loadArchive() }
 
     val size: Int @Synchronized get() = turns.size
+    val savedCount: Int @Synchronized get() = if (isEnabled()) archive.size else 0
 
-    /** Adds a turn. A turn with the same start time replaces the last one: a Live turn grows while it runs. */
+    /** Adds or updates a live turn. Matching timestamps replace the growing partial turn. */
     @Synchronized
     fun record(turn: ConversationTurn) {
         if (turns.lastOrNull()?.atMs == turn.atMs) turns.removeLast()
         turns.addLast(turn)
         while (turns.size > MAX_TURNS) turns.removeFirst()
+
+        if (!isEnabled()) return
+        if (archive.lastOrNull()?.atMs == turn.atMs) archive.removeLast()
+        if (isSafeToPersist(turn)) {
+            archive.addLast(turn.copy(
+                userText = turn.userText.take(MAX_USER_CHARS),
+                app = turn.app.take(MAX_APP_CHARS),
+                summary = turn.summary.take(MAX_SUMMARY_CHARS),
+                agentMessage = turn.agentMessage?.take(MAX_REPLY_CHARS),
+            ))
+        }
+        while (archive.size > MAX_SAVED_TURNS) archive.removeFirst()
+        saveArchive()
     }
 
-    /** The memory as prompt text, oldest first. Empty when there is nothing recent. */
+    /** Recent follow-up context. Historical data is not dumped into every prompt. */
     @Synchronized
     fun promptBlock(nowMs: Long = System.currentTimeMillis()): String {
         val lines = ArrayList<String>()
@@ -40,22 +58,80 @@ class ConversationMemory {
             lines += line
         }
         if (lines.isEmpty()) return ""
-        return "Recent conversation (oldest first; use it only to resolve \"it\", \"that\", \"yes\" or a follow-up; do not repeat these actions):\n" +
+        return "Recent conversation (oldest first; use it only to resolve follow-ups; do not repeat completed actions):\n" +
             lines.asReversed().joinToString("")
     }
 
-    /** Relevant historical turns for this question, ranked locally and bounded before prompt injection. */
+    /** Retrieves matching recent and older saved turns locally; only a small ranked excerpt reaches the model. */
     @Synchronized
     fun relevantContext(query: String): String {
-        val docs = turns.mapIndexed { index, turn ->
+        if (query.isBlank()) return ""
+        val savedTimes = if (isEnabled()) archive.mapTo(HashSet()) { it.atMs } else emptySet()
+        val sourceTurns = (if (isEnabled()) archive.toList() else emptyList()) + turns.toList()
+        val docs = sourceTurns.distinctBy { it.atMs }.mapIndexed { index, turn ->
             ContextDocument(
-                id = "turn-$index-${turn.atMs}",
-                source = "recent conversation",
+                id = "conversation-$index-\${turn.atMs}",
+                source = if (turn.atMs in savedTimes) "saved conversation" else "recent conversation",
                 text = listOf(turn.userText, turn.app, turn.summary, turn.agentMessage.orEmpty())
                     .filter { it.isNotBlank() }.joinToString(" | ")
             )
         }
-        return LocalContextRag.retrieve(query, docs, limit = 3, maxChars = 800)
+        return LocalContextRag.retrieve(query, docs, limit = 5, maxChars = MAX_RETRIEVED_CHARS)
+    }
+
+    /** Deletes both the in-memory conversation and the encrypted archive. */
+    @Synchronized
+    fun clearSaved() {
+        turns.clear()
+        archive.clear()
+        prefs?.savedConversationHistory = null
+    }
+
+    private fun isEnabled() = prefs?.conversationMemoryEnabled != false
+
+    private fun loadArchive() {
+        if (!isEnabled()) return
+        val raw = runCatching { prefs?.savedConversationHistory }.getOrNull() ?: return
+        runCatching {
+            val array = JSONArray(raw)
+            val start = (array.length() - MAX_SAVED_TURNS).coerceAtLeast(0)
+            for (i in start until array.length()) {
+                val item = array.optJSONObject(i) ?: continue
+                val turn = ConversationTurn(
+                    userText = item.optString("user"),
+                    app = item.optString("app"),
+                    summary = item.optString("summary"),
+                    agentMessage = item.optString("reply").takeIf { it.isNotBlank() && it != "null" },
+                    atMs = item.optLong("at", System.currentTimeMillis()),
+                )
+                if (isSafeToPersist(turn) && turn.userText.isNotBlank()) archive.addLast(turn)
+            }
+        }.onFailure {
+            L.w("PhoneDive", "Saved conversation memory could not be read: \${it.message}")
+        }
+    }
+
+    private fun saveArchive() {
+        if (!isEnabled()) return
+        runCatching {
+            val json = JSONArray()
+            archive.forEach { turn ->
+                json.put(JSONObject()
+                    .put("user", turn.userText)
+                    .put("app", turn.app)
+                    .put("summary", turn.summary)
+                    .put("reply", turn.agentMessage.orEmpty())
+                    .put("at", turn.atMs))
+            }
+            prefs?.savedConversationHistory = json.toString()
+        }.onFailure {
+            L.w("PhoneDive", "Encrypted conversation memory save failed: \${it.message}")
+        }
+    }
+
+    private fun isSafeToPersist(turn: ConversationTurn): Boolean {
+        val text = listOf(turn.userText, turn.summary, turn.agentMessage.orEmpty()).joinToString(" ")
+        return !PRIVATE_DATA_RX.containsMatchIn(text)
     }
 
     private fun line(t: ConversationTurn, detailed: Boolean) = buildString {
@@ -63,7 +139,7 @@ class ConversationMemory {
         append("- User: \"").append(clip(t.userText, if (detailed) 160 else 80)).append('"')
         if (t.app.isNotBlank()) append(" | App: ").append(clip(t.app, 40))
         if (t.summary.isNotBlank()) append(" | Actions: ").append(clip(t.summary, if (detailed) 160 else 60))
-        if (!t.agentMessage.isNullOrBlank()) append(" | Agent: \"").append(clip(t.agentMessage, if (detailed) 160 else 60)).append('"')
+        if (!t.agentMessage.isNullOrBlank()) append(" | JARVIS: \"").append(clip(t.agentMessage, if (detailed) 160 else 60)).append('"')
         append('\n')
     }
 
@@ -72,10 +148,21 @@ class ConversationMemory {
         const val DETAILED_TURNS = 4
         const val MAX_AGE_MS = 30 * 60_000L
         const val MAX_CHARS = 2400
+        const val MAX_SAVED_TURNS = 300
+        const val MAX_RETRIEVED_CHARS = 1600
+        private const val MAX_USER_CHARS = 900
+        private const val MAX_APP_CHARS = 100
+        private const val MAX_SUMMARY_CHARS = 500
+        private const val MAX_REPLY_CHARS = 1400
+        private val PRIVATE_DATA_RX = Regex(
+            "(?i)\\b(password|passcode|pin|otp|one[ -]?time(?: password| code)?|cvv|cvc|api[ _-]?key|access[ _-]?token|refresh[ _-]?token|private[ _-]?key|secret key)\\b" +
+                "|\\b(?:AIza[0-9A-Za-z_-]{20,}|sk-[A-Za-z0-9]{20,}|Bearer\\s+[A-Za-z0-9._-]{16,})\\b" +
+                "|\\b\\d{12,19}\\b"
+        )
     }
 }
 
-/** Collects one Live turn from the separate transcript, tool and reply events. */
+/** Collects one Live turn from separate transcript, tool and reply events. */
 class LiveTurnRecorder {
     private var startedAt = System.currentTimeMillis()
     private var user = ""
@@ -83,7 +170,6 @@ class LiveTurnRecorder {
     private var said = ""
     private var confirmAnswer = false
 
-    /** The user starts to speak or type. The answer to a confirm card belongs to the turn that asked. */
     @Synchronized
     fun begin(isConfirmAnswer: Boolean = false, nowMs: Long = System.currentTimeMillis()) {
         confirmAnswer = isConfirmAnswer
@@ -94,8 +180,7 @@ class LiveTurnRecorder {
         said = ""
     }
 
-    @Synchronized
-    fun heard(text: String) { if (!confirmAnswer) user = text }
+    @Synchronized fun heard(text: String) { if (!confirmAnswer) user = text }
 
     @Synchronized
     fun did(commands: String) {
@@ -103,10 +188,8 @@ class LiveTurnRecorder {
         if (one.isNotEmpty()) actions += one
     }
 
-    @Synchronized
-    fun answered(text: String) { said = text }
+    @Synchronized fun answered(text: String) { said = text }
 
-    /** The turn so far, or null when there is nothing useful to remember. */
     @Synchronized
     fun turn(app: String): ConversationTurn? {
         if (user.isEmpty() || (actions.isEmpty() && said.isEmpty())) return null
@@ -114,12 +197,7 @@ class LiveTurnRecorder {
     }
 }
 
-/**
- * The size limit of a Live session. The server counts the full session again on each turn,
- * so without a limit the cost of a turn grows up to about 105,000 tokens.
- * At [TRIGGER_TOKENS] the server drops the oldest content down to [TARGET_TOKENS].
- * The system instruction always stays, and it holds the [ConversationMemory] text.
- */
+/** Bounds the size of each live session; the persistent archive is retrieved separately. */
 object LiveContextLimit {
     const val TRIGGER_TOKENS = 32_000
     const val TARGET_TOKENS = 16_000
