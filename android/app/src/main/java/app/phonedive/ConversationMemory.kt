@@ -70,7 +70,7 @@ class ConversationMemory(private val prefs: Prefs? = null) {
         val sourceTurns = (if (isEnabled()) archive.toList() else emptyList()) + turns.toList()
         val docs = sourceTurns.distinctBy { it.atMs }.mapIndexed { index, turn ->
             ContextDocument(
-                id = "conversation-$index-\${turn.atMs}",
+                id = "conversation-$index-${turn.atMs}",
                 source = if (turn.atMs in savedTimes) "saved conversation" else "recent conversation",
                 text = listOf(turn.userText, turn.app, turn.summary, turn.agentMessage.orEmpty())
                     .filter { it.isNotBlank() }.joinToString(" | ")
@@ -107,7 +107,7 @@ class ConversationMemory(private val prefs: Prefs? = null) {
                 if (isSafeToPersist(turn) && turn.userText.isNotBlank()) archive.addLast(turn)
             }
         }.onFailure {
-            L.w("PhoneDive", "Saved conversation memory could not be read: \${it.message}")
+            L.w("PhoneDive", "Saved conversation memory could not be read: ${it.message}")
         }
     }
 
@@ -125,7 +125,7 @@ class ConversationMemory(private val prefs: Prefs? = null) {
             }
             prefs?.savedConversationHistory = json.toString()
         }.onFailure {
-            L.w("PhoneDive", "Encrypted conversation memory save failed: \${it.message}")
+            L.w("PhoneDive", "Encrypted conversation memory save failed: ${it.message}")
         }
     }
 
