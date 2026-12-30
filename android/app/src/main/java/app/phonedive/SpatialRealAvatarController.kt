@@ -5,6 +5,8 @@ import android.util.Log
 import android.widget.FrameLayout
 import ai.spatialreal.android.facade.AvatarSession
 import ai.spatialreal.android.facade.AvatarSessionOptions
+import ai.spatialreal.android.facade.Endpoints
+import ai.spatialreal.android.facade.LogLevelName
 import ai.spatialreal.android.facade.SessionAudioFormat
 import ai.spatialreal.android.facade.SpatialReal
 import kotlinx.coroutines.CancellationException
@@ -47,7 +49,13 @@ internal class SpatialRealAvatarController(
 
     private val appContext = context.applicationContext
     private val tokenUrl = BuildConfig.SPATIALREAL_TOKEN_URL.trim()
-    private val spatialReal = SpatialReal(appContext, appId = APP_ID)
+    private val spatialRealApiBaseUrl = BuildConfig.SPATIALREAL_API_BASE_URL.trim()
+    private val spatialReal = SpatialReal(
+        appContext,
+        appId = APP_ID,
+        endpoints = Endpoints(api = spatialRealApiBaseUrl),
+        logLevel = LogLevelName.WARNING,
+    )
     private val lifecycleScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val audioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val lifecycleMutex = Mutex()
@@ -137,6 +145,9 @@ internal class SpatialRealAvatarController(
         try {
             require(tokenUrl.startsWith("https://")) {
                 "SPATIALREAL_TOKEN_URL must be an HTTPS URL"
+            }
+            require(spatialRealApiBaseUrl.startsWith("https://") && !spatialRealApiBaseUrl.endsWith("/")) {
+                "SPATIALREAL_API_BASE_URL must be an HTTPS origin without a trailing slash"
             }
             val token = fetchSessionToken()
             val created = spatialReal.createSession(
