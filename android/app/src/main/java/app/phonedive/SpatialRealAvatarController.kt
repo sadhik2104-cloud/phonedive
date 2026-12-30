@@ -32,6 +32,7 @@ import org.json.JSONObject
 internal class SpatialRealAvatarController(
     context: Context,
     private val container: FrameLayout,
+    private val accessKey: () -> String?,
     private val onReady: (Boolean) -> Unit,
     private val onError: (String) -> Unit,
 ) {
@@ -191,8 +192,11 @@ internal class SpatialRealAvatarController(
     }
 
     private suspend fun fetchSessionToken(): String = withContext(Dispatchers.IO) {
+        val gate = accessKey()?.takeIf { it.length >= 32 }
+            ?: throw IllegalStateException("SpatialReal device access key is not configured")
         val request = Request.Builder()
             .url(tokenUrl)
+            .header("Authorization", "Bearer $gate")
             .post("{}".toRequestBody("application/json; charset=utf-8".toMediaType()))
             .build()
         Http.cloud.newCall(request).execute().use { response ->
