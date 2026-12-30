@@ -278,6 +278,11 @@ class Prefs(context: Context) {
     }
 
     // ---- Encrypted Secrets (Android Keystore AES-GCM) ----
+    /** Personal device gate for the SpatialReal token endpoint; encrypted with Android Keystore. */
+    var spatialRealAccessKey: String?
+        get() = getSecret("spatialreal_gate")
+        set(v) = setSecret("spatialreal_gate", v)
+
     var deepseekKey: String?
         get() = getSecret("dsk") ?: BuildConfig.SEED_DEEPSEEK_KEY.takeIf { it.isNotBlank() }?.also { setSecret("dsk", it) }
         set(v) = setSecret("dsk", v)
