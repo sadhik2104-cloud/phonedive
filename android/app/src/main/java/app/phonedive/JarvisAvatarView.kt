@@ -187,10 +187,10 @@ class JarvisAvatarView(context: Context) : View(context) {
         }
         canvas.restore()
 
-        if (isAttachedToWindow && visibility == VISIBLE && (listening || speaking || thinking || now - lastFrame < 1800L)) {
+        if (isAttachedToWindow && visibility == VISIBLE) {
             lastFrame = now
             removeCallbacks(frameTick)
-            postDelayed(frameTick, 40L)
+            postDelayed(frameTick, 50L)
         } else {
             removeCallbacks(frameTick)
         }
