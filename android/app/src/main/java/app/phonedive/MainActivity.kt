@@ -312,6 +312,17 @@ class MainActivity : Activity() {
         heroStage.addView(startButton, LinearLayout.LayoutParams(-1, -2))
         cockpitMain.addView(heroStage, lp(bottom = 14))
 
+        // Keep Live Camera available; web-search shortcut is intentionally omitted.
+        val cameraAction = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+        cameraAction.addView(
+            pillButton("LIVE CAMERA", accentBlue) { openLiveCamera() },
+            LinearLayout.LayoutParams(-1, -2)
+        )
+        cockpitMain.addView(cameraAction, lp(bottom = 14))
+
         // Actionable Coded Session Fault Card (PD-60..PD-65)
         faultCardBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
         cockpitMain.addView(faultCardBox, lp(bottom = 14))
