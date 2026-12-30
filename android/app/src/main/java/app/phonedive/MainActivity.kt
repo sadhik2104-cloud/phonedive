@@ -1008,9 +1008,8 @@ class MainActivity : Activity() {
 
         avatarView.setVoiceActivity(
             isListening = on && (service?.voice?.listening == true || service?.agent?.liveClient?.micStreaming == true),
-            isSpeaking = on && service?.voice?.tts?.speaking == true
+            isSpeaking = on && (service?.voice?.tts?.speaking == true || service?.agent?.liveClient?.assistantSpeaking == true)
         )
-        avatarView.reactTo(heroHeadline.text?.toString().orEmpty())
         heroHeadline.text = getString(when {
             !access -> R.string.btn_enable_controls
             on -> R.string.hero_headline_active
