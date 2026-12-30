@@ -1,6 +1,7 @@
 package app.phonedive
 
 import androidx.annotation.RequiresApi
+import androidx.browser.customtabs.CustomTabsIntent
 import java.util.Locale
 import android.Manifest
 import android.app.Activity
@@ -521,6 +522,17 @@ class MainActivity : Activity() {
         optionalPermList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         optAccessCard.addView(optionalPermList)
         settingsPage.addView(optAccessCard, lp(bottom = 18))
+
+        // ---- Live AI tools directory (Free / Open Source filters are maintained by Draqee) ----
+        settingsPage.addView(sectionLabel("FREE AI & TOOLS"), lp(bottom = 8))
+        val aiToolsCard = card()
+        aiToolsCard.addView(rowLabel("Draqee — AI Tools Directory"), lp(bottom = 6))
+        aiToolsCard.addView(
+            mutedText("Browse the live catalogue. Use the Free and Open Source filters to find tools you can try without a paid plan. Some services still require their own account or API key."),
+            lp(bottom = 10)
+        )
+        aiToolsCard.addView(pillButton("Browse AI tools", accentBlue) { openDraqeeTools() })
+        settingsPage.addView(aiToolsCard, lp(bottom = 18))
 
         // ---- Section 4: Routines & More ----
         advancedToggle = TextView(this).apply {
@@ -2118,6 +2130,16 @@ class MainActivity : Activity() {
     }
 
     // ---- Compact Permission Rows ----
+
+    private fun openDraqeeTools() {
+        val uri = Uri.parse(DraqeeTools.DIRECTORY_URL)
+        runCatching {
+            CustomTabsIntent.Builder().setShowTitle(true).build().launchUrl(this, uri)
+        }.onFailure {
+            runCatching { startActivity(Intent(Intent.ACTION_VIEW, uri)) }
+                .onFailure { Toast.makeText(this, "No browser app is available.", Toast.LENGTH_SHORT).show() }
+        }
+    }
 
     private fun openLiveCamera() {
         if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {

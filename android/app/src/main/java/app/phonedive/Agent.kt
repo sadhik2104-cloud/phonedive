@@ -669,6 +669,13 @@ class Agent(private val svc: AgentService) {
             return
         }
 
+        // Direct, zero-LLM launch for the live Draqee AI tools catalogue.
+        if (DraqeeTools.isOpenRequest(trimmed)) {
+            runInstant(listOf("url \"${DraqeeTools.DIRECTORY_URL}\""))
+            conversation.record(ConversationTurn(trimmed, "", "opened Draqee AI tools directory"))
+            return
+        }
+
         // If a Live session (Skydive / Gemini Live / OpenAI Realtime) is running and user typed a request, route straight into it.
         if (liveClient != null && (prefs.provider == "skydive" || prefs.provider == "gemini_live" || prefs.provider == "openai_realtime")) {
             val activeLive = liveClient
