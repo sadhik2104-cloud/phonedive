@@ -68,9 +68,9 @@ class LiveDictation(private val service: AgentService) {
         val ime = service.inputMethod ?: return ConnectionWrite.UNAVAILABLE
         val info = runCatching { ime.currentInputEditorInfo }.getOrNull()
             ?: return ConnectionWrite.UNAVAILABLE
-        val connection = if (runCatching { ime.currentInputStarted }.getOrDefault(false)) {
+        val connection = (if (runCatching { ime.currentInputStarted }.getOrDefault(false)) {
             runCatching { ime.currentInputConnection }.getOrNull()
-        } else null ?: return ConnectionWrite.UNAVAILABLE
+        } else null) ?: return ConnectionWrite.UNAVAILABLE
 
         val cues = listOfNotNull(info.hintText, info.label, info.fieldName)
             .map { it.toString().trim() }
@@ -99,14 +99,14 @@ class LiveDictation(private val service: AgentService) {
             }.getOrNull() ?: return ConnectionWrite.FOCUS_CHANGED
             if (!beforeCaret.endsWith(lastHypothesis)) return ConnectionWrite.FOCUS_CHANGED
             runCatching { connection.deleteSurroundingText(lastHypothesis.length, 0) }
-                .onFailure { return ConnectionWrite.UNAVAILABLE }
+                .onFailure { return ConnectionWrite.FOCUS_CHANGED }
         }
 
         val committed = runCatching {
             connection.commitText(text, 1, null)
             true
         }.getOrDefault(false)
-        return if (committed) ConnectionWrite.WRITTEN else ConnectionWrite.UNAVAILABLE
+        return if (committed) ConnectionWrite.WRITTEN else ConnectionWrite.FOCUS_CHANGED
     }
 
     private fun writeWithAccessibilityNode(text: String): String? {
