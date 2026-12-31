@@ -269,9 +269,25 @@ class TtsEngine(private val context: Context, private val prefs: Prefs) {
         activeSystemToken = token
         activeSystemUtteranceId = utteranceId
         val status = runCatching {
-            engine.language = Locale.forLanguageTag(
+            val requested = Locale.forLanguageTag(
                 VoiceLanguages.ttsLocaleForText(prefs.languageMode, chunk)
             )
+            // Some Android phones do not have the requested Tamil/Arabic voice data installed.
+            // Select the requested locale when available; otherwise prefer a supported Indian
+            // English voice, then the system default instead of silently dropping speech.
+            val candidates = listOf(
+                requested,
+                Locale.forLanguageTag(requested.language),
+                Locale.forLanguageTag("en-IN"),
+                Locale.US,
+                Locale.getDefault(),
+                engine.defaultLanguage ?: Locale.US,
+            ).distinct()
+            val selected = candidates.firstOrNull { locale ->
+                runCatching { engine.isLanguageAvailable(locale) >= TextToSpeech.LANG_AVAILABLE }
+                    .getOrDefault(false)
+            } ?: (engine.defaultLanguage ?: Locale.getDefault())
+            engine.language = selected
             engine.setSpeechRate(prefs.voiceSpeed)
             engine.speak(chunk, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
         }.getOrDefault(TextToSpeech.ERROR)
