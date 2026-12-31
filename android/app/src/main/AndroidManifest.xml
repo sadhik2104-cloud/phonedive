@@ -6,6 +6,7 @@
     <uses-permission android:name="android.permission.CAMERA"/>
     <uses-feature android:name="android.hardware.camera.any" android:required="false"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <uses-permission android:name="android.permission.WAKE_LOCK"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
@@ -13,6 +14,8 @@
     <uses-permission android:name="com.android.alarm.permission.SET_ALARM"/>
 
     <queries>
+        <package android:name="com.spotify.music"/>
+        <package android:name="com.google.android.youtube"/>
         <intent><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent>
         <intent><action android:name="android.speech.RecognitionService"/></intent>
         <intent><action android:name="android.intent.action.TTS_SERVICE"/></intent>
@@ -107,7 +110,9 @@
         <provider android:name="ai.onnxruntime.TelemetryInitializer"
             android:authorities="${applicationId}.onnxruntime_telemetry_initializer"
             tools:node="remove"/>
+        <activity android:name=".DiagramActivity" android:exported="false" android:screenOrientation="unspecified"/>
         <activity android:name=".CameraVisionActivity" android:exported="false"/>
-        <activity android:name=".FileHubActivity" android:exported="false"/>
+        <activity android:name=".SyncBundleActivity" android:exported="false"/>
+
     </application>
 </manifest>

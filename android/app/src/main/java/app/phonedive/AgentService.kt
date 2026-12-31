@@ -54,6 +54,33 @@ class AgentService : AccessibilityService(), Voice.Listener {
     @Volatile var voiceSessionActive = false
     @Volatile var editorBinding: EditorBinding? = null
     @Volatile var pendingProjectionIntent: Intent? = null
+    @Volatile private var liveCameraActive = false
+    @Volatile private var liveCameraFrameBase64: String? = null
+    @Volatile private var liveCameraFrameAtMs = 0L
+    @Volatile private var lastYouTubeAdSkipScanAt = 0L
+    @Volatile private var lastYouTubeAdSkipClickAt = 0L
+
+    /** Camera frames stay in memory and are exposed only while the native camera screen is visible. */
+    fun setLiveCameraActive(active: Boolean) {
+        liveCameraActive = active
+        if (!active) {
+            liveCameraFrameBase64 = null
+            liveCameraFrameAtMs = 0L
+        }
+    }
+
+    fun updateLiveCameraFrame(frameBase64: String) {
+        if (!liveCameraActive || frameBase64.isBlank()) return
+        liveCameraFrameBase64 = frameBase64
+        liveCameraFrameAtMs = SystemClock.elapsedRealtime()
+    }
+
+    fun liveCameraFrameForVision(): String? {
+        if (!liveCameraActive) return null
+        val ageMs = SystemClock.elapsedRealtime() - liveCameraFrameAtMs
+        if (ageMs !in 0..2500) return null
+        return liveCameraFrameBase64
+    }
     private var treeRefreshJob: kotlinx.coroutines.Job? = null
     private var screenOffRegistered = false
     @Volatile private var wakeAsrActive = false
@@ -65,7 +92,7 @@ class AgentService : AccessibilityService(), Voice.Listener {
             // Android remains responsible for the visible foreground-service notification.
             // Screen-dependent actions still pause while the device is locked.
             if (projectionStream.isActive) projectionStream.stop()
-            L.i(TAG, "display off: keeping Hey Sky voice standby active")
+            L.i(TAG, "display off: keeping Hey Nova voice standby active")
         }
     }
     private var sessionId = 0L
@@ -88,6 +115,42 @@ class AgentService : AccessibilityService(), Voice.Listener {
             .maxByOrNull { it.layer }?.root?.packageName?.toString() ?: root
     }
 
+    /**
+     * Starts or restores microphone listening after the user opens the native camera.
+     * Camera use is an explicit request for voice interaction; Smart mode is kept continuous
+     * while this screen is active so a second spoken question is not lost.
+     */
+    fun ensureCameraVoiceSession() {
+        if (!prefs.hasActiveCredentials ||
+            checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) return
+        if (!sessionOn) startSession(listenNow = true)
+        if (!sessionOn || prefs.micMode == "type") return
+        wake.stop()
+        if (agent.liveClient != null) {
+            agent.liveClient?.setMicActive(true)
+        } else {
+            voice.start(oneShot = false)
+        }
+        if (!agent.busy) overlay.state(AgentState.LISTENING)
+    }
+
+    /** Launch PhoneDive's native tools from voice, AI tool calls, or task commands. */
+    fun openBuiltInTool(tool: JarvisBuiltInTool): String {
+        val label = "JARVIS Live Camera"
+        return runCatching {
+            ensureCameraVoiceSession()
+            startActivity(Intent(this, CameraVisionActivity::class.java).addFlags(
+                Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            ))
+            "Opened $label."
+        }.getOrElse { error ->
+            L.w(TAG, "built-in tool launch failed ($label): ${error.message}")
+            overlay.agentText("Could not open $label: ${error.message ?: error.javaClass.simpleName}", 4000)
+            "Could not open $label: ${error.message ?: error.javaClass.simpleName}"
+        }
+    }
+
     fun isDeviceInteractiveAndUnlocked(): Boolean {
         val km = getSystemService(android.app.KeyguardManager::class.java)
         val pm = getSystemService(android.os.PowerManager::class.java)
@@ -99,7 +162,9 @@ class AgentService : AccessibilityService(), Voice.Listener {
             return ExecutionHealthVerdict.Paused("screen is locked or off")
         }
         return ExecutionHealthGate.check(
-            screenReady = instance != null && (rootInActiveWindow != null || projectionStream.isActive),
+            // Let read_screen/run_commands attempt the real operation. A null active root alone
+            // must not make the AI claim the entire phone is inaccessible.
+            screenReady = ExecutionHealthGate.canAttemptScreenAccess(accessibilityConnected = instance != null),
             inputReady = instance != null && sessionOn,
             voiceRequired = voiceRequired,
             micHealthy = micHealthy,
@@ -223,8 +288,48 @@ class AgentService : AccessibilityService(), Voice.Listener {
         return super.onKeyEvent(event)
     }
 
+    private fun maybeSkipVisibleYouTubeAd() {
+        val now = SystemClock.uptimeMillis()
+        if (now - lastYouTubeAdSkipScanAt < 180L) return
+        lastYouTubeAdSkipScanAt = now
+        if (now - lastYouTubeAdSkipClickAt < 850L) return
+        val root = rootInActiveWindow ?: return
+        if (root.packageName?.toString() != "com.google.android.youtube") return
+
+        val pending = ArrayList<android.view.accessibility.AccessibilityNodeInfo>()
+        pending += root
+        var visited = 0
+        while (pending.isNotEmpty() && visited++ < 900) {
+            val node = pending.removeAt(pending.lastIndex)
+            val viewId = node.viewIdResourceName.orEmpty()
+            if (YouTubeAdSkipMatcher.matches(node.text?.toString(), node.contentDescription?.toString(), viewId) &&
+                node.isVisibleToUser && node.isEnabled) {
+                var clickTarget: android.view.accessibility.AccessibilityNodeInfo? = node
+                var depth = 0
+                while (clickTarget != null && depth < 6 && !clickTarget.isClickable) {
+                    clickTarget = clickTarget.parent
+                    depth++
+                }
+                if (clickTarget != null && clickTarget.isEnabled && clickTarget.isVisibleToUser &&
+                    clickTarget.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)) {
+                    lastYouTubeAdSkipClickAt = now
+                    L.i(TAG, "YouTube ad skip activated through accessibility")
+                    return
+                }
+            }
+            for (index in 0 until node.childCount) {
+                val child = runCatching { node.getChild(index) }.getOrNull()
+                if (child != null) pending += child
+            }
+        }
+    }
+
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
         val pkg = event.packageName?.toString().orEmpty()
+        if (pkg == "com.google.android.youtube" &&
+            event.eventType in setOf(AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED, AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED)) {
+            maybeSkipVisibleYouTubeAd()
+        }
         if (pkg == packageName) return
         lastEventAt = SystemClock.uptimeMillis()
         when (event.eventType) {
@@ -378,8 +483,8 @@ class AgentService : AccessibilityService(), Voice.Listener {
             (prefs.provider == "gemini_live" && !prefs.geminiKey.isNullOrBlank()) ||
             (prefs.provider == "openai_realtime" && !prefs.openaiKey.isNullOrBlank())) {
             if (agent.startLiveIfSelected()) {
-                if (listenNow) agent.liveClient?.setMicActive(true)
-                else if (prefs.micMode == "wake") armWakeIfEnabled()
+                if (prefs.micMode == "wake") armWakeIfEnabled()
+                else if (listenNow) agent.liveClient?.setMicActive(true)
                 return
             }
         }
@@ -395,14 +500,15 @@ class AgentService : AccessibilityService(), Voice.Listener {
                 overlay.state(AgentState.IDLE)
                 if (listenNow) overlay.showCommandBar()
             }
+            prefs.micMode == "wake" -> {
+                // Wake mode always arms the Hey Nova recognizer, even when Start was tapped.
+                voice.stop()
+                armWakeIfEnabled()
+            }
             listenNow -> {
                 wake.stop()
                 voice.start(oneShot = true)
                 overlay.state(AgentState.LISTENING)
-            }
-            prefs.micMode == "wake" -> {
-                voice.stop()
-                armWakeIfEnabled()
             }
             else -> {
                 wake.stop()
@@ -410,6 +516,19 @@ class AgentService : AccessibilityService(), Voice.Listener {
                 overlay.state(AgentState.IDLE)
             }
         }
+    }
+
+    /** Sends the current in-app camera preview to the active JARVIS model for visual analysis. */
+    fun askAboutCameraPreview(): Boolean {
+        ensureCameraVoiceSession()
+        if (!sessionOn) startSession(listenNow = false)
+        if (!sessionOn) return false
+        val frame = liveCameraFrameForVision() ?: return false
+        agent.answerCameraFrame(
+            frame,
+            "Describe the objects and important details visible in my live camera view right now."
+        )
+        return true
     }
 
     /** Call after the provider, the Live model, or the microphone mode changes. It restarts the listening setup. */
@@ -431,18 +550,18 @@ class AgentService : AccessibilityService(), Voice.Listener {
      * Wake recognition uses Android SpeechRecognizer with its offline preference enabled;
      * unlike a dedicated acoustic model, this may use more battery and depends on the device speech service.
      */
-    fun armWakeIfEnabled() {
-        if (!sessionOn || prefs.micMode != "wake" || agent.busy || agent.waiting ||
-            memory.isRecording || wakeGreetingActive || voice.listening) return
-        if (agent.liveClient?.micStreaming == true) return
-        wake.stop()
-        wakeAsrActive = true
-        voice.start(oneShot = false)
-        overlay.state(AgentState.WAKE)
-    }
+    /** Always-on wake-word monitoring is intentionally disabled to reduce battery use. */
+    fun armWakeIfEnabled() = Unit
+
+    /** Wake invoked by Android's active default-assistant service. */
+    fun onExternalWake(command: String = "") = onWakeWordDetected(command)
 
     private fun onWakeWordDetected(command: String = "") {
-        if (!sessionOn || agent.busy || agent.waiting) return
+        if (!sessionOn || agent.busy || agent.waiting) {
+            PhoneDiveVoiceInteractionService.instance?.startNovaListener()
+            return
+        }
+        PhoneDiveVoiceInteractionService.instance?.pauseNovaListener()
         wakeAsrActive = false
         wakeGreetingActive = true
         voice.stop()
@@ -510,7 +629,9 @@ class AgentService : AccessibilityService(), Voice.Listener {
         } else {
             overlay.hide()
         }
-        stopService(Intent(this, VoiceService::class.java))
+        val assistant = PhoneDiveVoiceInteractionService.instance
+        if (assistant != null && reason != "notification") assistant.startNovaListener()
+        else stopService(Intent(this, VoiceService::class.java))
         TileService.requestListeningState(this, ComponentName(this, StartTile::class.java))
         L.i(TAG, "session ended ($reason)")
     }
@@ -532,15 +653,7 @@ class AgentService : AccessibilityService(), Voice.Listener {
     }
 
     override fun onSpeech(text: String, final: Boolean, nearField: Boolean) {
-        // In wake standby, ignore all speech unless the utterance begins with the exact wake phrase.
-        if (prefs.micMode == "wake" && wakeAsrActive && !agent.busy && !agent.waiting) {
-            if (!final) return
-            val command = WakePhrase.extractCommand(text) ?: return
-            L.i(TAG, "Hey Sky recognized; starting SADHIK JARVIS")
-            overlay.userText("Hey Sky")
-            onWakeWordDetected(command)
-            return
-        }
+        // Legacy Hey Nova standby has been removed; voice input is only started explicitly.
         agent.onSpeech(text, final, nearField)
     }
 

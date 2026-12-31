@@ -9,10 +9,210 @@ import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
 import android.provider.AlarmClock
+import android.provider.MediaStore
 import android.provider.CalendarContract
 import android.provider.Settings
 import android.provider.Telephony
 import android.view.KeyEvent
+
+/**
+ * Deterministically extracts a Spotify play request before it reaches a cloud/live planner.
+ * Artist-style requests are normalized to a Songs search so the first matching track can be selected.
+ */
+internal object SpotifyVoiceCommand {
+    private val patterns = listOf(
+        Regex("""^(?:hey )?(?:go to |open )?spotify(?: app)? and play (.+)$"""),
+        Regex("""^(?:play|watch) (.+?) (?:on|in) spotify$"""),
+        Regex("""^(?:hey )?spotify(?: app)?(?: kku| ku| la)?(?: poi| po)? (.+?) (?:song|songs|paatu|paattu) play (?:pannu|pannunga|pannidu|panne|pannunu|panunga)$"""),
+        Regex("""^(?:hey )?spotify(?: app)?(?: kku| ku| la)?(?: poi| po)? (.+?) play (?:pannu|pannunga|pannidu|panne|pannunu|panunga)$"""),
+        Regex("""^(?:hey )?spotify(?: app)?(?: la)? (.+?) (?:song|songs)? play (?:pannu|pannunga|pannidu|panne|pannunu|panunga)$"""),
+        Regex("""^(.+?) spotify(?: la)? play (?:pannu|pannunga|pannidu|panne|pannunu|panunga)$"""),
+    )
+
+    fun parse(raw: String): String? {
+        val normalized = Words.norm(LocalTools.arabicDigitsToLatin(raw))
+        if (!normalized.contains("spotify")) return null
+        val captured = patterns.firstNotNullOfOrNull { it.matchEntire(normalized)?.groupValues?.getOrNull(1) }
+            ?.trim()?.replace(Regex("\\s+"), " ")
+            ?.takeIf { it.length in 2..120 } ?: return null
+        val query = when {
+            captured.endsWith(" song") -> captured.removeSuffix(" song") + " songs"
+            captured.endsWith(" songs") -> captured
+            else -> "$captured songs"
+        }
+        return query.takeIf { it.length <= 140 }
+    }
+}
+
+/** A small, testable projection of visible Spotify accessibility rows. */
+internal data class SpotifyUiRow(
+    val id: Int,
+    val label: String,
+    val role: String,
+    val top: Int,
+    val bottom: Int,
+    val width: Int,
+    val height: Int,
+    val interactive: Boolean,
+    val editable: Boolean,
+)
+
+/** Only selects a real, wide song row below Spotify's Songs heading; never taps a random search result. */
+internal object SpotifyTrackSelector {
+    private val nonTrackLabels = setOf(
+        "play", "pause", "shuffle", "shuffle play", "more options", "like", "download",
+        "add to queue", "see all", "songs", "top result", "top results", "artists", "albums",
+        "playlists", "search", "home", "your library",
+    )
+
+    fun firstSongRow(rows: List<SpotifyUiRow>, screenWidth: Int, screenHeight: Int): Int? {
+        if (screenWidth <= 0 || screenHeight <= 0) return null
+        val heading = rows.asSequence()
+            .filter { it.role == "text" && Words.norm(it.label) in setOf("song", "songs", "பாடல்கள்", "اغاني", "canciones") }
+            .minByOrNull { it.top } ?: return null
+        return rows.asSequence()
+            .filter { row ->
+                val label = Words.norm(row.label)
+                row.id > 0 && row.interactive && !row.editable && row.role != "text" &&
+                    row.top >= heading.bottom - 4 &&
+                    row.bottom > heading.bottom &&
+                    row.top < screenHeight * 0.88 &&
+                    row.width >= screenWidth * 0.55 &&
+                    row.height in (screenHeight * 0.015).toInt().coerceAtLeast(24)..(screenHeight * 0.16).toInt() &&
+                    label.length >= 3 && label !in nonTrackLabels &&
+                    nonTrackLabels.none { label.startsWith("$it ") }
+            }
+            .sortedWith(compareBy<SpotifyUiRow> { it.top }.thenByDescending { it.width })
+            .firstOrNull()?.id
+    }
+}
+
+/** Parse explicit YouTube playback phrases for a no-LLM local route. */
+internal object YouTubeVoiceCommand {
+    private val patterns = listOf(
+        Regex("""^(?:play|watch|find) (.+?) (?:on|in) youtube$"""),
+        Regex("""^(?:hey )?(?:open|launch) youtube (?:and )?(?:play|watch) (.+)$"""),
+        Regex("""^(?:hey )?youtube (?:and )?(?:play|watch) (.+)$"""),
+        Regex("""^(?:hey )?youtube(?: app)?(?: kku| ku)(?: poi| po)? (.+?) play (?:pannu|pannunga|pannidu|panne|pannunu|panunga)$"""),
+        Regex("""^(?:hey )?youtube(?: app)? la (.+?) play (?:pannu|pannunga|pannidu|panne|pannunu|panunga)$"""),
+        Regex("""^youtube open panni (.+?) play (?:pannu|panne|pannidu|pannunga)$"""),
+        Regex("""^(.+?) youtube la play (?:pannu|panne|pannidu|pannunga)$"""),
+    )
+    fun parse(raw: String): String? {
+        val normalized = Words.norm(LocalTools.arabicDigitsToLatin(raw))
+        return patterns.firstNotNullOfOrNull { it.matchEntire(normalized)?.groupValues?.getOrNull(1) }
+            ?.trim()?.replace(Regex("\\s+"), " ")
+            ?.takeIf { it.length in 2..140 && it !in setOf("video", "a video", "the video") }
+    }
+}
+
+/** Explicit media actions and full-screen mode for the foreground YouTube app. */
+internal object YouTubeMediaCommand {
+    fun parse(raw: String, youtubeForeground: Boolean = false): String? {
+        val t = Words.norm(raw)
+        if (t.isBlank()) return null
+        val fullScreenPhrases = setOf(
+            "youtube full screen", "youtube fullscreen", "full screen youtube", "fullscreen youtube",
+            "make youtube full screen", "make the youtube video full screen", "make the youtube video fullscreen",
+            "put youtube in full screen", "put the youtube video in full screen", "switch youtube to full screen",
+            "youtube full screen pannu", "youtube fullscreen pannu", "youtube full screen pannidu",
+            "youtube fullscreen pannidu", "youtube full screen panniko", "youtube full screen pannunga",
+            "youtube video full screen pannu", "video full screen pannu", "video va full screen pannu",
+            "video full screen pannidu", "video va fullscreen pannu", "video full screen panniko",
+            "video va full screen la podu", "youtube full screen la podu", "youtube la full screen podu",
+            "video full screen la podu", "full screen mode youtube"
+        )
+        val fullScreenAction = """(?:pannu|panne|pannidu|pannunga|panunga|panniko|panni vidu|panni kudu|podu|podunga)"""
+        val explicitFullScreen = t in fullScreenPhrases ||
+            Regex("""^(?:make|put|switch) (?:the )?(?:youtube|youtube video|the youtube video) (?:to )?(?:full ?screen|fullscreen)(?: mode)?$""").matches(t) ||
+            Regex("""^(?:youtube|the youtube|video|the video)(?: va| ah| ai)? (?:full ?screen|fullscreen)(?: mode)?(?: $fullScreenAction)?$""").matches(t) ||
+            Regex("""^(?:youtube|video) la (?:full ?screen|fullscreen) (?:la )?$fullScreenAction$""").matches(t)
+        val foregroundFullScreen = youtubeForeground && (
+            t in setOf(
+                "full screen", "fullscreen", "go full screen", "make it full screen",
+                "full screen pannu", "fullscreen pannu", "full screen pannidu",
+                "fullscreen pannidu", "full screen panniko", "full screen la podu",
+                "full screen la pannu", "full screen mode"
+            ) ||
+            Regex("""^(?:please )?(?:full ?screen|fullscreen)(?: mode)? $fullScreenAction$""").matches(t)
+        )
+        if (explicitFullScreen || foregroundFullScreen) return "yt_fullscreen"
+
+        val stopPhrases = setOf(
+            "stop youtube", "stop the youtube video", "stop video", "stop the video",
+            "stop current video", "stop playing youtube", "youtube stop", "youtube stop pannu",
+            "youtube video stop pannu", "video stop pannu", "video va stop pannu",
+            "video va niruthu", "youtube niruthu", "stop youtube pannu", "end youtube video"
+        )
+        if (t in stopPhrases ||
+            Regex("""^(?:please )?stop(?: the)? (?:current )?(?:youtube )?video(?: please)?$""").matches(t) ||
+            (youtubeForeground && t == "stop")
+        ) return "yt_stop"
+
+        val pausePhrases = setOf(
+            "pause youtube", "pause the youtube video", "pause video", "pause the video",
+            "youtube pause", "youtube pause pannu", "youtube video pause pannu",
+            "video pause pannu", "video va pause pannu"
+        )
+        if (t in pausePhrases || Regex("""^(?:please )?pause(?: the)? (?:youtube )?video(?: please)?$""").matches(t) ||
+            (youtubeForeground && t == "pause")
+        ) return "yt_pause"
+
+        val resumePhrases = setOf(
+            "resume youtube", "resume video", "resume the video", "continue youtube",
+            "continue video", "play youtube", "play video", "play the video",
+            "youtube resume pannu", "youtube play pannu", "video play pannu", "video va play pannu"
+        )
+        if (t in resumePhrases || Regex("""^(?:please )?(?:resume|continue|play)(?: the)? (?:youtube )?video(?: please)?$""").matches(t) ||
+            (youtubeForeground && t == "resume")
+        ) return "yt_resume"
+
+        return null
+    }
+}
+
+internal object YouTubeAdSkipMatcher {
+    private val exactLabels = setOf(
+        "skip ad", "skip ads", "skip advertisement", "skip advertisements",
+        "تخطي الإعلان", "تخطي الإعلانات", "विज्ञापन छोड़ें", "விளம்பரத்தைத் தவிர்",
+    )
+    fun matches(text: String?, description: String?, viewId: String?): Boolean {
+        val labels = listOf(text.orEmpty(), description.orEmpty()).map { Words.norm(it).trim() }
+        val id = viewId.orEmpty().lowercase()
+        val exact = labels.any { it in exactLabels }
+        val semanticId = id.contains("skip_ad") || id.contains("skip_ads") || id.contains("ad_skip")
+        return exact || (semanticId && labels.any { it == "skip" || it == "skip ad" || it == "skip ads" })
+    }
+}
+
+internal data class YouTubeUiRow(
+    val id: Int, val label: String, val contentDescription: String, val viewId: String,
+    val role: String, val top: Int, val bottom: Int, val width: Int, val height: Int,
+    val interactive: Boolean, val enabled: Boolean,
+)
+
+internal object YouTubeVideoSelector {
+    private val adMarkers = setOf("ad", "ads", "sponsored", "promoted", "advertisement", "advert")
+    private val skipLabels = setOf("skip", "skip ad", "skip ads")
+    fun firstVideoRow(rows: List<YouTubeUiRow>, query: String, screenWidth: Int, screenHeight: Int): Int? {
+        if (screenWidth <= 0 || screenHeight <= 0) return null
+        val terms = Words.norm(query).split(Regex("\\s+")).filter { it.length >= 3 }.distinct()
+        if (terms.isEmpty()) return null
+        return rows.asSequence().filter { row ->
+            val label = Words.norm(row.label + " " + row.contentDescription)
+            val id = row.viewId.lowercase()
+            val tokens = label.split(Regex("\\s+")).toSet()
+            val matches = terms.count { term -> tokens.any { it.contains(term) || (term.contains(it) && it.length >= 4) } }
+            val sponsored = adMarkers.any { it in tokens } || id.contains("ad_") ||
+                id.contains("advert") || skipLabels.any { it in label }
+            val enoughMatch = matches >= ((terms.size + 1) / 2).coerceAtLeast(1)
+            row.id > 0 && row.interactive && row.enabled && row.role != "text" &&
+                row.width >= screenWidth * 0.55 && row.height >= 24 &&
+                row.height <= screenHeight * 0.34 && row.top >= screenHeight * 0.08 &&
+                row.bottom <= screenHeight * 0.92 && label.length >= 6 && enoughMatch && !sponsored
+        }.sortedWith(compareBy<YouTubeUiRow> { it.top }.thenByDescending { it.width }).firstOrNull()?.id
+    }
+}
 
 /**
  * Android Intent Teleportation Engine (10x-30x faster than tapping UI).
@@ -84,6 +284,19 @@ object Teleport {
         return launch(ctx, Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=$q")), "searched Maps for $query")
     }
 
+    /** Opens Spotify's native search URI directly; no browser, planner or generic app-search path. */
+    fun openSpotifySearch(ctx: Context, query: String): Outcome {
+        val clean = query.trim()
+        if (clean.isEmpty()) return Outcome(false, "Spotify search needs a song or artist.")
+        return launch(
+            ctx,
+            Intent(Intent.ACTION_VIEW, Uri.parse("spotify:search:${Uri.encode(clean)}"))
+                .setPackage("com.spotify.music")
+                .putExtra(Intent.EXTRA_REFERRER, Uri.parse("android-app://${ctx.packageName}")),
+            "opened Spotify search for $clean",
+        )
+    }
+
     fun youtubeSearch(ctx: Context, query: String): Outcome {
         val clean = query.trim()
         if (clean.isEmpty()) return openYoutube(ctx)
@@ -108,16 +321,85 @@ object Teleport {
      * Send Android media-session key events instead of guessing video-player coordinates.
      * Android routes these to the currently active media session (YouTube when it owns playback).
      */
-    fun controlActiveMedia(ctx: Context, play: Boolean): Outcome {
-        val keyCode = if (play) KeyEvent.KEYCODE_MEDIA_PLAY else KeyEvent.KEYCODE_MEDIA_PAUSE
+    fun controlActiveMedia(ctx: Context, play: Boolean, targetPackage: String? = null): Outcome {
         val action = if (play) "play" else "pause"
         return runCatching {
+            // With notification-listener access, Android exposes active media sessions directly.
+            // Without it, retain the standard system media-key fallback.
+            val listener = ComponentName(ctx, PhoneDiveNotificationService::class.java)
+            val manager = ctx.getSystemService(android.media.session.MediaSessionManager::class.java)
+            val controllers = runCatching { manager?.getActiveSessions(listener).orEmpty() }
+                .getOrDefault(emptyList())
+            val matching = if (targetPackage == null) controllers else controllers.filter { it.packageName == targetPackage }
+            val preferred = matching.firstOrNull { controller ->
+                val state = controller.playbackState?.state
+                state == android.media.session.PlaybackState.STATE_PLAYING ||
+                    state == android.media.session.PlaybackState.STATE_PAUSED ||
+                    state == android.media.session.PlaybackState.STATE_BUFFERING ||
+                    state == android.media.session.PlaybackState.STATE_CONNECTING
+            } ?: matching.firstOrNull()
+
+            if (preferred != null) {
+                if (play) preferred.transportControls.play() else preferred.transportControls.pause()
+                return@runCatching Outcome(true, "sent $action to active media session")
+            }
+
             val audio = ctx.getSystemService(AudioManager::class.java)
-                ?: return Outcome(false, "media service unavailable")
+                ?: return@runCatching Outcome(false, "media service unavailable")
+            val keyCode = if (play) KeyEvent.KEYCODE_MEDIA_PLAY else KeyEvent.KEYCODE_MEDIA_PAUSE
             audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, keyCode))
             audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, keyCode))
-            Outcome(true, "sent media $action command")
-        }.getOrElse { Outcome(false, "could not send media $action command: ${it.message}") }
+            Outcome(true, "sent system media $action command")
+        }.getOrElse { error ->
+            // Media-session permission is optional; try the system media-key route before failing.
+            runCatching {
+                val audio = ctx.getSystemService(AudioManager::class.java)
+                    ?: return@runCatching Outcome(false, "media service unavailable")
+                val keyCode = if (play) KeyEvent.KEYCODE_MEDIA_PLAY else KeyEvent.KEYCODE_MEDIA_PAUSE
+                audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, keyCode))
+                audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, keyCode))
+                Outcome(true, "sent system media $action command")
+            }.getOrElse { fallback ->
+                Outcome(false, "could not send media $action command: ${fallback.message ?: error.message}")
+            }
+        }
+    }
+
+    /** Stop the active media session; prefer YouTube when a package target is supplied. */
+    fun stopActiveMedia(ctx: Context, targetPackage: String? = null): Outcome {
+        return runCatching {
+            val listener = ComponentName(ctx, PhoneDiveNotificationService::class.java)
+            val manager = ctx.getSystemService(android.media.session.MediaSessionManager::class.java)
+            val controllers = runCatching { manager?.getActiveSessions(listener).orEmpty() }
+                .getOrDefault(emptyList())
+            val matching = if (targetPackage == null) controllers else controllers.filter { it.packageName == targetPackage }
+            val preferred = matching.firstOrNull { controller ->
+                val state = controller.playbackState?.state
+                state == android.media.session.PlaybackState.STATE_PLAYING ||
+                    state == android.media.session.PlaybackState.STATE_PAUSED ||
+                    state == android.media.session.PlaybackState.STATE_BUFFERING ||
+                    state == android.media.session.PlaybackState.STATE_CONNECTING
+            } ?: matching.firstOrNull()
+            if (preferred != null) {
+                preferred.transportControls.stop()
+                return@runCatching Outcome(true, "sent stop to the active media session")
+            }
+            val audio = ctx.getSystemService(AudioManager::class.java)
+                ?: return@runCatching Outcome(false, "media service unavailable")
+            audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_STOP))
+            audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_MEDIA_STOP))
+            Outcome(true, "sent system media stop command")
+        }.getOrElse { error ->
+            runCatching {
+                val audio = ctx.getSystemService(AudioManager::class.java)
+                    ?: return@runCatching Outcome(false, "media service unavailable")
+                audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_STOP))
+                audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_MEDIA_STOP))
+                Outcome(true, "sent system media stop command")
+            }.getOrElse { fallback ->
+                Outcome(false, "could not stop active media: ${fallback.message ?: error.message}")
+            }
+        }
     }
 
     fun playStoreSearch(ctx: Context, query: String): Outcome {
@@ -327,6 +609,12 @@ object Teleport {
         navRx.matchEntire(norm)?.let { m ->
             val q = m.groupValues[1].trim()
             if (q.length >= 2 && !hasExtra) return TeleportMatch("navigate ${Observation.quote(q)}", true)
+        }
+        SpotifyVoiceCommand.parse(rawText)?.let { q ->
+            return TeleportMatch("spotify ${Observation.quote(q)}", true)
+        }
+        YouTubeVoiceCommand.parse(rawText)?.let { q ->
+            return TeleportMatch("yt_play ${Observation.quote(q)}", true)
         }
         ytOpenRx.matchEntire(norm)?.let {
             return TeleportMatch("yt_home", true)

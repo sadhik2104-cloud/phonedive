@@ -612,23 +612,35 @@ class Overlay(private val svc: AgentService) {
     }
     val state get() = pending ?: pill.state
 
-    /** Transcript/status text is intentionally hidden; the NOVA orb is the only persistent overlay. */
-    fun detail(text: String?) = Unit
+    /** Live sessions are voice-only: never paint status or transcript text over the current app. */
+    private fun liveVoiceOnly(): Boolean = runCatching { svc.agent.liveClient != null }.getOrDefault(false)
+
+    /** Short live status and answer bubbles; the overlay remains touch-transparent. */
+    fun detail(text: String?) {
+        if (liveVoiceOnly()) return
+        val message = text?.trim()?.takeIf { it.isNotEmpty() } ?: return
+        main.post { if (shown && !liveVoiceOnly()) canvasView.bubble(message.take(220), false, 2600L) }
+    }
     fun voiceActivity(speaking: Boolean) = main.post { pill.setVoiceSpeaking(speaking); canvasView.invalidate() }
     fun level(rms: Float) = main.post {
         pill.target = if (rms > 1f) ((rms + 2f) / 12f).coerceIn(0f, 1f) else rms.coerceIn(0f, 1f)
         canvasView.invalidate()
     }
-    /** Pointer artwork is disabled; device actions still execute through AccessibilityService. */
+    /** Pointer artwork and touch ripples are intentionally hidden; accessibility gestures still run. */
     fun cursorTo(x: Float, y: Float, press: Boolean = false) = Unit
-    fun ripple(x: Float, y: Float) = main.post { canvasView.ripple(x, y) }
+    fun ripple(x: Float, y: Float) = Unit
     fun mark(x: Float, y: Float, label: String?) = main.post { canvasView.mark(x, y, label) }
     fun box(rect: Rect, label: String?) = main.post { canvasView.box(rect, label) }
     fun arrow(x1: Float, y1: Float, x2: Float, y2: Float, label: String?) = main.post { canvasView.arrow(x1, y1, x2, y2, label) }
     fun inkStroke(colorName: String, widthDp: Float, pts: FloatArray) = main.post { canvasView.ink(colorName, widthDp, pts) }
     fun clearMarks() = main.post { canvasView.clearMarks() }
+    /** Voice-only input: recognized commands are not displayed as transcript text. */
     fun userText(text: String) = Unit
-    fun agentText(text: String, holdMs: Long = 5500) = Unit
+    fun agentText(text: String, holdMs: Long = 5500) {
+        if (liveVoiceOnly()) return
+        val message = text.trim().takeIf { it.isNotEmpty() } ?: return
+        main.post { if (shown && !liveVoiceOnly()) canvasView.bubble(message.take(900), false, holdMs.coerceIn(1200L, 15000L)) }
+    }
 
     // ---- Full-Screen Skydive Canvas (Expressive Pointer, Boxes, Arrows, Vector Ink, Status Capsule) ----
 
@@ -1212,7 +1224,7 @@ class Overlay(private val svc: AgentService) {
     private companion object {
         const val PILL_H = 70f
         const val ANIM_MS = 240L
-        const val MIN_DWELL_MS = 280L
+        const val MIN_DWELL_MS = 120L
         const val CURSOR_W_DP = 40f
         const val CURSOR_ASPECT = 228f / 256f
         const val CURSOR_TIP_X = 0.0436f

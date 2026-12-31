@@ -5,10 +5,14 @@ import android.accessibilityservice.GestureDescription
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.app.SearchManager
+import android.media.AudioManager
 import android.graphics.Path
 import android.graphics.Rect
 import android.graphics.Region
 import android.net.Uri
+import android.provider.MediaStore
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
@@ -77,6 +81,12 @@ class Executor(private val svc: AgentService) {
         "navigate" -> Teleport.mapsSearch(svc, cmd.text ?: "", navigate = true)
         "yt_home" -> Teleport.openYoutube(svc)
         "yt" -> Teleport.youtubeSearch(svc, cmd.text ?: "")
+        "yt_play" -> youtubePlay(cmd.text ?: "")
+        "yt_pause" -> Teleport.controlActiveMedia(svc, play = false, targetPackage = "com.google.android.youtube")
+        "yt_resume" -> Teleport.controlActiveMedia(svc, play = true, targetPackage = "com.google.android.youtube")
+        "yt_stop" -> Teleport.stopActiveMedia(svc, targetPackage = "com.google.android.youtube")
+        "yt_fullscreen" -> youtubeFullscreen()
+        "spotify" -> spotifyPlay(cmd.text ?: "")
         "playstore" -> Teleport.playStoreSearch(svc, cmd.text ?: "")
         "websearch" -> Teleport.webSearch(svc, cmd.text ?: "")
         "whatsapp" -> whatsapp(cmd.text ?: "", cmd.word ?: "")
@@ -89,6 +99,7 @@ class Executor(private val svc: AgentService) {
         "list_apps" -> Outcome(true, svc.apps.formatListResponse(cmd.text.orEmpty(), limit = 25))
         "timer" -> Teleport.setTimer(svc, cmd.nums.firstOrNull() ?: 60, cmd.text)
         "alarm" -> Teleport.setAlarm(svc, cmd.nums.getOrNull(0) ?: 7, cmd.nums.getOrNull(1) ?: 0, cmd.text)
+        "diagram" -> openDiagram(cmd.text ?: "")
         "url" -> runCatching {
             svc.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(cmd.text)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             Outcome(true, "opened link")
@@ -119,6 +130,12 @@ class Executor(private val svc: AgentService) {
         "navigate" -> Teleport.mapsSearch(svc, cmd.text ?: "", navigate = true)
         "yt_home" -> Teleport.openYoutube(svc)
         "yt" -> Teleport.youtubeSearch(svc, cmd.text ?: "")
+        "yt_play" -> youtubePlay(cmd.text ?: "")
+        "yt_pause" -> Teleport.controlActiveMedia(svc, play = false, targetPackage = "com.google.android.youtube")
+        "yt_resume" -> Teleport.controlActiveMedia(svc, play = true, targetPackage = "com.google.android.youtube")
+        "yt_stop" -> Teleport.stopActiveMedia(svc, targetPackage = "com.google.android.youtube")
+        "yt_fullscreen" -> youtubeFullscreen()
+        "spotify" -> spotifyPlay(cmd.text ?: "")
         "playstore" -> Teleport.playStoreSearch(svc, cmd.text ?: "")
         "websearch" -> Teleport.webSearch(svc, cmd.text ?: "")
         "sms" -> Teleport.smsDraft(svc, cmd.text ?: "", cmd.word ?: "")
@@ -128,6 +145,7 @@ class Executor(private val svc: AgentService) {
         "volume" -> Teleport.adjustVolume(svc, cmd.text ?: cmd.word ?: "")
         "timer" -> Teleport.setTimer(svc, cmd.nums.firstOrNull() ?: 60, cmd.text)
         "alarm" -> Teleport.setAlarm(svc, cmd.nums.getOrNull(0) ?: 7, cmd.nums.getOrNull(1) ?: 0, cmd.text)
+        "diagram" -> openDiagram(cmd.text ?: "")
         "url" -> runCatching {
             svc.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(cmd.text)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             Outcome(true, "opened link")
@@ -141,6 +159,364 @@ class Executor(private val svc: AgentService) {
         else -> null
     }
 
+    /**
+     * Spotify voice playback fast path:
+     * 1. Try Android's standard play-from-search intent targeted only to Spotify.
+     * 2. Fall back to Spotify's native search URI.
+     * 3. If Spotify only shows results, select the first actionable row under Songs.
+     * 4. Confirm active audio before reporting success.
+     */
+    private suspend fun spotifyPlay(rawQuery: String): Outcome {
+        val query = rawQuery.trim()
+        if (query.isEmpty()) return Outcome(false, "Spotify command needs a song or artist name.")
+
+        val spotifyPackage = "com.spotify.music"
+        val installed = runCatching {
+            svc.packageManager.getPackageInfo(spotifyPackage, 0)
+        }.isSuccess
+        if (!installed) return Outcome(false, "Spotify is not installed on this phone.")
+
+        val audio = svc.getSystemService(AudioManager::class.java)
+        val musicWasActive = runCatching { audio?.isMusicActive == true }.getOrDefault(false)
+        val spotifyWasForeground = svc.rootInActiveWindow?.packageName?.toString() == spotifyPackage
+        val queryCore = Words.norm(query).removeSuffix(" songs").removeSuffix(" song").trim()
+        val preopenedScreen = if (spotifyWasForeground) svc.screen.tree(forceFresh = true) else null
+        val preopenedQueryMatches = preopenedScreen?.elements?.any { element ->
+            if (!element.editable) false else {
+                val shown = Words.norm(element.value + " " + element.label)
+                queryCore.isNotEmpty() && queryCore.split(' ').all { token ->
+                    token.length < 3 || shown.contains(token)
+                }
+            }
+        } == true
+        val mediaSearch = Intent(MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH).apply {
+            setPackage(spotifyPackage)
+            putExtra(MediaStore.EXTRA_MEDIA_FOCUS, "vnd.android.cursor.item/*")
+            putExtra(SearchManager.QUERY, query)
+            putExtra(Intent.EXTRA_REFERRER, Uri.parse("android-app://${svc.packageName}"))
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        val launchedByMediaSearch = if (preopenedQueryMatches) false else runCatching {
+            if (svc.packageManager.resolveActivity(mediaSearch, PackageManager.MATCH_DEFAULT_ONLY) == null) {
+                false
+            } else {
+                svc.startActivity(mediaSearch)
+                true
+            }
+        }.getOrDefault(false)
+
+        suspend fun waitForSpotify(timeoutMs: Long): Boolean {
+            val deadline = SystemClock.uptimeMillis() + timeoutMs
+            while (SystemClock.uptimeMillis() < deadline) {
+                if (svc.rootInActiveWindow?.packageName?.toString() == spotifyPackage) return true
+                delay(45)
+            }
+            return svc.rootInActiveWindow?.packageName?.toString() == spotifyPackage
+        }
+
+        if (!waitForSpotify(if (launchedByMediaSearch) 2600L else 0L)) {
+            val deepLink = Teleport.openSpotifySearch(svc, query)
+            if (!deepLink.ok) return deepLink
+            if (!waitForSpotify(4200L)) {
+                return Outcome(false, "Spotify did not open. I have not marked the song as playing.")
+            }
+        }
+
+        svc.awaitIdle(quietMs = 160, maxMs = 900)
+        var obs = if (preopenedQueryMatches) preopenedScreen!! else svc.screen.tree(forceFresh = true)
+        if (obs.pkg != spotifyPackage) {
+            return Outcome(false, "Spotify is not the active app. Playback was not confirmed.")
+        }
+
+        fun rows(snapshot: Observation) = snapshot.elements.map { element ->
+            SpotifyUiRow(
+                id = element.id,
+                label = element.label,
+                role = element.role,
+                top = element.bounds.top,
+                bottom = element.bounds.bottom,
+                width = element.bounds.width(),
+                height = element.bounds.height(),
+                interactive = element.node.isClickable || clickable(element.node) != null,
+                editable = element.editable,
+            )
+        }
+        val audioActiveNow = runCatching { audio?.isMusicActive == true }.getOrDefault(false)
+        val spotifyPauseVisible = obs.elements.any {
+            Words.norm(it.label) in setOf("pause", "pause playback", "pause track", "pause song")
+        }
+        if (!musicWasActive && audioActiveNow && spotifyPauseVisible) {
+            return Outcome(true, "Spotify started playing $query.")
+        }
+
+        var targetId = SpotifyTrackSelector.firstSongRow(rows(obs), obs.width, obs.height)
+        // MEDIA_PLAY_FROM_SEARCH is not implemented by every Spotify build. If it only opens
+        // Spotify's home/search shell, switch to Spotify's own search deep link.
+        if (targetId == null && launchedByMediaSearch) {
+            val deepLink = Teleport.openSpotifySearch(svc, query)
+            if (!deepLink.ok) return deepLink
+            if (!waitForSpotify(1800L)) {
+                return Outcome(false, "Spotify search could not be opened; playback was not started.")
+            }
+            svc.awaitIdle(quietMs = 180, maxMs = 1000)
+            obs = svc.screen.tree(forceFresh = true)
+            if (obs.pkg == spotifyPackage && !musicWasActive &&
+                runCatching { audio?.isMusicActive == true }.getOrDefault(false)) {
+                return Outcome(true, "Spotify started playing $query.")
+            }
+            targetId = SpotifyTrackSelector.firstSongRow(rows(obs), obs.width, obs.height)
+        }
+        // Search results can arrive after the Spotify activity has opened; retry briefly without a full-screen capture.
+        for (attempt in 0 until 8) {
+            if (targetId != null) break
+            svc.awaitIdle(quietMs = 110, maxMs = 450)
+            delay(110)
+            obs = svc.screen.tree(forceFresh = true)
+            if (obs.pkg == spotifyPackage) {
+                targetId = SpotifyTrackSelector.firstSongRow(rows(obs), obs.width, obs.height)
+            }
+        }
+        val target = targetId?.let(obs::element)
+            ?: return Outcome(false, "Spotify search opened, but I could not identify a song row under Songs. Playback was not started.")
+        val beforeTapFingerprint = obs.fingerprint
+        val tap = pointer(Cmd("tap", ref = target.id, raw = "tap Spotify song row #${target.id}"), obs)
+        if (!tap.ok) return Outcome(false, "Spotify showed a song result, but I could not select it: ${tap.note}")
+
+        val playbackDeadline = SystemClock.uptimeMillis() + 6500L
+        var active = false
+        var screenChanged = false
+        var lastVerifyAt = 0L
+        while (SystemClock.uptimeMillis() < playbackDeadline) {
+            val now = SystemClock.uptimeMillis()
+            val packageNow = svc.rootInActiveWindow?.packageName?.toString()
+            val audioNow = runCatching { audio?.isMusicActive == true }.getOrDefault(false)
+            if (now - lastVerifyAt >= 300L) {
+                lastVerifyAt = now
+                val afterTap = svc.screen.tree(forceFresh = true)
+                screenChanged = afterTap.pkg == spotifyPackage && afterTap.fingerprint != beforeTapFingerprint
+            }
+            if (audioNow && packageNow == spotifyPackage && screenChanged) {
+                active = true
+                break
+            }
+            delay(120)
+        }
+        return if (active) {
+            Outcome(true, "Spotify is playing $query.")
+        } else {
+            Outcome(false, "I selected a Spotify song, but playback did not become active. I have not marked it as playing.")
+        }
+    }
+
+
+    /** YouTube voice playback: search, select a matching accessible result, and verify playback. */
+    private suspend fun youtubePlay(query: String): Outcome {
+        val clean = query.trim()
+        if (clean.isEmpty()) return Outcome(false, "YouTube command needs a video or song name.")
+        val youtubePackage = "com.google.android.youtube"
+        if (runCatching { svc.packageManager.getPackageInfo(youtubePackage, 0) }.isFailure) {
+            return Outcome(false, "YouTube is not installed on this phone.")
+        }
+        val search = Teleport.youtubeSearch(svc, clean)
+        if (!search.ok) return search
+        val openDeadline = SystemClock.uptimeMillis() + 4800L
+        while (SystemClock.uptimeMillis() < openDeadline &&
+            svc.rootInActiveWindow?.packageName?.toString() != youtubePackage) delay(90)
+        if (svc.rootInActiveWindow?.packageName?.toString() != youtubePackage) {
+            return Outcome(false, "YouTube search did not open in the YouTube app.")
+        }
+        svc.awaitIdle(quietMs = 160, maxMs = 900)
+        fun rows(snapshot: Observation) = snapshot.elements.map { e ->
+            YouTubeUiRow(
+                id = e.id, label = e.label, contentDescription = e.node.contentDescription?.toString().orEmpty(),
+                viewId = e.viewId, role = e.role, top = e.bounds.top, bottom = e.bounds.bottom,
+                width = e.bounds.width(), height = e.bounds.height(),
+                interactive = e.node.isClickable || clickable(e.node) != null,
+                enabled = e.node.isEnabled && e.node.isVisibleToUser,
+            )
+        }
+        var obs = svc.screen.tree(forceFresh = true)
+        var targetId = YouTubeVideoSelector.firstVideoRow(rows(obs), clean, obs.width, obs.height)
+        var attempts = 0
+        while (targetId == null && attempts++ < 12) {
+            delay(180)
+            obs = svc.screen.tree(forceFresh = true)
+            if (obs.pkg == youtubePackage) targetId = YouTubeVideoSelector.firstVideoRow(rows(obs), clean, obs.width, obs.height)
+        }
+        val target = targetId?.let(obs::element)
+            ?: return Outcome(false, "YouTube search opened, but no safe matching video result was exposed. I did not tap a random item.")
+        val before = obs.fingerprint
+        val tap = pointer(Cmd("tap", ref = target.id, raw = "semantic YouTube result click"), obs)
+        if (!tap.ok) return Outcome(false, "YouTube result could not be activated safely: ${tap.note}")
+        val deadline = SystemClock.uptimeMillis() + 14_000L
+        while (SystemClock.uptimeMillis() < deadline) {
+            val after = svc.screen.tree(forceFresh = true)
+            val audioActive = runCatching { svc.getSystemService(AudioManager::class.java)?.isMusicActive == true }.getOrDefault(false)
+            val labels = after.elements.map { Words.norm(it.label + " " + it.node.contentDescription?.toString().orEmpty()) }
+            val pauseVisible = labels.any { it in setOf("pause", "pause video", "pause playback") }
+            val skipVisible = labels.any { it in setOf("skip", "skip ad", "skip ads") }
+            if (after.pkg == youtubePackage && after.fingerprint != before && pauseVisible && audioActive && !skipVisible) {
+                val fullScreen = youtubeFullscreen()
+                return Outcome(
+                    true,
+                    if (fullScreen.ok) "YouTube is playing $clean in full screen."
+                    else "YouTube is playing $clean, but full screen was not enabled: ${fullScreen.note}"
+                )
+            }
+            delay(180)
+        }
+        return Outcome(false, "I selected the YouTube result, but active video playback was not confirmed. I have not marked it as playing.")
+    }
+
+    /** Click YouTube's own full-screen control through Accessibility, revealing hidden player controls when needed. */
+    private suspend fun youtubeFullscreen(): Outcome {
+        val youtubePackage = "com.google.android.youtube"
+        var root = svc.rootInActiveWindow
+            ?: return Outcome(false, "YouTube screen is not available to Accessibility.")
+        if (root.packageName?.toString() != youtubePackage) {
+            return Outcome(false, "Open a YouTube video first.")
+        }
+        val (beforeWidth, beforeHeight) = svc.screen.size()
+
+        fun findControl(screenRoot: AccessibilityNodeInfo): Pair<AccessibilityNodeInfo?, Boolean> {
+            val pending = ArrayList<AccessibilityNodeInfo>()
+            pending += screenRoot
+            var visited = 0
+            var button: AccessibilityNodeInfo? = null
+            var alreadyFullScreen = false
+            while (pending.isNotEmpty() && visited++ < 1600) {
+                val node = pending.removeAt(pending.lastIndex)
+                val label = Words.norm(
+                    node.text?.toString().orEmpty() + " " + node.contentDescription?.toString().orEmpty()
+                )
+                val id = node.viewIdResourceName.orEmpty().lowercase()
+                if (label.contains("exit full screen") || label.contains("exit fullscreen") ||
+                    id.contains("exit_fullscreen") || id.contains("exit-fullscreen")
+                ) alreadyFullScreen = true
+
+                val isFullScreenButton = !label.contains("exit") && (
+                    id.contains("fullscreen") || id.contains("full_screen") ||
+                        id.contains("expand_to_fullscreen") ||
+                        label.contains("full screen") || label.contains("fullscreen")
+                    )
+                if (isFullScreenButton && node.isVisibleToUser && node.isEnabled) {
+                    var target: AccessibilityNodeInfo? = node
+                    var depth = 0
+                    while (target != null && depth < 6 && !target.isClickable) {
+                        target = target.parent
+                        depth++
+                    }
+                    if (target != null && target.isClickable && target.isEnabled && target.isVisibleToUser) {
+                        button = target
+                        break
+                    }
+                }
+                for (i in 0 until node.childCount) {
+                    runCatching { node.getChild(i) }.getOrNull()?.let(pending::add)
+                }
+            }
+            return button to alreadyFullScreen
+        }
+
+        fun playerCenter(screenRoot: AccessibilityNodeInfo): Pair<Float, Float>? {
+            val (screenWidth, screenHeight) = svc.screen.size()
+            if (screenWidth <= 0 || screenHeight <= 0) return null
+            val pending = ArrayList<AccessibilityNodeInfo>()
+            pending += screenRoot
+            var visited = 0
+            var best: Rect? = null
+            var bestArea = 0L
+            while (pending.isNotEmpty() && visited++ < 1600) {
+                val node = pending.removeAt(pending.lastIndex)
+                val id = node.viewIdResourceName.orEmpty().lowercase()
+                val className = node.className?.toString().orEmpty().lowercase()
+                val isPlayerSurface = id.contains("player_view") || id.contains("watch_player") ||
+                    id.contains("player_surface") || id.contains("player_container") ||
+                    className.contains("surfaceview") || className.contains("textureview") ||
+                    className.contains("playerview")
+                if (isPlayerSurface && node.isVisibleToUser) {
+                    val bounds = Rect().also(node::getBoundsInScreen)
+                    if (bounds.intersect(0, 0, screenWidth, screenHeight)) {
+                        val area = bounds.width().toLong() * bounds.height().toLong()
+                        val largeEnough = bounds.width() >= screenWidth * 0.32f &&
+                            bounds.height() >= screenHeight * 0.16f &&
+                            area >= screenWidth.toLong() * screenHeight.toLong() / 10L
+                        if (largeEnough && area > bestArea) {
+                            best = Rect(bounds)
+                            bestArea = area
+                        }
+                    }
+                }
+                for (i in 0 until node.childCount) {
+                    runCatching { node.getChild(i) }.getOrNull()?.let(pending::add)
+                }
+            }
+            val bounds = best ?: return null
+            return bounds.exactCenterX() to bounds.exactCenterY()
+        }
+
+        var (button, alreadyFullScreen) = findControl(root)
+        if (alreadyFullScreen) return Outcome(true, "YouTube is already in full screen.")
+
+        // YouTube hides its player buttons after a short delay. A centre tap on the actual player
+        // surface reveals them without selecting an unrelated screen item.
+        if (button == null && svc.isDeviceInteractiveAndUnlocked()) {
+            val center = playerCenter(root)
+            if (center != null) {
+                val revealed = runCatching {
+                    stroke(center.first, center.second, center.first, center.second, 45L)
+                }.getOrDefault(false)
+                if (revealed) {
+                    delay(320L)
+                    root = svc.rootInActiveWindow
+                        ?: return Outcome(false, "YouTube closed the player before full screen could be enabled.")
+                    if (root.packageName?.toString() != youtubePackage) {
+                        return Outcome(false, "YouTube is no longer the foreground app.")
+                    }
+                    val found = findControl(root)
+                    button = found.first
+                    alreadyFullScreen = found.second
+                    if (alreadyFullScreen) return Outcome(true, "YouTube is already in full screen.")
+                }
+            }
+        }
+
+        val fullScreenButton = button
+            ?: return Outcome(false, "YouTube's full-screen control did not appear. Make sure a video is open and the player controls are visible.")
+        val clicked = runCatching {
+            fullScreenButton.refresh() && fullScreenButton.isEnabled && fullScreenButton.isVisibleToUser &&
+                fullScreenButton.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+        }.getOrDefault(false)
+        if (!clicked) return Outcome(false, "YouTube rejected the full-screen button action.")
+
+        delay(500L)
+        val after = svc.screen.tree(forceFresh = true)
+        val confirmed = after.pkg == youtubePackage && after.elements.any { element ->
+            val label = Words.norm(element.label + " " + element.node.contentDescription?.toString().orEmpty())
+            val id = element.viewId.lowercase()
+            label.contains("exit full screen") || label.contains("exit fullscreen") ||
+                id.contains("exit_fullscreen") || id.contains("exit-fullscreen")
+        }
+        val rotatedToLandscape = beforeWidth <= beforeHeight && after.width > after.height
+        return if (confirmed || (after.pkg == youtubePackage && rotatedToLandscape)) {
+            Outcome(true, "YouTube full screen enabled.")
+        } else {
+            Outcome(false, "The full-screen action was sent, but Android could not verify the screen change.")
+        }
+    }
+
+    private fun openDiagram(json: String): Outcome {
+        val spec = DiagramSpecParser.parse(json)
+            ?: return Outcome(false, "diagram data was invalid or contained no supported 3D objects")
+        return runCatching {
+            svc.startActivity(
+                Intent(svc, DiagramActivity::class.java)
+                    .putExtra(DiagramActivity.EXTRA_SCENE, json)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            )
+            Outcome(true, "opened 3D diagram: " + spec.title)
+        }.getOrElse { Outcome(false, "could not open the 3D diagram: " + (it.message ?: "activity launch failed")) }
+    }
     /** Screen point for a command: element #N, 0-1000 grid point, or named label ("Search", "Send"). */
     fun target(cmd: Cmd, obs: Observation): Pair<Float, Float>? {
         cmd.ref?.let { id ->
@@ -176,7 +552,30 @@ class Executor(private val svc: AgentService) {
         if (obs.sensitiveSystemDialog) return Outcome(false, "blocked over system permission/install dialog")
         if (!svc.isDeviceInteractiveAndUnlocked()) return Outcome(false, "screen is locked or off")
         val (x, y) = refreshPoint(cmd, obs) ?: return Outcome(false, "target missing, ambiguous, disabled or changed. Inspect the latest screen.")
-        // Zero-delay tap dispatch (Joyride pattern): cursor animates in parallel instead of stalling 60ms before every tap.
+        // Label / element clicks must use the view's accessibility action. Never tap the centre
+        // of a text label when that point may sit outside its actual clickable parent.
+        val semanticOnly = cmd.verb == "tap" && cmd.nums.isEmpty() && (cmd.ref != null || cmd.text != null)
+        if (cmd.verb == "tap") {
+            val target = when {
+                cmd.ref != null -> obs.element(cmd.ref)
+                cmd.text != null -> obs.findByLabel(cmd.text)
+                else -> null
+            }
+            val clickNode = target?.node?.let(::clickable) ?: target?.node
+            val clicked = clickNode?.let { node ->
+                runCatching {
+                    node.refresh() && node.isEnabled && node.isVisibleToUser &&
+                        node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+                }.getOrDefault(false)
+            } == true
+            if (clicked) {
+                lastGestureEnd = SystemClock.uptimeMillis()
+                return Outcome(true, "semantic tap done")
+            }
+            if (semanticOnly) return Outcome(false, "the item exposes no working accessibility click; no coordinate tap was attempted")
+        }
+        if (semanticOnly) return Outcome(false, "the item could not be safely activated")
+        // Coordinate gestures are reserved for commands that explicitly provide coordinates.
         svc.overlay.cursorTo(x, y, press = true)
         val gap = MIN_TAP_GAP_MS - (SystemClock.uptimeMillis() - lastGestureEnd)
         if (gap > 0) {
@@ -188,7 +587,6 @@ class Executor(private val svc: AgentService) {
             "double" -> doubleTap(x, y)
             else -> stroke(x, y, x, y, 45)
         }
-        if (ok) svc.overlay.ripple(x, y)
         return Outcome(ok, if (ok) "${cmd.verb} done" else "${cmd.verb} failed")
     }
 
@@ -599,7 +997,11 @@ class Executor(private val svc: AgentService) {
             return hints.any { n == it || n.startsWith("$it ") || n.contains("search") || n.contains("بحث") }
         }
         // 1. If an editable search field is already visible, replace & submit right away!
-        val existingField = obs.elements.firstOrNull { it.editable && (isSearchLabel(it.label) || obs.elements.count { e -> e.editable } == 1) }
+        val isMessagingApp = obs.pkg in setOf("com.whatsapp", "com.whatsapp.w4b")
+        val existingField = obs.elements.firstOrNull {
+            it.editable && (isSearchLabel(it.label) || it.viewId.contains("search", true) ||
+                (!isMessagingApp && obs.elements.count { e -> e.editable } == 1))
+        }
         if (existingField != null) {
             return type(Cmd("type_enter", ref = existingField.id, text = query, raw = "type_enter \"$query\" #${existingField.id}"), obs)
         }
@@ -608,10 +1010,15 @@ class Executor(private val svc: AgentService) {
             ?: return Outcome(false, "no Search button or search box found on current screen")
         val tapRes = pointer(Cmd("tap", ref = searchBtn.id, raw = "tap #${searchBtn.id}"), obs)
         if (!tapRes.ok) return tapRes
-        svc.awaitIdle(quietMs = 180, maxMs = 1000)
-        val fresh = svc.screen.tree()
-        val field = fresh.elements.firstOrNull { it.editable }
-            ?: return Outcome(false, "tapped \"${searchBtn.label}\" but no search input opened yet")
+        svc.awaitIdle(quietMs = 130, maxMs = 750)
+        val fresh = svc.screen.tree(forceFresh = true)
+        val field = if (fresh.pkg in setOf("com.whatsapp", "com.whatsapp.w4b")) {
+            fresh.elements.singleOrNull {
+                it.editable && (isSearchLabel(it.label) || it.viewId.contains("search", true))
+            }
+        } else {
+            fresh.elements.firstOrNull { it.editable }
+        } ?: return Outcome(false, "tapped \"${searchBtn.label}\" but a verified search input did not open. No text was entered.")
         return type(Cmd("type_enter", ref = field.id, text = query, raw = "type_enter \"$query\" #${field.id}"), fresh)
     }
 
@@ -709,66 +1116,124 @@ class Executor(private val svc: AgentService) {
         return Outcome(false, "timed out waiting ${timeoutMs}ms for \"$target\"")
     }
 
-    /** Direct WhatsApp chat by number (wa.me draft) or by contact name (open WhatsApp + search + draft without sending). */
+    /** Opens only an exact, re-verified messaging contact. Message content is left as a draft. */
     private suspend fun whatsapp(target: String, message: String): Outcome {
         val digits = target.filter { it.isDigit() }
         if (digits.length >= 7) return Teleport.whatsappNumber(svc, digits, message)
-        val searchRes = appSearch("WhatsApp", target)
-        if (!searchRes.ok || message.isBlank()) return searchRes
-        // Do not silently drop `message`: wait for search results, require a UNIQUE matching contact row,
-        // and type draft without sending (never guess when multiple contacts match!).
-        svc.awaitIdle(quietMs = 200, maxMs = 1100)
-        val resultsObs = svc.screen.tree(forceFresh = true)
-        val rowPool = resultsObs.elements.filter { el ->
-            !el.editable && "disabled" !in el.flags && resultsObs.gridY(el.bounds.centerY()) in 160..820 && el.label.isNotBlank()
+        return verifiedMessagingChat("WhatsApp", setOf("com.whatsapp", "com.whatsapp.w4b"), target, message)
+    }
+
+    private suspend fun verifiedMessagingChat(
+        appName: String,
+        supportedPackages: Set<String>,
+        target: String,
+        message: String,
+    ): Outcome {
+        if (target.isBlank()) return Outcome(false, "a contact name or phone number is required")
+        val component = svc.apps.find(appName)
+            ?: return Outcome(false, "$appName is not installed or its launcher entry is unavailable")
+        val expectedPackage = component.packageName
+        if (expectedPackage !in supportedPackages) {
+            return Outcome(false, "the installed $appName package could not be verified")
         }
-        when (val resolved = TargetResolver.resolve(
+        val before = svc.screen.tree(forceFresh = true)
+        val searchRes = if (before.pkg == expectedPackage) inAppSearch(target, before) else appSearch(appName, target)
+        if (!searchRes.ok) return searchRes
+        svc.awaitIdle(quietMs = 240, maxMs = 1400)
+
+        val resultsObs = svc.screen.tree(forceFresh = true)
+        if (resultsObs.pkg != expectedPackage) {
+            return Outcome(false, "$appName is not the active screen after search; no chat was opened.")
+        }
+        val queryNorm = Words.norm(target)
+        val queryVisible = resultsObs.elements.any { el ->
+            el.editable && Words.norm(el.value).contains(queryNorm)
+        }
+        if (!queryVisible) {
+            return Outcome(false, "$appName search did not visibly confirm the query \"$target\". No chat was tapped.")
+        }
+        val rowPool = resultsObs.elements.filter { el ->
+            !el.editable && el.role != "text" && "disabled" !in el.flags &&
+                resultsObs.gridY(el.bounds.centerY()) in 120..850 && isExactContactName(el.label, target)
+        }
+        val resolved = TargetResolver.resolve(
             query = target,
             candidates = rowPool,
             label = { it.label },
             enabled = { "disabled" !in it.flags },
             preferInteractive = { it.role != "text" },
-            allowSubstring = true,
-        )) {
-            is TargetResolution.Unique -> {
-                val contactRow = resolved.item
-                val tapOut = pointer(Cmd("tap", ref = contactRow.id, raw = "tap #${contactRow.id}"), resultsObs)
-                if (tapOut.ok) {
-                    svc.awaitIdle(quietMs = 200, maxMs = 1100)
-                    val chatObs = svc.screen.tree(forceFresh = true)
-                    val compose = chatObs.elements.firstOrNull { it.editable && "disabled" !in it.flags }
-                    if (compose != null) {
-                        val typed = type(Cmd("type", ref = compose.id, text = message, raw = "type \"$message\" #${compose.id}"), chatObs)
-                        if (typed.ok) {
-                            return Outcome(true, "opened WhatsApp chat with \"${contactRow.label}\" and typed draft \"${message.take(40)}\" (not sent yet)")
-                        }
-                    }
-                    return Outcome(false, "opened WhatsApp chat with \"${contactRow.label}\", but could not type \"${message.take(40)}\" — tap the message input and call `type`")
-                }
-            }
+            allowSubstring = false,
+        )
+        val contactRow = when (resolved) {
+            is TargetResolution.Unique -> resolved.item
             is TargetResolution.Ambiguous -> {
-                val choices = resolved.matches.take(5).joinToString(", ") { "#${it.id} \"${it.label}\"" }
-                return Outcome(false, "ambiguous WhatsApp contact \"$target\" — multiple matches: $choices. Ask the user or tap the exact #N contact, then type the draft.")
+                val choices = resolved.matches.take(5).joinToString(", ") { "\"${it.label}\"" }
+                return Outcome(false, "More than one exact $appName contact matches \"$target\": $choices. No chat was opened.")
             }
-            TargetResolution.NotFound -> {}
+            TargetResolution.NotFound ->
+                return Outcome(false, "No exact $appName result matched \"$target\". I did not open a similar-looking chat.")
         }
-        return Outcome(false, "searched WhatsApp for \"$target\", but no unique matching contact appeared — inspect the screen, tap the right contact, then run `type`")
+        val tapOut = pointer(Cmd("tap", ref = contactRow.id, raw = "tap #${contactRow.id}"), resultsObs)
+        if (!tapOut.ok) return tapOut
+        svc.awaitIdle(quietMs = 240, maxMs = 1500)
+        val chatObs = svc.screen.tree(forceFresh = true)
+        if (chatObs.pkg != expectedPackage) {
+            return Outcome(false, "$appName left the expected app after selecting \"${contactRow.label}\". No message was typed.")
+        }
+        val headerMatches = chatObs.elements.any { el ->
+            !el.editable && isExactContactHeader(el.label, target)
+        }
+        if (!headerMatches) {
+            svc.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+            return Outcome(false, "The opened $appName chat header could not be verified as \"$target\". I went back without typing or sending anything.")
+        }
+        if (message.isBlank()) {
+            return Outcome(true, "verified and opened the $appName chat with \"${contactRow.label}\".")
+        }
+        val messageFields = chatObs.elements.filter { el ->
+            el.editable && "disabled" !in el.flags &&
+                (Words.norm(el.label).contains("message") || el.viewId.contains("message", true) ||
+                    el.viewId.contains("chat_message_edit_text", true))
+        }
+        val compose = messageFields.singleOrNull() ?: run {
+            if (messageFields.isNotEmpty()) {
+                return Outcome(false, "Verified the $appName chat, but its message box was not uniquely identified. Nothing was typed.")
+            }
+            chatObs.elements.singleOrNull {
+                it.editable && "disabled" !in it.flags
+            } ?: return Outcome(false, "Verified the $appName chat, but its message box was not uniquely identified. Nothing was typed.")
+        }
+        val typed = type(Cmd("type", ref = compose.id, text = message, raw = "type draft #${compose.id}"), chatObs)
+        return if (typed.ok) {
+            Outcome(true, "verified the $appName chat with \"${contactRow.label}\" and typed the message as a draft. It was not sent.")
+        } else {
+            Outcome(false, "Verified the $appName chat with \"${contactRow.label}\", but the draft could not be typed: ${typed.note}")
+        }
     }
 
+    private fun isExactContactHeader(label: String, target: String): Boolean =
+        isExactContactName(label, target)
+
+    /** Permits only known WhatsApp status suffixes, never another person's longer name. */
+    private fun isExactContactName(label: String, target: String): Boolean {
+        val actual = Words.norm(label).trim()
+        val expected = Words.norm(target).trim()
+        if (actual == expected) return true
+        val suffix = actual.removePrefix("$expected ").takeIf { actual.startsWith("$expected ") } ?: return false
+        val allowedStatus = listOf(
+            "online", "last seen", "last seen recently", "typing", "recording", "business account", "bot",
+            "tap here for contact info", "view profile"
+        )
+        return allowedStatus.any { suffix == it || suffix.startsWith("$it ") }
+    }
     /**
      * Fast voice routes for JARVIS-native tools. Specific names avoid stealing the user's
      * normal "open Camera" or "open Files" requests, which should still launch their apps.
      */
     private fun openBuiltInTool(rawName: String): Outcome? {
         val tool = JarvisBuiltInToolRouter.match(rawName) ?: return null
-        val destination = when (tool) {
-            JarvisBuiltInTool.CAMERA_VISION -> CameraVisionActivity::class.java
-            JarvisBuiltInTool.FILE_HUB -> FileHubActivity::class.java
-        }
-        val label = when (tool) {
-            JarvisBuiltInTool.CAMERA_VISION -> "Live Camera"
-            JarvisBuiltInTool.FILE_HUB -> "File Hub"
-        }
+        val destination = CameraVisionActivity::class.java
+        val label = "Live Camera"
         return runCatching {
             svc.startActivity(Intent(svc, destination).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             Outcome(true, "opened $label")
@@ -798,48 +1263,122 @@ class Executor(private val svc: AgentService) {
         val match = fresh.findByLabel(thenTapLabel)
             ?: return Outcome(false, "opened ${component.packageName}, no unique enabled target")
         val cmd = Cmd("tap", ref = match.id, raw = "tap #${match.id}")
-        if (!svc.prefs.yoloMode && Safety.risk(cmd, fresh, svc) != null) return Outcome(false, "request the tap separately for confirmation")
+        if (Safety.risk(cmd, fresh, svc) != null) return Outcome(false, "sensitive target requires the main JARVIS approval flow; no tap was performed")
         val tapRes = pointer(cmd, fresh)
         return Outcome(tapRes.ok, "opened ${component.packageName}, ${tapRes.note}")
     }
 
-    /** Closes the foreground app via Recents swipe-up, then returns home. */
+    /** Dismisses the current app's Recents card and verifies that the list changed. */
     suspend fun closeCurrentApp(): Outcome {
         if (!svc.performGlobalAction(AccessibilityService.GLOBAL_ACTION_RECENTS)) {
             return Outcome(false, "could not open recent apps")
         }
-        delay(440)
+        delay(520)
+        val before = svc.screen.tree(forceFresh = true)
+        val noRecent = before.elements.any { Words.norm(it.label).contains("no recent apps") ||
+            Words.norm(it.label).contains("no recent items") }
+        if (noRecent) {
+            svc.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
+            return Outcome(true, "there was no previous app to close")
+        }
         val (w, h) = svc.screen.size()
-        swipe(w * 0.50f, h * 0.62f, w * 0.50f, h * 0.14f, 220)
-        delay(280)
+        val swiped = swipe(w * 0.50f, h * 0.68f, w * 0.50f, h * 0.12f, 260)
+        if (!swiped) {
+            svc.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
+            return Outcome(false, "the previous-app swipe was not accepted")
+        }
+        delay(400)
+        val after = svc.screen.tree(forceFresh = true)
+        val changed = before.fingerprint != after.fingerprint
         svc.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
-        return Outcome(true, "closed foreground app")
+        return if (changed) Outcome(true, "dismissed the previous app card")
+        else Outcome(false, "the previous-app card did not change; swipe could not be verified")
     }
 
-    /** Closes all recent apps via the OEM Clear All button (or swipes up cards), then returns home. */
+    /** Closes recent-app cards using the OEM Clear All control or verified card swipes. */
     suspend fun closeAllApps(): Outcome {
         if (!svc.performGlobalAction(AccessibilityService.GLOBAL_ACTION_RECENTS)) {
             return Outcome(false, "could not open recent apps")
         }
-        delay(480)
-        val obs = svc.screen.tree()
-        val clearHints = listOf("clear all", "close all", "dismiss all", "مسح الكل", "إغلاق الكل", "اغلاق الكل")
-        val clearBtn = obs.elements.firstOrNull { el ->
-            val n = Words.norm(el.label)
-            clearHints.any { n == it || n.contains(it) }
-        }
-        if (clearBtn != null) {
-            pointer(Cmd("tap", ref = clearBtn.id, raw = "tap #${clearBtn.id}"), obs)
-            delay(320)
-        } else {
-            val (w, h) = svc.screen.size()
-            repeat(4) {
-                swipe(w * 0.50f, h * 0.62f, w * 0.50f, h * 0.14f, 200)
-                delay(240)
+        delay(650)
+        val clearHints = listOf(
+            "clear all", "close all", "dismiss all", "remove all", "clear all apps",
+            "close all apps", "clear recent apps", "close recent apps",
+            "مسح الكل", "إغلاق الكل", "اغلاق الكل", "إغلاق التطبيقات", "اغلاق التطبيقات",
+            "அனைத்தையும் அழி", "அனைத்தையும் மூடு", "எல்லாவற்றையும் மூடு"
+        )
+        val emptyHints = listOf("no recent apps", "no recent items", "no apps", "recent apps is empty")
+        fun clearButton(obs: Observation): Element? = obs.elements.firstOrNull { el ->
+            val n = Words.norm(listOf(el.label, el.value).filter { it.isNotBlank() }.joinToString(" "))
+            "disabled" !in el.flags && clearHints.any { hint ->
+                n == Words.norm(hint) || n.contains(Words.norm(hint))
             }
         }
-        svc.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
-        return Outcome(true, "closed recent apps")
+        fun hasNoRecentApps(obs: Observation): Boolean = obs.elements.any { el ->
+            val n = Words.norm(el.label)
+            emptyHints.any { n.contains(Words.norm(it)) }
+        }
+
+        var obs = svc.screen.tree(forceFresh = true)
+        if (obs.sensitiveSystemDialog) return Outcome(false, "recent apps is blocked by a system dialog")
+        if (hasNoRecentApps(obs)) {
+            svc.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
+            return Outcome(true, "there were no recent apps to clear")
+        }
+
+        var buttonTapped = false
+        for (attempt in 0 until 3) {
+            val button = clearButton(obs) ?: break
+            val tap = pointer(Cmd("tap", ref = button.id, raw = "tap #${button.id}"), obs)
+            if (!tap.ok) {
+                obs = svc.screen.tree(forceFresh = true)
+                continue
+            }
+            buttonTapped = true
+            delay(450)
+            obs = svc.screen.tree(forceFresh = true)
+            if (hasNoRecentApps(obs) || clearButton(obs) == null) {
+                svc.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
+                return Outcome(true, "tapped Clear All; the control disappeared from Recents")
+            }
+        }
+
+        // Some OEM launchers expose an unlabeled Clear All control. Swipe cards away individually.
+        val (w, h) = svc.screen.size()
+        var movedCards = 0
+        var unchanged = 0
+        var previousFingerprint = obs.fingerprint
+        for (attempt in 0 until 10) {
+            if (!swipe(w * 0.50f, h * 0.68f, w * 0.50f, h * 0.12f, 260)) break
+            delay(400)
+            val fresh = svc.screen.tree(forceFresh = true)
+            if (hasNoRecentApps(fresh)) {
+                svc.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
+                return Outcome(true, "dismissed recent apps; empty Recents state verified")
+            }
+            if (fresh.fingerprint != previousFingerprint) {
+                movedCards++
+                unchanged = 0
+            } else {
+                unchanged++
+            }
+            previousFingerprint = fresh.fingerprint
+            obs = fresh
+            if (unchanged >= 2) break
+        }
+        val homeOk = svc.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
+        return when {
+            buttonTapped && movedCards > 0 && clearButton(obs) == null ->
+                Outcome(true, "Clear All was tapped and Recents changed")
+            buttonTapped ->
+                Outcome(false, "Clear All tap was sent, but I could not verify that all recent apps were cleared")
+            movedCards > 0 && clearButton(obs) == null ->
+                Outcome(true, "dismissed recent-app cards; verified ${movedCards} screen changes")
+            movedCards > 0 ->
+                Outcome(false, "some recent-app cards changed, but the Clear All control is still visible")
+            !homeOk -> Outcome(false, "could not return home after opening recent apps")
+            else -> Outcome(false, "recent-app cards did not change; no accessible Clear All control was found")
+        }
     }
 
     /** Opens two installed apps side-by-side in Android split-screen mode. */
@@ -904,8 +1443,7 @@ class Executor(private val svc: AgentService) {
                 val y = (gesture.y.toFloat() * (h - 1)).coerceIn(1f, h - 2f)
                 svc.overlay.cursorTo(x, y, press = true)
                 val ok = stroke(x, y, x, y, 45)
-                if (ok) svc.overlay.ripple(x, y)
-                ok
+                        ok
             }
             is SkydiveGesture.Drag -> if (gesture.via.isNotEmpty()) {
                 val points = listOf(SkydivePoint(gesture.x1, gesture.y1)) + gesture.via + SkydivePoint(gesture.x2, gesture.y2)

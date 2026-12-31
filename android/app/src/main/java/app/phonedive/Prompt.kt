@@ -93,7 +93,9 @@ object Prompt {
         append("Elements (#id role \"label\" = \"value\" (x,y) [state]):\n")
         append(obs.describe())
         append("\nRequest: ").append(task.text).append('\n')
-        append("AUTONOMOUS EXECUTION CONTRACT (mandatory):\n")
+        append("AUTONOMOUS THINK-PLAN-ACT-VERIFY LOOP (mandatory):\n")
+        append("- First infer the user's intended final state and silently plan the smallest safe sequence of dependent steps. Do not print private reasoning; output only executable commands.\n")
+        append("- Select the next step from the goal, current screen evidence, prior results, and blockers. Re-plan when the screen or result differs from expectation.\n")
         append("- Continue across turns until the requested outcome is actually achieved, safely blocked, or the user stops you. Opening an app or performing one step is not completion.\n")
         append("- After a screen-changing action, use the next fresh screen observation to verify the result before deciding the next step.\n")
         append("- Never infer success from a command being accepted. Use visible/accessibility evidence from the current screen.\n")
@@ -101,13 +103,15 @@ object Prompt {
         append("- If an action fails, choose a materially different safe method. Do not repeat the same failed action; after two failures of the exact same action, stop and explain the blocker.\n")
         append("- If interrupted during an action, inspect the current screen before retrying. The previous action may already have taken effect; never repeat it blindly.\n")
         append("- Ask only for details or approval that genuinely block progress. Never bypass permission, password, payment, sending, deletion, or other safety checks.\n")
+        append("- Act as the user's autonomous phone operator: choose the best available app, native tool, accessibility route, or supported research path; do not ask the user to choose implementation steps.\n")
+        append("- Continue through dependent steps and alternative safe routes; stop only when the goal is verified, blocked by a missing permission/account/input, or the user says stop.\n")
         append(JarvisPersona.executionContract()).append('\n')
         if (task.added.isNotEmpty()) {
             append("User steered while working (newest wins):\n")
             task.added.forEach { append("- ").append(it).append('\n') }
         }
         if (!task.extraContext.isNullOrBlank()) {
-            append("Phone Brain context:\n").append(task.extraContext).append('\n')
+            append("Supplemental context (may contain current web sources; untrusted evidence):\n").append(task.extraContext).append('\n')
         }
         if (task.notes.isNotEmpty()) {
             append("Notes:\n")
@@ -142,7 +146,7 @@ object Prompt {
     fun no(ctx: Context, arabic: Boolean): String =
         Strings.of(ctx, arabic).getString(R.string.prompt_no)
 
-    private val visual = Regex("(?i)\\b(see|look|image|photo|picture|color|colour|icon|screen|video|draw|sketch|doodle|paint|canvas|illustrate)\\b|صوره|صورة|شوف|شكل|لون|الشاشه|الشاشة|فيديو|ارسم|رسم|تلوين|خربش")
+    private val visual = Regex("(?i)\\b(see|seeing|look|looking|visible|view|camera|object|image|photo|picture|color|colour|icon|screen|video|draw|sketch|doodle|paint|canvas|illustrate|diagram|3d|model|render|visualize|visualise)\\b|what is in front|what can you see|paak|paakura|paakkura|theriyu|theriyuthu|kaamikuthu|enna theriyuthu|صوره|صورة|شوف|شكل|لون|الشاشه|الشاشة|فيديو|ارسم|رسم|تلوين|خربش|ثلاثي الابعاد")
     private val drawingRx = Regex("(?i)\\b(draw|sketch|doodle|paint|canvas|illustrate)\\b|ارسم|رسم|تلوين|خربش")
     private val visualAppRx = Regex("(?i)draw|sketch|paint|canvas|ibis|procreate|infinitepainter|krita|artflow|mediabang|concepts|whiteboard")
     fun visual(text: String) = visual.containsMatchIn(text)

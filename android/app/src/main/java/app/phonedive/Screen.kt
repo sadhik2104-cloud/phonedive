@@ -683,6 +683,13 @@ sealed interface ExecutionHealthVerdict {
 }
 
 object ExecutionHealthGate {
+    /**
+     * A missing rootInActiveWindow is not proof that capture/control is unavailable.
+     * Some apps expose their root only through windows, while others still permit screenshots
+     * or direct app-launch commands. Attempt the real operation and report its concrete result.
+     */
+    fun canAttemptScreenAccess(accessibilityConnected: Boolean): Boolean = accessibilityConnected
+
     fun check(
         screenReady: Boolean,
         inputReady: Boolean,

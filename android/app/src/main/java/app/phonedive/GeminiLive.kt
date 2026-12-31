@@ -32,6 +32,7 @@ import okio.ByteString
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.sqrt
 
@@ -65,6 +66,8 @@ class GeminiLiveClient(
     private val conversationContext: () -> String,
     /** A turn has new content. The same turn can arrive more than one time while it grows. */
     private val onTurnRecorded: (ConversationTurn) -> Unit,
+    /** Called with a complete side-question spoken while a phone tool is still running. */
+    private val onUserTurnEnded: (String) -> Unit = {},
 ) : LiveSession {
     private val recorder = LiveTurnRecorder()
     private fun recordTurn() { recorder.turn(lastObservedTree?.app.orEmpty())?.let(onTurnRecorded) }
@@ -112,12 +115,39 @@ class GeminiLiveClient(
     private var userLogged = ""
     // True from a phone action until the next sentence of the user. The app then plays no voice and shows no answer card.
     @Volatile private var actionMode = false
+    @Volatile private var locallyHandledCommandTurn = false
     private var freshUtterance = false
     @Volatile private var confirmBox: CompletableDeferred<Boolean>? = null
     @Volatile private var confirmShownAt = 0L
     @Volatile private var confirmHeardStart = false
     private val cancelledToolCallIds = java.util.Collections.synchronizedSet(HashSet<String>())
     @Volatile private var activeToolCallId: String? = null
+    @Volatile private var sideQuestionDuringTool = false
+    @Volatile private var sideQuestionDelivered = false
+    private val sideUtterance = StringBuilder()
+    private var sideQuestionEnd: Runnable? = null
+
+    /** Debounces streaming transcription so the separate planner receives one complete utterance. */
+    private fun scheduleSideQuestion() {
+        if (!sideQuestionDuringTool || toolsRunning == 0 || confirmBox != null || sideQuestionDelivered) return
+        sideQuestionEnd?.let(main::removeCallbacks)
+        val callback = Runnable {
+            sideQuestionEnd = null
+            deliverSideQuestionIfNeeded()
+        }
+        sideQuestionEnd = callback
+        main.postDelayed(callback, 850L)
+    }
+
+    private fun deliverSideQuestionIfNeeded() {
+        if (!sideQuestionDuringTool || confirmBox != null || sideQuestionDelivered) return
+        val text = synchronized(sideUtterance) { sideUtterance.toString().trim() }
+        if (text.isNotBlank()) {
+            sideQuestionDelivered = true
+            L.i(TAG, "live: answering a side-question independently while phone action continues")
+            onUserTurnEnded(text)
+        }
+    }
 
     override fun start() {
         closed = false
@@ -210,6 +240,7 @@ class GeminiLiveClient(
         if (!force && obs.fingerprint == lastFrameFingerprint) return@withContext 0
         lastFrameAt = SystemClock.uptimeMillis()
         val b64 = svc.screen.captureClean(maxDim = 768, quality = 75, somFor = if (svc.prefs.setOfMarks && snapshot != null) obs else null)
+        if (b64 == null) L.w(TAG, "live: screenshot capture returned no frame; accessibility tree remains available")
         if (b64 != null && !closed && sourceSocket == sockId && svc.windowSerial == obs.windowSerial && (force || toolsRunning == 0)) {
             lastFrameFingerprint = obs.fingerprint
             send("{\"realtimeInput\":{\"video\":{\"mimeType\":\"image/jpeg\",\"data\":\"$b64\"}}}")
@@ -217,9 +248,17 @@ class GeminiLiveClient(
         } else 0
     }
 
+    override fun suppressCurrentTurnForLocalCommand() {
+        locallyHandledCommandTurn = true
+        actionMode = true
+        stopPlayback()
+    }
+
     override fun stopPlayback() {
+        MainActivity.interruptSpatialRealAvatar()
         playQueue.clear()
         playbackEndsAt = 0L
+        setOutputSpeaking(false)
         runCatching {
             audioTrack?.pause()
             audioTrack?.flush()
@@ -234,6 +273,8 @@ class GeminiLiveClient(
         recorderJob?.cancel()
         watchdogJob?.cancel()
         disconnect()
+        MainActivity.interruptSpatialRealAvatar()
+        setOutputSpeaking(false)
         playThread?.interrupt()
         playThread = null
         runCatching { audioTrack?.stop(); audioTrack?.release() }
@@ -327,7 +368,10 @@ class GeminiLiveClient(
     private val quietAudio = java.io.ByteArrayOutputStream()
 
     private fun buildSetupFrame(): String {
-        val behavior = if (reasoning == "MINIMAL") "BLOCKING" else "NON_BLOCKING"
+        // Run phone tools synchronously: a tool call must finish before Gemini continues the user turn.
+        // Gemini 4 Live Free Tier can stall with LOW + NON_BLOCKING and emit no toolCall at all.
+        val behavior = if (model == "gemini-4-live") "BLOCKING"
+            else if (reasoning == "MINIMAL") "BLOCKING" else "NON_BLOCKING"
         val sys = LivePrompt.systemInstruction(
             ModelPromptProfile.GEMINI_LIVE, svc.prefs.quietAfterActions, svc.prefs.languageMode, svc.prefs.yoloMode,
             svc.prefs.responseStyle, svc.prefs.responseLength, (svc.prefs.voiceSpeed * 100f).toInt()
@@ -354,6 +398,11 @@ class GeminiLiveClient(
                 .put("behavior", behavior)
                 .put("parameters", JSONObject().put("type", "OBJECT").put("properties", JSONObject())))
             .put(JSONObject()
+                .put("name", "scan_qr")
+                .put("description", ModelPrompts.QR_SCAN_DESC)
+                .put("behavior", behavior)
+                .put("parameters", JSONObject().put("type", "OBJECT").put("properties", JSONObject())))
+            .put(JSONObject()
                 .put("name", "run_commands")
                 .put("description", LivePrompt.RUN_COMMANDS_DESC)
                 .put("behavior", behavior)
@@ -373,10 +422,10 @@ class GeminiLiveClient(
                     .put("required", JSONArray().put("source"))))
         ))
 
-        val silenceMs = svc.prefs.pauseMs.coerceIn(400, 1800)
+        val silenceMs = svc.prefs.pauseMs.coerceIn(250, 1200)
         val vad = JSONObject()
             .put("disabled", false)
-            .put("endOfSpeechSensitivity", "END_SENSITIVITY_LOW")
+            .put("endOfSpeechSensitivity", "END_SENSITIVITY_HIGH")
             .put("prefixPaddingMs", 300)
             .put("silenceDurationMs", silenceMs)
 
@@ -453,6 +502,11 @@ class GeminiLiveClient(
                     userSpeakingSince = now
                     // An answer to the confirm card is not a new request.
                     freshUtterance = confirmBox == null
+                    if (toolsRunning > 0 && confirmBox == null) {
+                        sideQuestionDuringTool = true
+                        sideQuestionDelivered = false
+                        synchronized(sideUtterance) { sideUtterance.setLength(0) }
+                    }
                     // A spoken answer counts only when the user starts to speak after the question is on the screen.
                     if (confirmBox != null && now - confirmShownAt > 500) {
                         confirmHeardStart = true
@@ -460,7 +514,10 @@ class GeminiLiveClient(
                         turnEnded = false
                         recorder.begin(isConfirmAnswer = true)
                     }
-                } else if (type == "ACTIVITY_END") userSpeaking = false
+                } else if (type == "ACTIVITY_END") {
+                    userSpeaking = false
+                    scheduleSideQuestion()
+                }
             }
             msg.optJSONObject("toolCallCancellation")?.let { cancel ->
                 val arr = cancel.optJSONArray("ids") ?: cancel.optJSONArray("functionIds")
@@ -470,7 +527,11 @@ class GeminiLiveClient(
                         val cid = arr.optString(i)
                         if (cid.isNotBlank()) {
                             ids += cid
-                            cancelledToolCallIds.add(cid)
+                            if (sideQuestionDuringTool && toolsRunning > 0) {
+                                L.i(TAG, "live: preserving active phone tool after user side-question ($cid)")
+                            } else {
+                                cancelledToolCallIds.add(cid)
+                            }
                         }
                     }
                     if (cancelledToolCallIds.size > 200) {
@@ -501,11 +562,28 @@ class GeminiLiveClient(
             if (sc.optBoolean("interrupted", false)) {
                 quietAudio.reset()
                 stopPlayback()
-                if (confirmBox == null) { intentRevision.incrementAndGet(); agentTurn.setLength(0) }
+                if (confirmBox == null && toolsRunning == 0) {
+                    intentRevision.incrementAndGet()
+                    agentTurn.setLength(0)
+                } else if (toolsRunning > 0) {
+                    // A user side-question must not cancel the phone action already in progress.
+                    L.i(TAG, "live: keeping phone tool execution active after spoken interruption")
+                }
             }
             sc.optJSONObject("inputTranscription")?.optStringOrNull("text")?.takeIf { it.isNotEmpty() }?.let { piece ->
                 lastActivityAt = now
-                if (freshUtterance) { freshUtterance = false; actionMode = false; quietAudio.reset() }
+                if (freshUtterance) {
+                    freshUtterance = false
+                    if (toolsRunning == 0) {
+                        actionMode = false
+                        locallyHandledCommandTurn = false
+                        quietAudio.reset()
+                    }
+                }
+                if (sideQuestionDuringTool && confirmBox == null) {
+                    synchronized(sideUtterance) { sideUtterance.append(piece) }
+                    scheduleSideQuestion()
+                }
                 if (turnEnded) {
                     userTurn.setLength(0)
                     turnEnded = false
@@ -563,6 +641,8 @@ class GeminiLiveClient(
                 quietAudio.reset()
                 agentTurn.setLength(0)
                 if (!finished) return
+                // Keep the end marker behind every queued PCM frame so the avatar gets one complete turn.
+                playQueue.offer(ByteArray(0))
                 modelBusy = false
                 turnEnded = true
                 recordTurn()
@@ -651,19 +731,27 @@ class GeminiLiveClient(
                         onState(AgentState.ACTING, name)
                         when (name) {
                             "read_screen" -> {
-                                val obs = svc.screen.tree()
-                                pushScreenNow(force = true, snapshot = obs)
+                                val obs = svc.screen.tree(forceFresh = true)
+                                val imageBytes = pushScreenNow(force = true, snapshot = obs)
                                 val sid = stampScreen(obs)
-                                "[Screen #$sid] App: ${obs.app} (${obs.pkg}), keyboard=${obs.keyboard}\n${obs.describe()}"
+                                val visualStatus = if (imageBytes > 0) {
+                                    "A fresh screenshot was attached."
+                                } else {
+                                    "Screenshot unavailable; use the fresh accessibility element table below. Do not claim the whole phone is inaccessible when this table contains controls."
+                                }
+                                "[Screen #$sid] App: ${obs.app} (${obs.pkg}), keyboard=${obs.keyboard}. $visualStatus\n${obs.describe()}"
                             }
                             "list_apps" -> svc.apps.formatListResponse(args.optString("query"), limit = 25)
                             "device_info" -> LocalTools.deviceSummary(svc, svc.screen.tree().app)
+                            "scan_qr" -> QrScreenScanner.describeScreenScan(QrScreenScanner.scanScreen(svc.screen))
                             "phone_brain" -> when (args.optString("source")) {
                                 "otp" -> PhoneBrain.latestOtp() ?: "No recent OTP found in notifications."
                                 "clipboard" -> PhoneBrain.readClipboard(svc)
                                 else -> PhoneBrain.formatNotifications(12)
                             }
-                            "run_commands" -> runCommands(args.optString("commands"), callId = id).also {
+                            "run_commands" -> if (locallyHandledCommandTurn) {
+                                "The Spotify request was already handled locally by the Android fast path. Do not repeat it or take another action."
+                            } else runCommands(args.optString("commands"), callId = id).also {
                                 recordTurn()
                             }
                             else -> "Unknown tool $name"
@@ -689,6 +777,10 @@ class GeminiLiveClient(
                 tools.decrementAndGet()
                 lastActivityAt = SystemClock.uptimeMillis()
                 if (toolsRunning == 0) {
+                    sideQuestionEnd?.let(main::removeCallbacks)
+                    sideQuestionEnd = null
+                    deliverSideQuestionIfNeeded()
+                    sideQuestionDuringTool = false
                     onState(if (modelBusy) AgentState.THINKING else if (micStreaming) AgentState.LISTENING else AgentState.IDLE, null)
                 }
             }
@@ -753,6 +845,12 @@ class GeminiLiveClient(
             val stepHealth = svc.checkExecutionHealth(voiceRequired = micStreaming)
             if (stepHealth is ExecutionHealthVerdict.Paused) {
                 log += "paused before ${cmd.raw}: ${stepHealth.reason}"
+                break
+            }
+            val builtIn = JarvisBuiltInToolRouter.match(cmd.raw)
+            if (builtIn != null) {
+                svc.openBuiltInTool(builtIn)
+                log += "${cmd.raw} -> opened JARVIS ${builtIn.name.lowercase().replace('_', ' ')}"
                 break
             }
             when (cmd.verb) {
@@ -880,12 +978,49 @@ class GeminiLiveClient(
         playThread = Thread({
             try {
                 while (!closed) {
-                    val bytes = playQueue.take()
-                    runCatching { track.write(bytes, 0, bytes.size) }
+                    val bytes = playQueue.poll(40, TimeUnit.MILLISECONDS)
+                    if (bytes == null) {
+                        if (outputSpeaking && SystemClock.uptimeMillis() >= playbackEndsAt + 100L) setOutputSpeaking(false)
+                        continue
+                    }
+                    if (bytes.isEmpty()) {
+                        MainActivity.endSpatialRealTurn()
+                        continue
+                    }
+                    setOutputSpeaking(true)
+                    svc.overlay.level(audioOutputLevel(bytes))
+                    if (!MainActivity.sendSpatialRealAudio(bytes)) {
+                        runCatching { track.write(bytes, 0, bytes.size) }
+                    }
                 }
             } catch (_: InterruptedException) {
             }
         }, "PhoneDive-LiveAudio").apply { start() }
+    }
+
+    @Volatile private var outputSpeaking = false
+
+    private fun setOutputSpeaking(value: Boolean) {
+        if (outputSpeaking == value) return
+        outputSpeaking = value
+        main.post {
+            if (value && closed) return@post
+            svc.overlay.voiceActivity(value)
+            if (!value) svc.overlay.level(0f)
+        }
+    }
+
+    private fun audioOutputLevel(bytes: ByteArray): Float {
+        var sum = 0.0
+        var count = 0
+        var i = 0
+        while (i + 1 < bytes.size) {
+            val sample = ((bytes[i + 1].toInt() shl 8) or (bytes[i].toInt() and 0xff)).toShort().toDouble()
+            sum += sample * sample
+            count++
+            i += 2
+        }
+        return if (count == 0) 0f else (sqrt(sum / count) / 1800.0).toFloat().coerceIn(0f, 1f)
     }
 
     private fun playPcm(bytes: ByteArray) {

@@ -49,6 +49,17 @@ struct ContentView: View {
     @State private var openRouterProbeOK: Bool?
     @State private var showKeyboardLayoutSheet = false
     @State private var otherLanguageCode = ""
+    @State private var personalMemoryDraft = ""
+    @State private var showSyncPasswordSheet = false
+    @State private var showSyncExporter = false
+    @State private var showSyncImporter = false
+    @State private var showSyncResult = false
+    @State private var showSyncImportConfirmation = false
+    @State private var syncDirection = "export"
+    @State private var syncPassphrase = ""
+    @State private var syncStatus = ""
+    @State private var syncExportDocument = PortableSyncDocument(data: Data())
+    @State private var pendingSyncPayload: PortableSyncPayload?
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduced
 
@@ -161,6 +172,53 @@ struct ContentView: View {
         }
         .sheet(isPresented: $showReplyInbox) {
             ReplyInboxSheet(agent: agent).environment(\.layoutDirection, direction)
+        }
+        .sheet(isPresented: $showSyncPasswordSheet) {
+            syncPasswordSheet.environment(\.layoutDirection, direction)
+        }
+        .fileExporter(
+            isPresented: $showSyncExporter,
+            document: syncExportDocument,
+            contentType: .data,
+            defaultFilename: "SADHIK-JARVIS-Sync.sjx"
+        ) { result in
+            switch result {
+            case .success:
+                syncStatus = "Encrypted sync file exported. Import it on the other device using the same passphrase."
+            case .failure(let error):
+                syncStatus = "Export failed: \(error.localizedDescription)"
+            }
+            showSyncResult = true
+        }
+        .fileImporter(isPresented: $showSyncImporter, allowedContentTypes: [.data], allowsMultipleSelection: false) { result in
+            do {
+                guard let url = try result.get().first else { throw PortableSyncBundle.BundleError.invalidPayload }
+                let scoped = url.startAccessingSecurityScopedResource()
+                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                let data = try Data(contentsOf: url)
+                pendingSyncPayload = try PortableSyncBundle.decrypt(data, passphrase: syncPassphrase)
+                showSyncImportConfirmation = true
+            } catch {
+                syncStatus = "Import failed: \(error.localizedDescription)"
+                showSyncResult = true
+            }
+        }
+        .confirmationDialog(
+            "Import encrypted JARVIS data?",
+            isPresented: $showSyncImportConfirmation,
+            titleVisibility: .visible
+        ) {
+            Button("Merge and import", role: .destructive) {
+                applyPendingSyncPayload()
+            }
+            Button("Cancel", role: .cancel) { pendingSyncPayload = nil }
+        } message: {
+            Text("Personal memory will be replaced. App notes will be merged. API keys, sign-in tokens and phone permissions are never imported.")
+        }
+        .alert("Encrypted sync", isPresented: $showSyncResult) {
+            Button("OK", role: .cancel) { }
+        } message: {
+            Text(syncStatus)
         }
     }
 
@@ -689,6 +747,85 @@ struct ContentView: View {
                 }
             )
         }
+    }
+
+    private var syncPasswordSheet: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    SecureField("Shared passphrase (10+ characters)", text: $syncPassphrase)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                } header: {
+                    Text(syncDirection == "export" ? "Encrypt this device's data" : "Decrypt the sync file")
+                } footer: {
+                    Text("Choose a strong passphrase and keep it private. The same passphrase is required on the other device. It is not saved by JARVIS.")
+                }
+            }
+            .navigationTitle("Encrypted Sync")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { showSyncPasswordSheet = false; syncPassphrase = "" }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Continue") { continueSyncWithPassphrase() }
+                        .disabled(syncPassphrase.count < 10)
+                }
+            }
+        }
+        .presentationDetents([.medium])
+    }
+
+    private func beginSync(direction: String) {
+        syncDirection = direction
+        syncPassphrase = ""
+        syncStatus = ""
+        showSyncPasswordSheet = true
+    }
+
+    private func continueSyncWithPassphrase() {
+        guard syncPassphrase.count >= 10 else { return }
+        if syncDirection == "export" {
+            do {
+                let payload = PortableSyncPayload(
+                    personalMemory: agent.prefs.personalMemory,
+                    appNotes: agent.memory.appNotes,
+                    languageMode: agent.prefs.languageMode,
+                    affectiveAdaptation: agent.prefs.affectiveAdaptationEnabled
+                )
+                syncExportDocument = PortableSyncDocument(
+                    data: try PortableSyncBundle.encrypt(payload, passphrase: syncPassphrase)
+                )
+                showSyncPasswordSheet = false
+                Task { @MainActor in
+                    await Task.yield()
+                    showSyncExporter = true
+                }
+            } catch {
+                syncStatus = "Could not encrypt sync data: \(error.localizedDescription)"
+                showSyncPasswordSheet = false
+                showSyncResult = true
+            }
+        } else {
+            showSyncPasswordSheet = false
+            Task { @MainActor in
+                await Task.yield()
+                showSyncImporter = true
+            }
+        }
+    }
+
+    private func applyPendingSyncPayload() {
+        guard let payload = pendingSyncPayload else { return }
+        agent.prefs.personalMemory = payload.personalMemory
+        agent.memory.importAppNotes(payload.appNotes)
+        agent.prefs.languageMode = payload.languageMode
+        agent.prefs.affectiveAdaptationEnabled = payload.affectiveAdaptation
+        pendingSyncPayload = nil
+        syncPassphrase = ""
+        syncStatus = "Encrypted sync imported. Personal memory updated and app notes merged."
+        showSyncResult = true
     }
 
     private var startupSection: some View {
@@ -1656,6 +1793,7 @@ struct ContentView: View {
     private var advancedSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             Button {
+                if !showAdvanced { personalMemoryDraft = agent.prefs.personalMemory }
                 withAnimation { showAdvanced.toggle() }
             } label: {
                 HStack {
@@ -1687,9 +1825,40 @@ struct ContentView: View {
                         Toggle(t("adv.macro"), isOn: $agent.prefs.macroReplayEnabled)
                         Toggle(t("adv.brain"), isOn: $agent.prefs.phoneBrainEnabled)
                         Toggle(t("adv.tunnel"), isOn: $agent.prefs.useEmbeddedTunnel)
+                        Toggle(
+                            "Adaptive response style",
+                            isOn: $agent.prefs.affectiveAdaptationEnabled
+                        )
+                        Text("Uses current text cues only. No face, voice-tone or biometric emotion analysis.")
+                            .font(.caption2)
+                            .foregroundStyle(textMuted)
                     }
                     .font(.subheadline)
                     .tint(accentBlue)
+                    .padding(16)
+                    .diveCard(radius: 22)
+
+                    // Long-term personal profile stored in iOS Keychain.
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("JARVIS PERSONAL MEMORY")
+                            .font(.subheadline.weight(.bold))
+                            .foregroundStyle(textPrimary)
+                        Text("Save stable preferences and background. This profile stays in Keychain and is included in a sync file only when you explicitly export one.")
+                            .font(.caption)
+                            .foregroundStyle(textMuted)
+                        TextEditor(text: $personalMemoryDraft)
+                            .frame(minHeight: 90)
+                            .scrollContentBackground(.hidden)
+                            .padding(8)
+                            .background(bgField, in: RoundedRectangle(cornerRadius: 12))
+                        Button("Save personal memory") {
+                            agent.prefs.personalMemory = String(personalMemoryDraft.prefix(1800))
+                        }
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 12).padding(.vertical, 9)
+                        .background(DivePalette.primaryGradient, in: RoundedRectangle(cornerRadius: 10))
+                    }
                     .padding(16)
                     .diveCard(radius: 22)
 
@@ -1717,6 +1886,34 @@ struct ContentView: View {
                                     Image(systemName: "trash").font(.caption).foregroundStyle(accentRed)
                                 }
                             }
+                        }
+                    }
+                    .padding(16)
+                    .diveCard(radius: 22)
+
+                    // Encrypted portable sync (manual, user-initiated; no cloud account required).
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("ENCRYPTED CROSS-DEVICE SYNC")
+                            .font(.subheadline.weight(.bold))
+                            .foregroundStyle(textPrimary)
+                        Text("Transfer personal memory, app notes and language/adaptive preferences between Android and iPhone. Use the same passphrase on both devices. API keys, sign-in tokens and device permissions are excluded.")
+                            .font(.caption)
+                            .foregroundStyle(textMuted)
+                            .fixedSize(horizontal: false, vertical: true)
+                        HStack(spacing: 10) {
+                            Button("Export encrypted bundle") { beginSync(direction: "export") }
+                                .font(.caption.weight(.bold))
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 12).padding(.vertical, 10)
+                                .background(DivePalette.primaryGradient, in: RoundedRectangle(cornerRadius: 10))
+                            Button("Import bundle") { beginSync(direction: "import") }
+                                .font(.caption.weight(.bold))
+                                .foregroundStyle(accentCyan)
+                                .padding(.horizontal, 12).padding(.vertical, 10)
+                                .background(bgField, in: RoundedRectangle(cornerRadius: 10))
+                        }
+                        if !syncStatus.isEmpty {
+                            Text(syncStatus).font(.caption2).foregroundStyle(textMuted)
                         }
                     }
                     .padding(16)

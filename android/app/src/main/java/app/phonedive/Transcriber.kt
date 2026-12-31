@@ -70,12 +70,8 @@ class SileroVad(private val context: Context) {
         return runCatching {
             val t0 = SystemClock.uptimeMillis()
             val e = OrtEnvironment.getEnvironment()
-            val opts = OrtSession.SessionOptions().apply {
-                setIntraOpNumThreads(1)
-                setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
-            }
             val bytes = context.assets.open("vad/silero_vad.onnx").use { it.readBytes() }
-            session = e.createSession(bytes, opts)
+            session = OnDeviceInference.createSession(e, bytes, "Silero VAD", intraOpThreads = 1)
             env = e
             L.i(TAG, "Silero VAD loaded in ${SystemClock.uptimeMillis() - t0} ms")
             true
@@ -506,13 +502,14 @@ class GeminiTranscriber(private val context: Context, private val prefs: Prefs, 
                             }
                         } else silenceFrames++
                         val silenceMs = silenceFrames * FRAME_MS
+                        val endpointMs = AdaptiveSpeechEndpoint.thresholdMs(pauseMs, partial)
                         if (!r.hold && !speechEndShown && silenceMs >= 400) {
                             speechEndShown = true
                             post(r) { cb.sttSpeechEnd() }
                         }
                         when {
                             r.endRequested -> endTurn(now, "push-to-talk released")
-                            !r.hold && silenceMs >= pauseMs -> endTurn(now, "silence $silenceMs ms")
+                            !r.hold && silenceMs >= endpointMs -> endTurn(now, "silence $silenceMs ms (endpoint $endpointMs ms)")
                             now - turnStartAt > MAX_TURN_MS -> endTurn(now, "maximum length")
                         }
                     }

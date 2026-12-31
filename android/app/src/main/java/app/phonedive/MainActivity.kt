@@ -1,6 +1,7 @@
 package app.phonedive
 
 import androidx.annotation.RequiresApi
+import androidx.browser.customtabs.CustomTabsIntent
 import java.util.Locale
 import android.Manifest
 import android.app.Activity
@@ -59,7 +60,6 @@ class MainActivity : Activity() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     private lateinit var skyDrawable: DiveSkyDrawable
-    private lateinit var heroCloud: DiveCloudView
     private lateinit var voiceFlowView: VoiceFlowView
     private lateinit var heroHeadline: TextView
     private lateinit var statusDot: View
@@ -73,10 +73,16 @@ class MainActivity : Activity() {
     private lateinit var dock: LinearLayout
     private lateinit var suggestionRow: LinearLayout
     private lateinit var privacyLine: TextView
+    private var quickInputField: EditText? = null
     private var practiceStarted = false
     private lateinit var setupBanner: LinearLayout
     private lateinit var updateBox: LinearLayout
     private lateinit var cockpitMain: LinearLayout
+    private lateinit var rootContainer: LinearLayout
+    private lateinit var shellFrame: LinearLayout
+    private lateinit var brandRow: LinearLayout
+    private lateinit var heroStage: LinearLayout
+    private var faceOnlyActive = false
     private var showKeyEntry = false
     private var pendingRequest: String? = null
     private var showMoreAi = false
@@ -118,6 +124,7 @@ class MainActivity : Activity() {
     private lateinit var advancedToggle: TextView
     private var showingSettings = false
     private var pendingStartAfterMicGrant = false
+    private var pendingBackgroundStart = false
     private var micBlocked = false
 
     private val d get() = resources.displayMetrics.density
@@ -155,6 +162,7 @@ class MainActivity : Activity() {
         chatGptAuth = ChatGptAuth(prefs)
         skydiveAuth = SkydiveAuth(prefs)
         showingSettings = savedInstanceState?.getBoolean(STATE_SHOWING_SETTINGS, false) ?: false
+        pendingRequest = intent?.getStringExtra(EXTRA_WAKE_COMMAND)?.takeIf { it.isNotBlank() }
 
         val isRtl = Strings.isRtl(prefs.appLanguage)
         window.decorView.layoutDirection = if (isRtl) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
@@ -168,6 +176,8 @@ class MainActivity : Activity() {
             setPadding(dp(20f), dp(48f), dp(20f), dp(36f))
         }
 
+        rootContainer = root
+
         // ---- Top Airy Header ----
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -175,7 +185,7 @@ class MainActivity : Activity() {
             clipChildren = false
             clipToPadding = false
         }
-        val brandRow = LinearLayout(this).apply {
+        brandRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
@@ -270,15 +280,14 @@ class MainActivity : Activity() {
         }
 
         // Airy Hero Stage (floating DiveCloud + Origami Glider + crisp headline + capsule CTA)
-        val heroStage = LinearLayout(this).apply {
+        heroStage = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
             clipChildren = false
             clipToPadding = false
             setPadding(0, dp(4f), 0, dp(4f))
         }
-        heroCloud = DiveCloudView(this)
-        heroStage.addView(heroCloud, LinearLayout.LayoutParams(dp(184f), dp(184f)).apply { bottomMargin = dp(2f) })
+        // Voice-only home: no avatar, face placeholder, or SpatialReal view.
         voiceFlowView = VoiceFlowView(this)
         heroStage.addView(voiceFlowView, LinearLayout.LayoutParams(-1, dp(58f)).apply { bottomMargin = dp(8f) })
 
@@ -305,22 +314,16 @@ class MainActivity : Activity() {
         heroStage.addView(startButton, LinearLayout.LayoutParams(-1, -2))
         cockpitMain.addView(heroStage, lp(bottom = 14))
 
-        // Native offline tools: private camera recognition and user-authorized file workspace.
-        val localToolsRow = LinearLayout(this).apply {
+        // Keep Live Camera available; web-search shortcut is intentionally omitted.
+        val cameraAction = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
         }
-        localToolsRow.addView(
+        cameraAction.addView(
             pillButton("LIVE CAMERA", accentBlue) { openLiveCamera() },
-            LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(6f) }
+            LinearLayout.LayoutParams(-1, -2)
         )
-        localToolsRow.addView(
-            pillButton("FILE HUB", accentGreen) {
-                startActivity(Intent(this@MainActivity, FileHubActivity::class.java))
-            },
-            LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(6f) }
-        )
-        cockpitMain.addView(localToolsRow, lp(bottom = 14))
+        cockpitMain.addView(cameraAction, lp(bottom = 14))
 
         // Actionable Coded Session Fault Card (PD-60..PD-65)
         faultCardBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
@@ -367,6 +370,7 @@ class MainActivity : Activity() {
             background = null
             setPaddingRelative(0, dp(9f), dp(8f), dp(9f))
         }
+        quickInputField = quickInput
         val runBtn = iconView(R.drawable.ic_send, Color.WHITE).apply {
             contentDescription = getString(R.string.btn_run)
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
@@ -377,7 +381,7 @@ class MainActivity : Activity() {
                 val t = quickInput.text.toString().trim()
                 if (t.isEmpty()) return@setOnClickListener
                 val svc = AgentService.instance ?: run {
-                    Toast.makeText(this@MainActivity, getString(R.string.toast_enable_controls_first), Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this@MainActivity, getString(R.string.toast_turn_on_controls_first), Toast.LENGTH_SHORT).show()
                     return@setOnClickListener
                 }
                 quickInput.setText("")
@@ -520,6 +524,17 @@ class MainActivity : Activity() {
         optAccessCard.addView(optionalPermList)
         settingsPage.addView(optAccessCard, lp(bottom = 18))
 
+        // ---- Live AI tools directory (Free / Open Source filters are maintained by Draqee) ----
+        settingsPage.addView(sectionLabel("FREE AI & TOOLS"), lp(bottom = 8))
+        val aiToolsCard = card()
+        aiToolsCard.addView(rowLabel("Draqee — AI Tools Directory"), lp(bottom = 6))
+        aiToolsCard.addView(
+            mutedText("Browse the live catalogue. Use the Free and Open Source filters to find tools you can try without a paid plan. Some services still require their own account or API key."),
+            lp(bottom = 10)
+        )
+        aiToolsCard.addView(pillButton("Browse AI tools", accentBlue) { openDraqeeTools() })
+        settingsPage.addView(aiToolsCard, lp(bottom = 18))
+
         // ---- Section 4: Routines & More ----
         advancedToggle = TextView(this).apply {
             text = getString(R.string.advanced_toggle_closed)
@@ -546,6 +561,11 @@ class MainActivity : Activity() {
         capCard.addView(switchRow(getString(R.string.cap_macro), prefs.macroReplayEnabled, getString(R.string.hint_macro)) { prefs.macroReplayEnabled = it })
         capCard.addView(switchRow(getString(R.string.cap_brain), prefs.phoneBrainEnabled, getString(R.string.hint_brain)) { prefs.phoneBrainEnabled = it })
         capCard.addView(switchRow(getString(R.string.cap_fast_capture), prefs.fastScreenCapture, getString(R.string.hint_fast_capture)) { prefs.fastScreenCapture = it })
+        capCard.addView(switchRow(
+            "Adaptive response style",
+            prefs.affectiveAdaptationEnabled,
+            "Adjusts wording to the current text request. No voice-tone, face or biometric emotion analysis."
+        ) { prefs.affectiveAdaptationEnabled = it })
 
         capCard.addView(setupLink(getString(R.string.test_repeat)) {
             setSettingsVisible(false, sync = false)
@@ -575,7 +595,7 @@ class MainActivity : Activity() {
             background = rounded(accentRed, 12f)
             setOnClickListener {
                 val svc = AgentService.instance ?: run {
-                    Toast.makeText(this@MainActivity, getString(R.string.toast_enable_controls_first), Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this@MainActivity, getString(R.string.toast_turn_on_controls_first), Toast.LENGTH_SHORT).show()
                     return@setOnClickListener
                 }
                 val name = macroName.text.toString().trim().ifEmpty { getString(R.string.routine_default_name, memory.allMacros().size + 1) }
@@ -622,6 +642,20 @@ class MainActivity : Activity() {
             mutedText("Save stable preferences and background here. Stored on this phone; sent to the selected AI provider only as context when you ask JARVIS for help."),
             lp(bottom = 8)
         )
+        profileCard.addView(switchRow(
+            "Remember conversations across sessions",
+            prefs.conversationMemoryEnabled,
+            "Keeps up to 300 interactions encrypted on this phone. JARVIS can retrieve relevant older context in new sessions. Turning this off clears conversation history; Personal Memory stays separate."
+        ) { enabled ->
+            prefs.conversationMemoryEnabled = enabled
+            if (!enabled) {
+                AgentService.instance?.agent?.clearConversationMemory()
+                    ?: run { prefs.savedConversationTurns = null }
+                Toast.makeText(this, "Conversation history cleared", Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(this, "Conversation memory enabled", Toast.LENGTH_SHORT).show()
+            }
+        }, lp(bottom = 8))
         val profileField = cleanInput("Example: Reply in simple Tamil + English. Keep answers direct and explain technical steps.", memory.personalMemory()).apply {
             isSingleLine = false
             setHorizontallyScrolling(false)
@@ -650,11 +684,12 @@ class MainActivity : Activity() {
             pillButton("Clear memory", accentRed) {
                 AlertDialog.Builder(this, dialogTheme)
                     .setTitle("Clear JARVIS personal memory?")
-                    .setMessage("This permanently clears the saved profile from this phone.")
+                    .setMessage("This permanently clears the saved profile and conversation history from this phone.")
                     .setNegativeButton("Cancel", null)
                     .setPositiveButton("Clear") { _, _ ->
                         memory.clearPersonalMemory()
                         AgentService.instance?.memory?.load()
+                        AgentService.instance?.agent?.clearConversationMemory()
                         profileField.setText("")
                         Toast.makeText(this, "JARVIS memory cleared", Toast.LENGTH_SHORT).show()
                     }
@@ -664,6 +699,18 @@ class MainActivity : Activity() {
         )
         profileCard.addView(profileActions)
         advancedBody.addView(profileCard)
+
+        // User-initiated encrypted cross-device transfer. No cloud account or background sync.
+        val syncCard = card()
+        syncCard.addView(rowLabel("ENCRYPTED CROSS-DEVICE SYNC"), lp(bottom = 6))
+        syncCard.addView(
+            mutedText("Transfer personal memory, app notes and response preferences between Android and iPhone with a shared passphrase. API keys, sign-in tokens and device permissions are excluded."),
+            lp(bottom = 8)
+        )
+        syncCard.addView(pillButton("Open encrypted sync", accentBlue) {
+            startActivity(Intent(this@MainActivity, SyncBundleActivity::class.java))
+        })
+        advancedBody.addView(syncCard, lp(top = 14))
 
         settingsPage.addView(advancedBody)
         settingsPage.addView(setupLink(getString(R.string.update_check, BuildConfig.VERSION_NAME)) { checkForUpdate(asked = true) }, lp(top = 14))
@@ -679,12 +726,14 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(Color.TRANSPARENT)
             addView(pageScroll, LinearLayout.LayoutParams(-1, 0, 1f))
-            addView(dock, LinearLayout.LayoutParams(-1, -2))
+            // Voice-only home: the bottom command/suggestion dock is intentionally not attached.
         }
+        shellFrame = frame
         frame.setOnApplyWindowInsetsListener { v, insets ->
             val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
             val keyboard = insets.getInsets(WindowInsets.Type.ime()).bottom
-            root.setPadding(dp(20f), dp(12f), dp(20f), dp(16f))
+            if (faceOnlyActive) root.setPadding(dp(4f), dp(4f), dp(4f), dp(4f))
+            else root.setPadding(dp(20f), dp(12f), dp(20f), dp(16f))
             v.setPadding(0, bars.top, 0, maxOf(bars.bottom, keyboard))
             insets
         }
@@ -732,6 +781,56 @@ class MainActivity : Activity() {
         } else {
             super.onBackPressed()
         }
+    }
+
+    /** Starts a user-requested continuous microphone session while this Activity is visible. */
+    private fun toggleBackgroundVoiceSession() {
+        val svc = AgentService.instance ?: run {
+            Toast.makeText(this, R.string.toast_turn_on_controls_first, Toast.LENGTH_LONG).show()
+            openAccessibilitySettings()
+            return
+        }
+        if (svc.sessionOn) {
+            if (prefs.micMode == "live") {
+                svc.endSession("background voice stopped")
+            } else {
+                prefs.micMode = "live"
+                svc.applySettings()
+                moveTaskToBack(true)
+            }
+            refresh()
+            return
+        }
+        if (!prefs.hasActiveCredentials) {
+            Toast.makeText(this, R.string.toast_connect_ai_first, Toast.LENGTH_LONG).show()
+            return
+        }
+
+        prefs.micMode = "live"
+        val missing = ArrayList<String>()
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            missing += Manifest.permission.RECORD_AUDIO
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            missing += Manifest.permission.POST_NOTIFICATIONS
+        }
+        if (missing.isNotEmpty()) {
+            pendingStartAfterMicGrant = true
+            pendingBackgroundStart = true
+            requestPermissions(missing.toTypedArray(), REQ_MIC_AND_START)
+            return
+        }
+        startBackgroundVoiceSession(svc)
+    }
+
+    private fun startBackgroundVoiceSession(svc: AgentService) {
+        prefs.micMode = "live"
+        svc.startSession(listenNow = true)
+        moveTaskToBack(true)
+        Toast.makeText(this, R.string.toast_background_voice_started, Toast.LENGTH_LONG).show()
+        refresh()
     }
 
     private fun handleStartOrStopTap() {
@@ -841,12 +940,16 @@ class MainActivity : Activity() {
         }
         if (requestCode == REQ_MIC_AND_START && pendingStartAfterMicGrant) {
             pendingStartAfterMicGrant = false
+            val startBackground = pendingBackgroundStart
+            pendingBackgroundStart = false
             val granted = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
             if (!granted) { refresh(); return }
             AgentService.instance?.let { svc ->
-                launchSessionWithOptionalProjection(svc, prefs.micMode != "type")
+                if (startBackground) startBackgroundVoiceSession(svc)
+                else launchSessionWithOptionalProjection(svc, prefs.micMode != "type")
             }
         }
+        if (requestCode == REQ_POST_NOTIFICATIONS) refresh()
         if (requestCode == REQ_SETUP_MIC &&
             checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED &&
             !shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO)
@@ -883,6 +986,18 @@ class MainActivity : Activity() {
             startActivity(direct)
         } catch (_: Exception) {
             try { startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) } catch (_: Exception) {}
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent == null) return
+        setIntent(intent)
+        val command = intent.getStringExtra(EXTRA_WAKE_COMMAND)?.takeIf { it.isNotBlank() } ?: return
+        pendingRequest = command
+        AgentService.instance?.let { svc ->
+            if (!svc.sessionOn) svc.startSession(listenNow = prefs.micMode != "type")
+            deliverPending(svc)
         }
     }
 
@@ -935,8 +1050,6 @@ class MainActivity : Activity() {
         // "Ready" is already the headline, so the pill shows only the other states.
         statusPill.visibility = if (on || setupRequired(access, mic)) View.VISIBLE else View.GONE
 
-        heroCloud.live = on
-        heroCloud.alert = AgentService.lastFault != null
         heroHeadline.text = getString(when {
             !access -> R.string.btn_enable_controls
             on -> R.string.hero_headline_active
@@ -964,7 +1077,7 @@ class MainActivity : Activity() {
         renderUpdateCard()
         val homeReady = on || !setupRequired(access, mic)
         cockpitMain.visibility = if (homeReady) View.VISIBLE else View.GONE
-        dock.visibility = if (homeReady && !showingSettings) View.VISIBLE else View.GONE
+        dock.visibility = View.GONE
         renderFaultCard()
         renderShortcutTip(access, mic)
         renderSuggestions()
@@ -1146,7 +1259,7 @@ class MainActivity : Activity() {
                 addView(aiChoice("skydive", "ChatGPT", getString(R.string.setup_ai_chatgpt_about)) {
                     signInForSetup(R.string.skydive_opening, "skydive") { skydiveAuth.signIn(this@MainActivity) }
                 }, lp(bottom = 8))
-                addView(aiChoice("gemini_live", "Google Gemini", getString(R.string.setup_ai_gemini_about), getString(R.string.setup_ai_free)) {
+                addView(aiChoice("gemini_flash", "Google Gemini (Free)", getString(R.string.setup_ai_gemini_about), getString(R.string.setup_ai_free)) {
                     showKeyEntry = !showKeyEntry
                     refresh()
                 }, lp(bottom = 8))
@@ -1192,7 +1305,8 @@ class MainActivity : Activity() {
                 return@launch
             }
             prefs.geminiKey = key
-            if (!prefs.hasActiveCredentials) prefs.provider = "gemini_live"
+            // The user explicitly chose the free Gemini setup card; activate the Flash task planner.
+            prefs.provider = "gemini_flash"
             refresh()
         }
     }
@@ -1486,7 +1600,6 @@ class MainActivity : Activity() {
         val modes = listOf(
             Triple("live", R.string.mic_live_full, R.string.mic_live_about) to R.drawable.ic_mic,
             Triple("smart", R.string.mic_smart_name, R.string.mic_smart_about) to R.drawable.ic_tap,
-            Triple("wake", R.string.mic_wake, R.string.mic_wake_about) to R.drawable.ic_wake,
             Triple("type", R.string.mic_type_full, R.string.mic_type_about) to R.drawable.ic_keyboard,
         )
         val (mode, modeIcon) = modes.firstOrNull { it.first.first == prefs.micMode } ?: modes.first()
@@ -1634,6 +1747,7 @@ class MainActivity : Activity() {
             Triple("openrouter", "OpenRouter", getString(if (prefs.openrouterKey != null) R.string.provider_tag_ready else R.string.provider_tag_100_models)),
             Triple("chatgpt", "ChatGPT", getString(if (prefs.chatGptSignedIn) R.string.provider_tag_connected else R.string.provider_tag_your_plan)),
             Triple("deepseek", "DeepSeek Flash", getString(if (prefs.deepseekKey != null) R.string.provider_tag_ready else R.string.provider_tag_api_key)),
+            Triple("freemodel", "FreeModel", if (prefs.freeModelKey != null) "Connected · free tier" else "1M free tokens / month"),
             Triple("gemini_flash", "Gemini 3.8 Flash", getString(R.string.provider_tag_free_api)),
             Triple("claude", "Claude", getString(R.string.provider_tag_local_bridge)),
         )
@@ -1853,6 +1967,35 @@ class MainActivity : Activity() {
                 })
                 if (prefs.provider == "gemini_flash") addThinkingPicker()
             }
+            "freemodel" -> {
+                providerConfig.addView(mutedText("FreeModel API · OpenAI-compatible. Free plan: 1M tokens per 30 days across six models. One-time Telegram verification is required before creating an API key. Usage and model availability are controlled by FreeModel."), lp(bottom = 10))
+                val savedKey = prefs.freeModelKey
+                val hint = if (!savedKey.isNullOrBlank()) "Saved key •••• ${savedKey.takeLast(4)}" else "Paste FreeModel API key (fm_…)"
+                val keyField = cleanInput(hint, "", secret = true)
+                val modelField = cleanInput("Model ID", prefs.freeModelModel)
+                providerConfig.addView(keyField, lp(bottom = 6))
+                providerConfig.addView(modelField, lp(bottom = 6))
+                providerConfig.addView(keySaveRow(keyField, getString(R.string.btn_save)) {
+                    keyField.text.toString().trim().takeIf { it.isNotEmpty() }?.let {
+                        prefs.freeModelKey = it
+                        prefs.freeModelModel = modelField.text.toString().trim().ifEmpty { "deepseek-v4.1-flash-1017" }
+                        keyField.setText("")
+                        AgentService.instance?.applySettings()
+                        Toast.makeText(this, "FreeModel key saved securely", Toast.LENGTH_SHORT).show()
+                        renderProviders()
+                    }
+                }, lp(bottom = 6))
+                val link = TextView(this).apply {
+                    text = "Create free API key · FreeModel dashboard"
+                    textSize = 12.5f
+                    setTypeface(typeface, Typeface.BOLD)
+                    setTextColor(accentBlueDeep)
+                    setPadding(0, dp(6f), 0, dp(6f))
+                    setOnClickListener { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://freemodel.in/dashboard"))) }
+                }
+                providerConfig.addView(link)
+                addThinkingPicker()
+            }
             "deepseek" -> {
                 val key = cleanInput(getString(if (prefs.deepseekKey != null) R.string.hint_key_saved_update else R.string.hint_deepseek_key), "", secret = true)
                 providerConfig.addView(keySaveRow(key, getString(R.string.btn_save)) {
@@ -1881,6 +2024,7 @@ class MainActivity : Activity() {
         if (prefs.provider != "skydive" && prefs.provider != "gemini_live" && prefs.provider != "openai_realtime") {
             addBackupProviderPicker()
         }
+        addLocalBrainControls()
     }
 
     // ---- Segmented Voice & TTS Controls ----
@@ -1939,7 +2083,6 @@ class MainActivity : Activity() {
         micBar.removeAllViews()
         listOf(
             "smart" to getString(R.string.mic_smart),
-            "wake" to getString(R.string.mic_wake),
             "live" to getString(R.string.mic_live),
             "type" to getString(R.string.mic_type),
         ).forEach { (id, label) ->
@@ -1950,7 +2093,6 @@ class MainActivity : Activity() {
             })
         }
         micHint.text = getString(when (prefs.micMode) {
-            "wake" -> R.string.mic_hint_wake
             "live" -> R.string.mic_hint_live
             "type" -> R.string.mic_hint_type
             else -> R.string.mic_hint_smart
@@ -2001,7 +2143,7 @@ class MainActivity : Activity() {
         }
 
         pauseBar.removeAllViews()
-        val pauses = listOf(400, 500, 600, 800, 1200, 1800, 2500)
+        val pauses = listOf(250, 300, 400, 500, 600, 800, 1200, 1800, 2500)
         (pauses + prefs.pauseMs).distinct().sorted().forEach { ms ->
             pauseBar.addView(segmentBtn(getString(R.string.pause_seconds_fmt, ms / 1000f), prefs.pauseMs == ms) {
                 prefs.pauseMs = ms
@@ -2032,22 +2174,15 @@ class MainActivity : Activity() {
         })
         ttsExtra.removeAllViews()
         if (prefs.provider == "gemini_live" || prefs.ttsMode == "gemini_tts") {
-            val voices = listOf(
-                "Charon" to "Charon · Male · Informative",
-                "Algenib" to "Algenib · Male · Gravelly",
-                "Algieba" to "Algieba · Male · Smooth",
-                "Alnilam" to "Alnilam · Male · Firm",
-                "Orus" to "Orus · Male · Firm",
-                "Achird" to "Achird · Male · Friendly",
-            )
+            val voices = GeminiVoiceCatalog.all
             ttsExtra.addView(rowLabel(getString(R.string.label_assistant_voice)), lp(bottom = 6))
-            val selected = voices.indexOfFirst { it.first == prefs.geminiVoice }.coerceAtLeast(0)
-            ttsExtra.addView(pickerField(voices[selected].second) {
+            val selected = voices.indexOfFirst { it.name == prefs.geminiVoice }.coerceAtLeast(0)
+            ttsExtra.addView(pickerField(voices[selected].label) {
                 AlertDialog.Builder(this, dialogTheme)
                     .setTitle(R.string.dialog_gemini_voice)
-                    .setSingleChoiceItems(voices.map { it.second }.toTypedArray(), selected) { dialog, which ->
+                    .setSingleChoiceItems(voices.map { it.label }.toTypedArray(), selected) { dialog, which ->
                         dialog.dismiss()
-                        prefs.geminiVoice = voices[which].first
+                        prefs.geminiVoice = voices[which].name
                         AgentService.instance?.applySettings()
                         renderVoiceControls()
                     }
@@ -2055,17 +2190,37 @@ class MainActivity : Activity() {
                     .show()
             }, lp(bottom = 4))
             ttsExtra.addView(mutedText(getString(R.string.hint_gemini_voice)), lp(bottom = 8))
+            ttsExtra.addView(
+                pillButton("Preview selected voice", accentBlue) {
+                    val started = AgentService.instance?.voice?.tts?.previewGeminiVoice(prefs.geminiVoice) { ok ->
+                        if (!ok) Toast.makeText(this@MainActivity, "Voice preview failed. Check your Gemini connection.", Toast.LENGTH_LONG).show()
+                    } ?: false
+                    if (!started) Toast.makeText(this@MainActivity, "Gemini voice preview needs an active service and saved Gemini key.", Toast.LENGTH_LONG).show()
+                },
+                lp(bottom = 8)
+            )
         }
         if (prefs.provider == "openai_realtime") {
-            val voices = listOf("echo", "cedar", "ash", "verse")
+            val voices = listOf(
+                "marin" to "Marin · Natural · Recommended",
+                "cedar" to "Cedar · Natural · Recommended",
+                "alloy" to "Alloy",
+                "ash" to "Ash",
+                "ballad" to "Ballad",
+                "coral" to "Coral",
+                "echo" to "Echo",
+                "sage" to "Sage",
+                "shimmer" to "Shimmer",
+                "verse" to "Verse",
+            )
             ttsExtra.addView(rowLabel(getString(R.string.label_assistant_voice)), lp(bottom = 6))
-            val selected = voices.indexOf(prefs.openaiVoice).coerceAtLeast(0)
-            ttsExtra.addView(pickerField(voices[selected].replaceFirstChar { it.uppercase() }) {
+            val selected = voices.indexOfFirst { it.first == prefs.openaiVoice }.coerceAtLeast(0)
+            ttsExtra.addView(pickerField(voices[selected].second) {
                 AlertDialog.Builder(this, dialogTheme)
                     .setTitle(R.string.dialog_openai_voice)
-                    .setSingleChoiceItems(voices.map { it.replaceFirstChar { v -> v.uppercase() } }.toTypedArray(), selected) { dialog, which ->
+                    .setSingleChoiceItems(voices.map { it.second }.toTypedArray(), selected) { dialog, which ->
                         dialog.dismiss()
-                        prefs.openaiVoice = voices[which]
+                        prefs.openaiVoice = voices[which].first
                         AgentService.instance?.applySettings()
                         renderVoiceControls()
                     }
@@ -2088,6 +2243,16 @@ class MainActivity : Activity() {
     }
 
     // ---- Compact Permission Rows ----
+
+    private fun openDraqeeTools() {
+        val uri = Uri.parse(DraqeeTools.DIRECTORY_URL)
+        runCatching {
+            CustomTabsIntent.Builder().setShowTitle(true).build().launchUrl(this, uri)
+        }.onFailure {
+            runCatching { startActivity(Intent(Intent.ACTION_VIEW, uri)) }
+                .onFailure { Toast.makeText(this, "No browser app is available.", Toast.LENGTH_SHORT).show() }
+        }
+    }
 
     private fun openLiveCamera() {
         if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
@@ -2125,6 +2290,24 @@ class MainActivity : Activity() {
         permList.addView(accessRow(
             getString(R.string.perm_battery), battery, getString(R.string.hint_battery_permission)
         ) { requestUnrestrictedBattery() })
+        permList.addView(divider())
+        val backgroundVoiceOn = AgentService.instance?.let { it.sessionOn && prefs.micMode == "live" } == true
+        permList.addView(accessRow(
+            getString(R.string.perm_background_voice), backgroundVoiceOn,
+            getString(R.string.hint_background_voice)
+        ) { toggleBackgroundVoiceSession() })
+
+        val notifications = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        optionalPermList.addView(accessRow(
+            getString(R.string.perm_session_notifications), notifications,
+            getString(R.string.hint_session_notifications)
+        ) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQ_POST_NOTIFICATIONS)
+            }
+        })
+        optionalPermList.addView(divider())
 
         val camera = checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
         optionalPermList.addView(accessRow(
@@ -2508,6 +2691,79 @@ class MainActivity : Activity() {
             .show()
     }
 
+    /** Optional offline model download; the model is stored separately from the APK. */
+    private fun addLocalBrainControls() {
+        // This optional runtime must never be loaded while the main JARVIS screen starts.
+        // The provider settings page is hidden during normal launch, so initialise it only
+        // when the user actually opens Settings.
+        if (!showingSettings) return
+
+        providerConfig.addView(divider(), lp(top = 10, bottom = 10))
+        providerConfig.addView(rowLabel("ON-DEVICE OFFLINE BRAIN"), lp(bottom = 6))
+
+        // LiteRT-LM is an optional native runtime. Some device/runtime combinations can
+        // throw linkage errors while loading it; report that feature as unavailable rather
+        // than letting an optional feature close the whole JARVIS activity.
+        val runtimeStatus = try {
+            LocalBrain.deviceSupported(this) to LocalBrain.isInstalled(this)
+        } catch (failure: Throwable) {
+            android.util.Log.e("SadhikJarvis", "Offline Brain runtime unavailable", failure)
+            providerConfig.addView(
+                mutedText("Offline Brain is unavailable on this device. JARVIS main features remain available."),
+                lp(bottom = 8)
+            )
+            return
+        }
+        val supported = runtimeStatus.first
+        val ready = runtimeStatus.second
+        val explanation = when {
+            !supported -> "Not enabled: Local Brain needs a 4 GB physical-RAM phone. Extended RAM does not count."
+            ready -> "Offline Q&A model is downloaded. Say “Local Brain, your question” to use it any time, even when internet is available."
+            else -> "Download the Qwen3 mini model once (${LocalBrain.MODEL_SIZE_LABEL}). After download, say “Local Brain, your question” for offline Q&A. Wi-Fi recommended."
+        }
+        providerConfig.addView(mutedText(explanation), lp(bottom = 8))
+        if (!supported || ready) return
+
+        val progress = TextView(this).apply {
+            text = "Model not downloaded"
+            textSize = 12f
+            setTextColor(textMuted)
+            setPadding(0, dp(3f), 0, dp(8f))
+        }
+        providerConfig.addView(progress, lp(bottom = 4))
+        var downloadButton: Button? = null
+        val button = pillButton("Download Offline Brain · ~347 MB", accentGreen) {
+            AlertDialog.Builder(this, dialogTheme)
+                .setTitle("Download Offline Brain?")
+                .setMessage("This downloads about 347 MB to this phone. The model is not included in the APK and will stay on this phone.")
+                .setPositiveButton("Download") { _, _ ->
+                    downloadButton?.isEnabled = false
+                    progress.text = "Starting model download…"
+                    scope.launch {
+                        try {
+                            LocalBrain.download(this@MainActivity) { done, total ->
+                                runOnUiThread {
+                                    val doneMb = done / 1_000_000
+                                    val totalMb = if (total > 0) total / 1_000_000 else 347
+                                    progress.text = "Downloading offline model: $doneMb / $totalMb MB"
+                                }
+                            }
+                            progress.text = "Offline Brain ready. Say “Local Brain, your question” to use it any time."
+                            Toast.makeText(this@MainActivity, "Offline Brain downloaded", Toast.LENGTH_LONG).show()
+                            AgentService.instance?.applySettings()
+                        } catch (e: Exception) {
+                            progress.text = "Download failed: ${e.message ?: "check storage and internet"}"
+                            downloadButton?.isEnabled = true
+                        }
+                    }
+                }
+                .setNegativeButton(getString(R.string.btn_cancel), null)
+                .show()
+        }
+        downloadButton = button
+        providerConfig.addView(button, lp(bottom = 8))
+    }
+
     private fun backupOptions() = listOf(
             "auto" to getString(R.string.backup_auto),
             "off" to getString(R.string.backup_off),
@@ -2781,21 +3037,36 @@ class MainActivity : Activity() {
         fun updateVoiceLevel(level: Float) {
             val activity = activeActivity ?: return
             activity.runOnUiThread {
-                if (activeActivity === activity) activity.voiceFlowView.setAudioLevel(level)
+                if (activeActivity === activity) {
+                    activity.voiceFlowView.setAudioLevel(level)
+                }
             }
         }
 
         fun updateVoiceActivity(listening: Boolean, speaking: Boolean) {
             val activity = activeActivity ?: return
             activity.runOnUiThread {
-                if (activeActivity === activity) activity.voiceFlowView.setVoiceActivity(listening, speaking)
+                if (activeActivity === activity) {
+                    activity.voiceFlowView.setVoiceActivity(listening, speaking)
+                }
             }
         }
+
+        // Avatar integration intentionally removed: JARVIS is voice-only.
+        fun updateAvatarExpression(text: String) = Unit
+
+        fun sendSpatialRealAudio(bytes: ByteArray): Boolean = false
+
+        fun endSpatialRealTurn() = Unit
+
+        fun interruptSpatialRealAvatar() = Unit
 
         const val REQ_MIC_AND_START = 101
         const val REQ_SETUP_MIC = 102
         const val REQ_MEDIA_PROJECTION = 103
         const val REQ_CAMERA = 104
+        const val REQ_POST_NOTIFICATIONS = 105
         const val STATE_SHOWING_SETTINGS = "showing_settings"
+        const val EXTRA_WAKE_COMMAND = "wake_command"
     }
 }

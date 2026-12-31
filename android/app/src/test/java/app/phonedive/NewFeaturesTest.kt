@@ -10,6 +10,65 @@ import org.junit.Test
 
 class NewFeaturesTest {
 
+    // ---- Spotify Voice Fast Path ----
+
+    @Test
+    fun spotifyVoiceCommandParsesEnglishAndTanglishRequests() {
+        assertEquals("mgr songs", SpotifyVoiceCommand.parse("Hey Spotify kku poi MGR song play pannunu"))
+        assertEquals("mgr songs", SpotifyVoiceCommand.parse("Spotify la MGR songs play pannu"))
+        assertEquals("mgr songs", SpotifyVoiceCommand.parse("Play MGR songs on Spotify"))
+        assertEquals("mgr songs", Grammar.parse("spotify \"mgr songs\"")?.text)
+        assertNull(SpotifyVoiceCommand.parse("Open Spotify"))
+        assertNull(SpotifyVoiceCommand.parse("Search for MGR songs"))
+    }
+
+    @Test
+    fun spotifySelectorChoosesFirstSongRowAndIgnoresTopResultControls() {
+        val rows = listOf(
+            SpotifyUiRow(1, "Top result", "text", 170, 210, 900, 40, false, false),
+            SpotifyUiRow(2, "MGR", "button", 230, 310, 940, 80, true, false),
+            SpotifyUiRow(3, "Songs", "text", 440, 480, 900, 40, false, false),
+            SpotifyUiRow(4, "MGR Hits", "button", 500, 590, 980, 90, true, false),
+            SpotifyUiRow(5, "More options", "button", 610, 670, 100, 60, true, false),
+            SpotifyUiRow(6, "MGR Best Songs", "button", 700, 790, 980, 90, true, false),
+        )
+        assertEquals(4, SpotifyTrackSelector.firstSongRow(rows, 1080, 2400))
+        assertNull(SpotifyTrackSelector.firstSongRow(rows.drop(3), 1080, 2400))
+    }
+
+    // ---- YouTube Direct Playback & Safe Accessibility ----
+
+    @Test
+    fun youtubeVoiceCommandParsesEnglishAndTanglishPlaybackRequests() {
+        assertEquals("mgr songs", YouTubeVoiceCommand.parse("Play MGR songs on YouTube"))
+        assertEquals("mgr song", YouTubeVoiceCommand.parse("Hey YouTube kku poi MGR song play pannu"))
+        assertEquals("mgr song", YouTubeVoiceCommand.parse("YouTube la MGR song play pannu"))
+        assertNull(YouTubeVoiceCommand.parse("Search YouTube for MGR songs"))
+        assertNull(YouTubeVoiceCommand.parse("Open YouTube and play video"))
+        assertEquals("yt_play", Grammar.parse("yt_play \"mgr songs\"")?.verb)
+    }
+
+    @Test
+    fun youtubeSelectorChoosesMatchingVideoAndRejectsSponsoredRows() {
+        val rows = listOf(
+            YouTubeUiRow(1, "Sponsored MGR songs", "", "com.google.android.youtube:id/ad_video", "button", 200, 500, 1000, 300, true, true),
+            YouTubeUiRow(2, "MGR Greatest Hits full video", "", "com.google.android.youtube:id/video_title", "button", 540, 900, 1000, 320, true, true),
+            YouTubeUiRow(3, "Shorts", "", "com.google.android.youtube:id/shorts", "button", 920, 1040, 1000, 120, true, true),
+            YouTubeUiRow(4, "Settings", "", "com.google.android.youtube:id/settings", "button", 1200, 1300, 200, 100, true, true),
+        )
+        assertEquals(2, YouTubeVideoSelector.firstVideoRow(rows, "MGR songs", 1080, 2400))
+        assertNull(YouTubeVideoSelector.firstVideoRow(rows.take(1), "MGR songs", 1080, 2400))
+        assertNull(YouTubeVideoSelector.firstVideoRow(rows.drop(2), "MGR songs", 1080, 2400))
+    }
+
+    @Test
+    fun youtubeSkipAdMatcherRequiresAnExplicitSkipAdControl() {
+        assertTrue(YouTubeAdSkipMatcher.matches(null, "Skip ad", ""))
+        assertTrue(YouTubeAdSkipMatcher.matches("Skip", null, "com.google.android.youtube:id/skip_ad_button"))
+        assertFalse(YouTubeAdSkipMatcher.matches(null, "Skip intro", ""))
+        assertFalse(YouTubeAdSkipMatcher.matches(null, "Skip", ""))
+    }
+
     // ---- Split-Screen Awareness ----
 
     @Test

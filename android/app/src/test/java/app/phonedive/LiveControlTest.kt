@@ -26,10 +26,20 @@ class LiveControlTest {
     @Test fun reasoningLifecycle() {
         assertEquals("MINIMAL", LiveReasoning.level("unknown", "LOW"))
         assertEquals("MEDIUM", LiveReasoning.level("gemini-live-1", "MEDIUM"))
+        assertEquals("MINIMAL", LiveReasoning.level("gemini-4-live", "LOW"))
+        assertEquals("MINIMAL", LiveReasoning.level("gemini-4-live", "MEDIUM"))
+        assertEquals("MINIMAL", LiveReasoning.level("gemini-4-live", "MINIMAL"))
         assertTrue(LiveReasoning.finished("MINIMAL", null, true))
         assertFalse(LiveReasoning.finished("LOW", "IN_PROGRESS", true))
         assertTrue(LiveReasoning.finished("MEDIUM", "IDLE", false))
-        val prompt = ModelPrompts.systemPrompt(ModelPromptProfile.GEMINI_LIVE, languageMode = "auto")
+        val prompt = ModelPrompts.systemPrompt(
+            ModelPromptProfile.GEMINI_LIVE, languageMode = "auto", quietAfterActions = false
+        )
+        assertTrue(prompt.contains("ACTIVE PROGRESS"))
+        assertTrue(prompt.contains("every 2–3 meaningful tool batches"))
+        assertTrue(prompt.contains("freshest screen observation"))
+        assertTrue(prompt.contains("Never say \"I cannot access your phone\""))
+        assertTrue(prompt.contains("Distinguish screenshot access from accessibility-tree access"))
         assertTrue(prompt.contains("mixed-language"))
         assertFalse(prompt.contains("NO MIXING"))
         val rtPrompt = ModelPrompts.systemPrompt(ModelPromptProfile.OPENAI_REALTIME, languageMode = "en")
@@ -62,5 +72,9 @@ class LiveControlTest {
         assertEquals(ExecutionHealthVerdict.Ready, ExecutionHealthGate.check(screenReady = true, inputReady = true, voiceRequired = false, micHealthy = false))
         assertFalse(ExecutionHealthGate.check(screenReady = true, inputReady = true, voiceRequired = true, micHealthy = false).isReady)
         assertFalse(ExecutionHealthGate.check(screenReady = false, inputReady = true, voiceRequired = false, micHealthy = true).isReady)
+
+        // An empty active root must not pre-block a real screenshot/direct-tool attempt.
+        assertTrue(ExecutionHealthGate.canAttemptScreenAccess(accessibilityConnected = true))
+        assertFalse(ExecutionHealthGate.canAttemptScreenAccess(accessibilityConnected = false))
     }
 }

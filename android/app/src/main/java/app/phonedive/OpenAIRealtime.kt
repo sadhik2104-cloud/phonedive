@@ -34,12 +34,14 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URLEncoder
 import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.sqrt
 
 /** Common full-duplex Live session contract shared by [GeminiLiveClient] and [OpenAIRealtimeClient]. */
 interface LiveSession {
     val micStreaming: Boolean
+    val assistantSpeaking: Boolean get() = false
     fun start()
     fun setMicActive(active: Boolean, hold: Boolean = false)
     fun releaseHold()
@@ -47,6 +49,8 @@ interface LiveSession {
     fun confirmTapped(yes: Boolean)
     fun pushScreenIfChanged(force: Boolean = false)
     fun stopPlayback()
+    /** Marks the current user turn as handled locally; any matching Live tool call is suppressed. */
+    fun suppressCurrentTurnForLocalCommand() {}
     /** Android just hid the front app from the screen share. */
     fun onHiddenFromShare() {}
     fun close()
@@ -135,6 +139,7 @@ class OpenAIRealtimeClient(
     private val userTurn = StringBuilder()
     private val agentTurn = StringBuilder()
     @Volatile private var actionMode = false
+    @Volatile private var locallyHandledCommandTurn = false
     private var freshUtterance = false
     @Volatile private var confirmBox: CompletableDeferred<Boolean>? = null
     @Volatile private var confirmShownAt = 0L
@@ -241,9 +246,18 @@ class OpenAIRealtimeClient(
         } else 0
     }
 
+    override fun suppressCurrentTurnForLocalCommand() {
+        locallyHandledCommandTurn = true
+        actionMode = true
+        stopPlayback()
+        if (modelBusy) send("{\"type\":\"response.cancel\"}")
+    }
+
     override fun stopPlayback() {
+        MainActivity.interruptSpatialRealAvatar()
         playQueue.clear()
         playbackEndsAt = 0L
+        setOutputSpeaking(false)
         runCatching {
             audioTrack?.pause()
             audioTrack?.flush()
@@ -258,6 +272,8 @@ class OpenAIRealtimeClient(
         recorderJob?.cancel()
         watchdogJob?.cancel()
         disconnect()
+        MainActivity.interruptSpatialRealAvatar()
+        setOutputSpeaking(false)
         playThread?.interrupt()
         playThread = null
         runCatching { audioTrack?.stop(); audioTrack?.release() }
@@ -456,6 +472,7 @@ class OpenAIRealtimeClient(
                     userSpeakingSince = now
                     stopPlayback()
                     freshUtterance = confirmBox == null
+                    if (freshUtterance) locallyHandledCommandTurn = false
                     recorder.begin(isConfirmAnswer = confirmBox != null)
                     if (confirmBox != null && now - confirmShownAt > 500) {
                         confirmHeardStart = true
@@ -522,6 +539,17 @@ class OpenAIRealtimeClient(
                     val name = ev.optString("name")
                     val argsStr = ev.optString("arguments", "{}")
                     if (callId.isBlank() || name.isBlank()) return
+                    if (locallyHandledCommandTurn && name == "run_commands") {
+                        send(JSONObject()
+                            .put("type", "conversation.item.create")
+                            .put("item", JSONObject()
+                                .put("type", "function_call_output")
+                                .put("call_id", callId)
+                                .put("output", "The Spotify request was already handled locally by the Android fast path. Do not repeat it."))
+                            .toString())
+                        send(JSONObject().put("type", "response.create").toString())
+                        return
+                    }
                     if (svc.prefs.quietAfterActions && isPhoneAction(name, argsStr) && !actionMode) {
                         actionMode = true
                         stopPlayback()
@@ -545,6 +573,7 @@ class OpenAIRealtimeClient(
                         }
                         if (!actionMode || question) recorder.answered(said)
                     }
+                    if (!actionMode || quietAudio.size() > 0) playQueue.offer(ByteArray(0))
                     quietAudio.reset()
                     recordTurn()
                     agentTurn.setLength(0)
@@ -826,11 +855,55 @@ class OpenAIRealtimeClient(
         playThread = Thread({
             try {
                 while (!closed) {
-                    val bytes = playQueue.take()
-                    runCatching { track.write(bytes, 0, bytes.size) }
+                    val bytes = playQueue.poll(40, TimeUnit.MILLISECONDS)
+                    if (bytes == null) {
+                        if (assistantSpeaking && SystemClock.uptimeMillis() >= playbackEndsAt + 100L) setOutputSpeaking(false)
+                        continue
+                    }
+                    if (bytes.isEmpty()) {
+                        MainActivity.endSpatialRealTurn()
+                        continue
+                    }
+                    setOutputSpeaking(true)
+                    val outputLevel = audioOutputLevel(bytes)
+                    svc.overlay.level(outputLevel)
+                    MainActivity.updateVoiceLevel(outputLevel)
+                    if (!MainActivity.sendSpatialRealAudio(bytes)) {
+                        runCatching { track.write(bytes, 0, bytes.size) }
+                    }
                 }
             } catch (_: InterruptedException) {}
         }, "PhoneDive-OaiAudio").apply { start() }
+    }
+
+    @Volatile override var assistantSpeaking: Boolean = false
+        private set
+
+    private fun setOutputSpeaking(value: Boolean) {
+        if (assistantSpeaking == value) return
+        assistantSpeaking = value
+        main.post {
+            if (value && closed) return@post
+            svc.overlay.voiceActivity(value)
+            MainActivity.updateVoiceActivity(micStreaming, value)
+            if (!value) {
+                svc.overlay.level(0f)
+                MainActivity.updateVoiceLevel(0f)
+            }
+        }
+    }
+
+    private fun audioOutputLevel(bytes: ByteArray): Float {
+        var sum = 0.0
+        var count = 0
+        var i = 0
+        while (i + 1 < bytes.size) {
+            val sample = ((bytes[i + 1].toInt() shl 8) or (bytes[i].toInt() and 0xff)).toShort().toDouble()
+            sum += sample * sample
+            count++
+            i += 2
+        }
+        return if (count == 0) 0f else (sqrt(sum / count) / 1800.0).toFloat().coerceIn(0f, 1f)
     }
 
     private fun playPcm(bytes: ByteArray) {

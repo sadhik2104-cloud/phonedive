@@ -190,6 +190,24 @@ class Voice(private val context: Context, private val prefs: Prefs, private val 
         }
     }
 
+    /** Speaks a local result with Android TTS; this never calls a cloud TTS provider. */
+    fun sayLocal(text: String, then: (() -> Unit)? = null) {
+        onMain {
+            val wasListening = wanted
+            val wasFollowUp = inFollowUp
+            lastSpokenText = text
+            if (wasListening) {
+                stt.stop()
+                runCatching { recognizer?.cancel() }
+            }
+            tts.speakCue(text) {
+                lastSpokenEndedAt = SystemClock.uptimeMillis()
+                if (then != null) then.invoke()
+                else if (wanted && (!singleShot || wasFollowUp) && !tts.speaking) begin()
+            }
+        }
+    }
+
     /** Plays a short offline confirmation cue without closing Live's active microphone. */
     fun sayCue(text: String) {
         onMain {
@@ -276,10 +294,17 @@ class Voice(private val context: Context, private val prefs: Prefs, private val 
             SystemClock.elapsedRealtime() >= geminiBlockedUntil && online()
 
     private fun online(): Boolean = runCatching {
-        val cm = context.getSystemService(ConnectivityManager::class.java)
-        val caps = cm.getNetworkCapabilities(cm.activeNetwork ?: return false) ?: return false
-        caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-    }.getOrDefault(true)
+        val cm = context.getSystemService(ConnectivityManager::class.java) ?: return false
+        val network = cm.activeNetwork ?: return false
+        val caps = cm.getNetworkCapabilities(network) ?: return false
+        if (!caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) return false
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
+            !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        ) return false
+        val down = caps.linkDownstreamBandwidthKbps
+        val up = caps.linkUpstreamBandwidthKbps
+        (down <= 0 || down >= 512) && (up <= 0 || up >= 128)
+    }.getOrDefault(false)
 
     /** App names and common product names help the transcriber write them in Latin letters. */
     private fun vocabulary(): List<String> =

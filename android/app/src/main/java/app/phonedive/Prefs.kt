@@ -18,6 +18,53 @@ import javax.crypto.spec.GCMParameterSpec
 class Prefs(context: Context) {
     private val sp = context.getSharedPreferences("phonedive", Context.MODE_PRIVATE)
 
+    // One-time migration away from ChatGPT-plan-only providers when the user selects the free setup path.
+    init {
+        // Disable the old always-on Hey Nova recognizer on existing installations.
+        if (sp.getString("mic_mode", null) == "wake") sp.edit().putString("mic_mode", "smart").apply()
+
+        if (!sp.getBoolean("free_gemini_provider_migrated", false)) {
+            val selectedProvider = sp.getString("provider", null)
+            if (selectedProvider == "chatgpt" || selectedProvider == "skydive") {
+                sp.edit().putString("provider", "gemini_flash").apply()
+            }
+            sp.edit().putBoolean("free_gemini_provider_migrated", true).apply()
+        }
+        // Gemini 4 Live Free Tier: LOW + NON_BLOCKING tool declarations can stall without emitting toolCall.
+        // Use MINIMAL for fast, reliable phone-tool execution. Keep a short speech endpoint by default.
+        if (!sp.getBoolean("gemini4_live_fast_tools_migrated", false)) {
+            val liveModel = sp.getString("gemini_live_model", "gemini-4-live")
+            if (liveModel == "gemini-4-live") {
+                sp.edit().putString("gemini_live_reasoning", "MINIMAL").apply()
+            }
+            if (!sp.contains("pause_ms")) sp.edit().putInt("pause_ms", 400).apply()
+            sp.edit().putBoolean("gemini4_live_fast_tools_migrated", true).apply()
+        }
+
+        // Faster tap-to-speak: reduce the old 400 ms default once, while preserving explicit custom values.
+        if (!sp.getBoolean("fast_voice_response_migrated", false)) {
+            val savedPauseMs = sp.getInt("pause_ms", 400)
+            val editor = sp.edit()
+            if (!sp.contains("pause_ms") || savedPauseMs == 400) editor.putInt("pause_ms", 300)
+            editor.putBoolean("fast_voice_response_migrated", true).apply()
+        }
+
+        // Move the user's requested default to Gemini 4 Live, with fast tool execution and spoken progress.
+        if (!sp.getBoolean("gemini4_live_migrated", false)) {
+            sp.edit()
+                .putString("provider", "gemini_live")
+                .putString("gemini_live_model", "gemini-4-live")
+                .putString("gemini_live_reasoning", "MINIMAL")
+                .putBoolean("quiet_after_actions", false)
+                .putBoolean("yolo_mode", false)
+                .putString("tts_mode", "system")
+                .putBoolean("speak_replies", true)
+                .putInt("voice_speed_percent", 120)
+                .putBoolean("gemini4_live_migrated", true)
+                .apply()
+        }
+    }
+
     private fun str(name: String, default: String) = sp.getString(name, default) ?: default
     private fun put(name: String, value: String) = sp.edit().putString(name, value).apply()
     private fun bool(name: String, default: Boolean) = sp.getBoolean(name, default)
@@ -28,9 +75,9 @@ class Prefs(context: Context) {
     private fun put(name: String, value: Long) = sp.edit().putLong(name, value).apply()
 
     // ---- Active AI Provider ----
-    // "skydive" | "gemini_live" | "openai_realtime" | "openrouter" | "chatgpt" | "deepseek" | "gemini_flash" | "claude"
+    // "skydive" | "gemini_live" | "openai_realtime" | "openrouter" | "chatgpt" | "deepseek" | "gemini_flash" | "claude" | "freemodel"
     var provider: String
-        get() = sp.getString("provider", null) ?: if (!geminiKey.isNullOrBlank()) "gemini_live" else "deepseek"
+        get() = sp.getString("provider", null) ?: "gemini_flash"
         set(v) = put("provider", v)
 
     /** Encrypted-at-rest checkpoint used to safely resume an interrupted autonomous task. */
@@ -48,6 +95,13 @@ class Prefs(context: Context) {
     var savedSkillMacros: String?
         get() = getSecret("skill_macros")
         set(v) = setSecret("skill_macros", v)
+    var savedConversationTurns: String?
+        get() = getSecret("conversation_turns")
+        set(v) = setSecret("conversation_turns", v)
+    /** Persist and recall recent conversation history between app sessions. */
+    var conversationMemoryEnabled: Boolean
+        get() = bool("conversation_memory_enabled", true)
+        set(v) = put("conversation_memory_enabled", v)
 
     /** Automatic backup failover for turn-based providers: "auto" | "off" | provider id. */
     var backupProvider: String
@@ -56,7 +110,7 @@ class Prefs(context: Context) {
 
     // ---- Models per provider ----
     var geminiLiveReasoning: String get() = str("gemini_live_reasoning", "MINIMAL"); set(v) = put("gemini_live_reasoning", v)
-    var geminiLiveModel: String get() = str("gemini_live_model", "gemini-live-1"); set(v) = put("gemini_live_model", v)
+    var geminiLiveModel: String get() = str("gemini_live_model", "gemini-4-live"); set(v) = put("gemini_live_model", v)
     var openaiRealtimeModel: String
         get() = when (val m = str("openai_realtime_model", "gpt-realtime-2.1")) {
             "", "gpt-realtime" -> "gpt-realtime-2.1"
@@ -64,12 +118,17 @@ class Prefs(context: Context) {
             else -> m
         }
         set(v) = put("openai_realtime_model", v)
-    var openaiVoice: String get() = str("openai_voice", "echo").let { if (it == "alloy") "echo" else it }; set(v) = put("openai_voice", v)
-    var geminiFlashModel: String get() = str("gemini_flash_model", "gemini-3.8-flash"); set(v) = put("gemini_flash_model", v)
+    var openaiVoice: String get() = str("openai_voice", "marin"); set(v) = put("openai_voice", v)
+    var geminiFlashModel: String
+        get() = when (val model = str("gemini_flash_model", "gemini-helium")) {
+            "gemini-3.8-flash", "gemini-3.7-flash" -> "gemini-helium"
+            else -> model
+        }
+        set(v) = put("gemini_flash_model", v)
     var geminiTtsModel: String get() = str("gemini_tts_model", "gemini-3.8-flash-tts"); set(v) = put("gemini_tts_model", v)
     var geminiVoice: String get() = str("gemini_voice", "Charon").let { if (it == "Kore") "Charon" else it }; set(v) = put("gemini_voice", v)
     /** Gemini Live: true = no speech after a phone action (speak only for a question). */
-    var quietAfterActions: Boolean get() = bool("quiet_after_actions", true); set(v) = put("quiet_after_actions", v)
+    var quietAfterActions: Boolean get() = bool("quiet_after_actions", false); set(v) = put("quiet_after_actions", v)
     /** Microphone for Live mode: "mic" (default — clean full-gain wideband mic, muted while model speaks) | "comm" (VoIP AEC). */
     var liveMicSource: String get() = str("live_mic_source", "mic"); set(v) = put("live_mic_source", v)
     var chatGptModel: String get() = str("chatgpt_model", ChatGptAuth.DEFAULT_MODEL); set(v) = put("chatgpt_model", v)
@@ -95,6 +154,7 @@ class Prefs(context: Context) {
     }
     var chatGptModelsCache: String get() = str("chatgpt_models_cache", ""); set(v) = put("chatgpt_models_cache", v)
     var deepseekModel: String get() = str("deepseek_model", "deepseek-flash"); set(v) = put("deepseek_model", v)
+    var freeModelModel: String get() = str("freemodel_model", "deepseek-v4.1-flash-1017"); set(v) = put("freemodel_model", v)
     var openrouterModel: String get() = str("openrouter_model", OpenRouterCatalog.DEFAULT_MODEL); set(v) = put("openrouter_model", v)
     var openrouterBackupModel: String get() = str("openrouter_backup_model", ""); set(v) = put("openrouter_backup_model", v)
     var openrouterModelsJson: String get() = str("openrouter_models_json", ""); set(v) = put("openrouter_models_json", v)
@@ -115,21 +175,27 @@ class Prefs(context: Context) {
         set(v) = put("app_language", Strings.normalize(v))
 
     // ---- Speaking & Voice UX ----
-    // "live" (default — Skydive Hands-Free across all providers) | "smart" (Tap/Hold PTT + follow-up) | "wake" | "type"
+    // "live" (continuous conversation) | "smart" (Tap/Hold PTT + follow-up) | "type"
     var micMode: String
-        get() = sp.getString("mic_mode", null) ?: "live"
+        get() = sp.getString("mic_mode", null) ?: "smart"
         set(v) = put("mic_mode", v)
     var followUpSeconds: Int get() = int("follow_up_sec", 20); set(v) = put("follow_up_sec", v.coerceIn(0, 60))
     var volumePtt: Boolean get() = bool("volume_ptt", true); set(v) = put("volume_ptt", v)
     /** Natural spoken style and answer depth are applied to both live and turn-based AI prompts. */
     var responseStyle: String get() = str("response_style", "natural"); set(v) = put("response_style", v)
     var responseLength: String get() = str("response_length", "balanced"); set(v) = put("response_length", v)
+    /** Adapts wording to the current text request only; no voice/emotion biometrics are analysed. */
+    var affectiveAdaptationEnabled: Boolean get() = bool("affective_adaptation", true); set(v) = put("affective_adaptation", v)
     /** Android TTS speed; live neural provider speech also receives pace instructions. */
     var voiceSpeed: Float
-        get() = int("voice_speed_percent", 112).coerceIn(85, 130) / 100f
+        get() = int("voice_speed_percent", 120).coerceIn(85, 130) / 100f
         set(v) = put("voice_speed_percent", (v.coerceIn(0.85f, 1.30f) * 100f).toInt())
     var voiceFlowEnabled: Boolean get() = bool("voice_flow_enabled", true); set(v) = put("voice_flow_enabled", v)
     var cameraPermissionAsked: Boolean get() = bool("camera_permission_asked", false); set(v) = put("camera_permission_asked", v)
+    /** Object-detection confidence threshold for live camera labels and boxes. */
+    var cameraConfidenceThreshold: Float
+        get() = int("camera_confidence_percent", 55).coerceIn(20, 90) / 100f
+        set(v) = put("camera_confidence_percent", (v.coerceIn(0.20f, 0.90f) * 100f).toInt())
     var languages: String get() = str("languages", "en-US,ta-IN,ar-JO"); set(v) = put("languages", v)
     /** Strict spoken/audio-input & reply language mode: "en" (default, "auto" on an Arabic phone), or any preset/custom BCP-47 code. */
     var languageMode: String
@@ -144,7 +210,7 @@ class Prefs(context: Context) {
     var sttEngine: String get() = str("stt_engine", "gemini"); set(v) = put("stt_engine", v)
     var sttModel: String get() = str("stt_model", "gemini-transcribe-live-1"); set(v) = put("stt_model", v)
     /** Silence that ends an utterance, in milliseconds. Used by the Gemini speech-to-text. */
-    var pauseMs: Int get() = int("pause_ms", 500); set(v) = put("pause_ms", v.coerceIn(400, 5000))
+    var pauseMs: Int get() = int("pause_ms", 300); set(v) = put("pause_ms", v.coerceIn(250, 5000))
 
     // ---- Natural Voice Output (TTS) ----
     // "off" (quiet, text card only) | "gemini_tts" (free Gemini neural Arabic+English) | "system" (Android / Sherpa-ONNX engine)
@@ -213,6 +279,7 @@ class Prefs(context: Context) {
             "openrouter" -> !openrouterKey.isNullOrBlank()
             "chatgpt" -> chatGptSignedIn
             "deepseek" -> !deepseekKey.isNullOrBlank()
+            "freemodel" -> !freeModelKey.isNullOrBlank()
             "claude" -> bridgeUrl.isNotBlank()
             else -> true
         }
@@ -224,11 +291,17 @@ class Prefs(context: Context) {
         "openrouter" -> !openrouterKey.isNullOrBlank()
         "chatgpt" -> chatGptSignedIn
         "deepseek" -> !deepseekKey.isNullOrBlank()
+        "freemodel" -> !freeModelKey.isNullOrBlank()
         "claude" -> bridgeUrl.isNotBlank()
         else -> false
     }
 
     // ---- Encrypted Secrets (Android Keystore AES-GCM) ----
+    /** Personal device gate for the SpatialReal token endpoint; encrypted with Android Keystore. */
+    var spatialRealAccessKey: String?
+        get() = getSecret("spatialreal_gate")
+        set(v) = setSecret("spatialreal_gate", v)
+
     var deepseekKey: String?
         get() = getSecret("dsk") ?: BuildConfig.SEED_DEEPSEEK_KEY.takeIf { it.isNotBlank() }?.also { setSecret("dsk", it) }
         set(v) = setSecret("dsk", v)
@@ -237,6 +310,7 @@ class Prefs(context: Context) {
         set(v) = setSecret("gmk", v)
     var openaiKey: String? get() = getSecret("oak"); set(v) = setSecret("oak", v)
     var openrouterKey: String? get() = getSecret("ork"); set(v) = setSecret("ork", v)
+    var freeModelKey: String? get() = getSecret("fmk"); set(v) = setSecret("fmk", v)
     var chatGptAccessToken: String? get() = getSecret("cg_at"); set(v) = setSecret("cg_at", v)
     var chatGptRefreshToken: String? get() = getSecret("cg_rt"); set(v) = setSecret("cg_rt", v)
     var skydiveAccessToken: String? get() = getSecret("sd_at"); set(v) = setSecret("sd_at", v)

@@ -57,6 +57,8 @@ class CommandsTest {
         val c16 = Grammar.parse("""whatsapp "+962791234567" "مرحبا كيفك"""")
         assertNotNull(c16); assertEquals("whatsapp", c16!!.verb); assertEquals("+962791234567", c16.text); assertEquals("مرحبا كيفك", c16.word)
 
+        assertNull(Grammar.parse("""telegram "Sadiq Basha" "Hello there""""))
+
         val c17 = Grammar.parse("""mail "omar@example.com" "Demo" "Ready now"""")
         assertNotNull(c17); assertEquals("mail", c17!!.verb); assertEquals("omar@example.com", c17.text); assertEquals("Demo", c17.word); assertEquals("Ready now", c17.extra)
 
@@ -90,6 +92,20 @@ class CommandsTest {
         assertEquals(QuickCommand.MediaPlay, QuickCommandMatcher.match("play the video"))
         assertEquals(QuickCommand.MediaPlay, QuickCommandMatcher.match("resume youtube"))
 
+        // Recent-app cleanup aliases from spoken English and Tanglish.
+        assertEquals(QuickCommand.CloseAll, QuickCommandMatcher.match("clear recent apps"))
+        assertEquals(QuickCommand.CloseAll, QuickCommandMatcher.match("close previous apps"))
+        assertEquals(QuickCommand.CloseAll, QuickCommandMatcher.match("previous apps clear pannu"))
+        assertEquals(QuickCommand.CloseAll, QuickCommandMatcher.match("recent apps clear pannu"))
+        assertEquals(QuickCommand.CloseApp, QuickCommandMatcher.match("previous app clear pannu"))
+        assertEquals(QuickCommand.CloseApp, QuickCommandMatcher.match("previous app la clear pannu"))
+
+        // The native JARVIS live-camera route is distinct from the manufacturer's Camera app.
+        assertEquals(JarvisBuiltInTool.CAMERA_VISION, JarvisBuiltInToolRouter.match("camera vision"))
+        assertEquals(JarvisBuiltInTool.CAMERA_VISION, JarvisBuiltInToolRouter.match("camera start pannu"))
+        assertEquals(JarvisBuiltInTool.CAMERA_VISION, JarvisBuiltInToolRouter.match("open live camera"))
+        assertNull(JarvisBuiltInToolRouter.match("open camera"))
+
         // A plain "stop" still means stop the active JARVIS task.
         assertEquals(QuickCommand.Stop, QuickCommandMatcher.match("stop"))
         assertNull(QuickCommandMatcher.match("stop video then open settings"))
@@ -100,8 +116,43 @@ class CommandsTest {
         assertEquals("yt_home", Teleport.matchInstant("youtube open pannidu")?.cmdLine)
         assertEquals("yt_home", Teleport.matchInstant("open youtube pannunga")?.cmdLine)
         assertEquals("yt_home", Grammar.parse("yt_home")?.verb)
+        assertEquals("yt_pause", Grammar.parse("yt_pause")?.verb)
+        assertEquals("yt_resume", Grammar.parse("yt_resume")?.verb)
+        assertEquals("yt_stop", Grammar.parse("yt_stop")?.verb)
+        assertEquals("yt_fullscreen", Grammar.parse("yt_fullscreen")?.verb)
+        assertEquals("yt_pause", YouTubeMediaCommand.parse("pause youtube"))
+        assertEquals("yt_resume", YouTubeMediaCommand.parse("resume the video"))
+        assertEquals("yt_stop", YouTubeMediaCommand.parse("youtube stop pannu"))
+        assertEquals("yt_stop", YouTubeMediaCommand.parse("stop", youtubeForeground = true))
+        assertEquals("yt_fullscreen", YouTubeMediaCommand.parse("youtube full screen pannu"))
+        assertEquals("yt_fullscreen", YouTubeMediaCommand.parse("youtube full screen pannidu"))
+        assertEquals("yt_fullscreen", YouTubeMediaCommand.parse("youtube ah full screen pannu"))
+        assertEquals("yt_fullscreen", YouTubeMediaCommand.parse("video va full screen la podu"))
+        assertEquals("yt_fullscreen", YouTubeMediaCommand.parse("full screen", youtubeForeground = true))
+        assertEquals("yt_fullscreen", YouTubeMediaCommand.parse("full screen pannu", youtubeForeground = true))
+        assertNull(YouTubeMediaCommand.parse("full screen", youtubeForeground = false))
+        assertNull(YouTubeMediaCommand.parse("full screen pannu", youtubeForeground = false))
         assertNotNull(Teleport.matchInstant("play lofi beats on youtube"))
         assertNotNull(Teleport.matchInstant("youtube la lofi beats play pannu"))
+    }
+
+    @Test
+    fun localBrainCanBeExplicitlyInvokedInTamilAndEnglish() {
+        assertEquals("What is gravity?", LocalBrainVoiceCommand.parse("Local Brain, What is gravity?"))
+        assertEquals("Explain thermodynamics", LocalBrainVoiceCommand.parse("Ask the offline brain: Explain thermodynamics"))
+        assertNull(LocalBrainVoiceCommand.parse("Explain thermodynamics"))
+    }
+
+    @Test
+    fun parsesNativeThreeDimensionalDiagramCommand() {
+        val payload = """{"title":"Motor assembly","objects":[{"type":"box","label":"Housing"}]}"""
+        val commandLine = "diagram \"" + payload.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+        val cmd = Grammar.parse(commandLine)
+        assertNotNull(cmd)
+        assertEquals("diagram", cmd!!.verb)
+        assertEquals(payload, cmd.text)
+        assertEquals(true, cmd.mutating)
+        assertEquals(true, "diagram" in Cmd.SCREEN_CHANGING)
     }
 
     @Test
