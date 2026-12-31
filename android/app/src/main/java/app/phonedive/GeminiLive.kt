@@ -1089,7 +1089,7 @@ class GeminiLiveClient(
                 delay(150)
             }
             if (rec == null) {
-                L.e(TAG, "live: AudioRecord could not initialise after six attempts; switching to Android speech recognition")
+                L.w(TAG, "live: AudioRecord could not initialise after six attempts; switching to Android speech recognition")
                 main.post {
                     if (!closed && micStreaming) {
                         setMicActive(false, false)
@@ -1150,10 +1150,10 @@ class GeminiLiveClient(
                 }
             } catch (e: SecurityException) {
                 captureFailed = true
-                L.e(TAG, "live: microphone permission/capture error: ${e.message}")
+                L.w(TAG, "live: microphone permission/capture error: ${e.message}")
             } catch (e: Exception) {
                 captureFailed = true
-                L.e(TAG, "live: microphone capture stopped: ${e.message}")
+                L.w(TAG, "live: microphone capture stopped: ${e.message}")
             } finally {
                 runCatching { rec.stop() }
                 runCatching { rec.release() }
