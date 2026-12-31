@@ -113,6 +113,26 @@ class TtsEngine(private val context: Context, private val prefs: Prefs) {
         main.post { if (sysReady) runCatching { sysTts?.setSpeechRate(prefs.voiceSpeed) } }
     }
 
+    /** Plays a short real Gemini neural-voice sample without changing the user's TTS mode. */
+    fun previewGeminiVoice(voiceName: String, onResult: ((Boolean) -> Unit)? = null): Boolean {
+        val key = prefs.geminiKey?.takeIf { it.isNotBlank() } ?: return false
+        main.post {
+            stop()
+            val token = generation.incrementAndGet()
+            speaking = true
+            onDone = null
+            playJob = scope.launch {
+                val sample = "வணக்கம்! I'm SADHIK JARVIS. I can speak Tamil and English clearly and naturally."
+                val outcome = speakGemini(sample, token, voiceName)
+                if (!isCurrent(token)) return@launch
+                val ok = outcome.completed && outcome.fallbackText == null
+                finish(token)
+                onResult?.let { callback -> main.post { callback(ok) } }
+            }
+        }
+        return true
+    }
+
     private fun pcmLevel(data: ByteArray, offset: Int, length: Int): Float {
         var sum = 0.0
         var count = 0
@@ -158,7 +178,7 @@ class TtsEngine(private val context: Context, private val prefs: Prefs) {
             !prefs.geminiKey.isNullOrBlank()
         if (useGemini) {
             playJob = scope.launch {
-                val outcome = speakGemini(text, token)
+                val outcome = speakGemini(text, token, prefs.geminiVoice)
                 if (!isCurrent(token)) return@launch
                 val fallback = outcome.fallbackText
                 if (fallback != null) {
@@ -262,13 +282,13 @@ class TtsEngine(private val context: Context, private val prefs: Prefs) {
             finish(token)
         }
     }
-    private fun speakGemini(text: String, token: Long): GeminiSpeechOutcome {
+    private fun speakGemini(text: String, token: Long, voiceName: String): GeminiSpeechOutcome {
         val key = prefs.geminiKey ?: return GeminiSpeechOutcome(false, text)
         val chunks = SpeechTextChunks.split(text, maxChars = 220)
         if (chunks.isEmpty()) return GeminiSpeechOutcome(true)
         for (index in chunks.indices) {
             if (!isCurrent(token)) return GeminiSpeechOutcome(false)
-            val pcm = requestGeminiPcm(chunks[index], key) ?: run {
+            val pcm = requestGeminiPcm(chunks[index], key, voiceName) ?: run {
                 if (!isCurrent(token)) return GeminiSpeechOutcome(false)
                 return GeminiSpeechOutcome(false, chunks.drop(index).joinToString(" "))
             }
@@ -280,16 +300,16 @@ class TtsEngine(private val context: Context, private val prefs: Prefs) {
         return GeminiSpeechOutcome(true)
     }
 
-    private fun requestGeminiPcm(text: String, key: String): ByteArray? {
+    private fun requestGeminiPcm(text: String, key: String, voiceName: String): ByteArray? {
         val model = prefs.geminiTtsModel
         val url = "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$key"
         val body = JSONObject()
-            .put("contents", JSONArray().put(JSONObject().put("parts", JSONArray().put(JSONObject().put("text", "Say this naturally and conversationally, with subtle context-appropriate emotion, varied intonation and relaxed pacing. Use a quiet breath, sigh, chuckle or laugh only when it genuinely fits; never force these sounds or read these instructions aloud. Speak these exact words: $text")))))
+            .put("contents", JSONArray().put(JSONObject().put("parts", JSONArray().put(JSONObject().put("text", "Read the exact text naturally and conversationally. Pronounce every word clearly with smooth connected speech, natural rhythm, gentle intonation and short pauses at punctuation. Do not add, omit, translate or paraphrase any words. Text: $text")))))
             .put("generationConfig", JSONObject()
                 .put("responseModalities", JSONArray().put("AUDIO"))
                 .put("speechConfig", JSONObject()
                     .put("voiceConfig", JSONObject()
-                        .put("prebuiltVoiceConfig", JSONObject().put("voiceName", prefs.geminiVoice)))))
+                        .put("prebuiltVoiceConfig", JSONObject().put("voiceName", voiceName)))))
             .toString()
         val request = Request.Builder()
             .url(url)
