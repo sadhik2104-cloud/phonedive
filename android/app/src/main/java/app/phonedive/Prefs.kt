@@ -98,6 +98,10 @@ class Prefs(context: Context) {
     var savedConversationTurns: String?
         get() = getSecret("conversation_turns")
         set(v) = setSecret("conversation_turns", v)
+    /** Persist and recall recent conversation history between app sessions. */
+    var conversationMemoryEnabled: Boolean
+        get() = bool("conversation_memory_enabled", true)
+        set(v) = put("conversation_memory_enabled", v)
 
     /** Automatic backup failover for turn-based providers: "auto" | "off" | provider id. */
     var backupProvider: String
