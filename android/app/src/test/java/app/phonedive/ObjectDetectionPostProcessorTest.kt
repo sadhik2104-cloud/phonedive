@@ -61,6 +61,29 @@ class ObjectDetectionPostProcessorTest {
     }
 
     @Test
+    fun confidenceThresholdCanBeChangedAndClearsPreviousFrameHistory() {
+        val processor = ObjectDetectionPostProcessor(confidenceThreshold = 0.55f)
+        val candidate = box("bottle", 0.70f, 10f, 20f, 110f, 220f)
+        assertTrue(processor.process(listOf(candidate)).isEmpty())
+        assertEquals(1, processor.process(listOf(candidate)).size)
+
+        processor.setConfidenceThreshold(0.75f)
+        assertTrue(processor.process(listOf(candidate)).isEmpty())
+        assertEquals(0.75f, processor.confidenceThreshold, 0.0001f)
+    }
+
+    @Test
+    fun stableDetectionRetainsItsOriginalBoundingBoxCoordinates() {
+        val processor = ObjectDetectionPostProcessor()
+        val candidate = box("laptop", 0.80f, 12f, 24f, 212f, 324f)
+        processor.process(listOf(candidate))
+        val stable = processor.process(listOf(candidate)).single()
+        assertEquals(12f, stable.box.left, 0.0001f)
+        assertEquals(24f, stable.box.top, 0.0001f)
+        assertEquals(212f, stable.box.right, 0.0001f)
+        assertEquals(324f, stable.box.bottom, 0.0001f)
+    }
+    @Test
     fun nmsAndTemporalWeightsSumToOne() {
         assertEquals(
             1f,
