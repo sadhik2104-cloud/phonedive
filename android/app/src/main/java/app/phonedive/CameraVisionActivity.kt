@@ -67,6 +67,7 @@ class CameraVisionActivity : ComponentActivity() {
     @Volatile private var yoloLoading = false
     private val imageTransformFactory = ImageProxyTransformFactory()
     private var lastRenderedFrameTimestampNs = 0L
+    @Volatile private var latestCameraFrameTimestampNs = 0L
     private var fpsWindowStartedAtMs = 0L
     private var fpsSamples = 0
     @Volatile private var inferenceFps = 0f
@@ -453,6 +454,7 @@ class CameraVisionActivity : ComponentActivity() {
             return
         }
         lastCameraFrameAtMs = SystemClock.elapsedRealtime()
+        latestCameraFrameTimestampNs = proxy.imageInfo.timestamp
         updateLatestCameraFrame(proxy)
         val model = yoloDetector
         if (model == null && detectorUnavailable) {
@@ -539,7 +541,10 @@ class CameraVisionActivity : ComponentActivity() {
     ) {
         recordInferenceRate()
         runOnUiThread {
-            if (isFinishing || isDestroyed || generation != bindGeneration || frameTimestampNs < lastRenderedFrameTimestampNs) {
+            if (isFinishing || isDestroyed || generation != bindGeneration ||
+                frameTimestampNs < lastRenderedFrameTimestampNs ||
+                latestCameraFrameTimestampNs - frameTimestampNs > MAX_DETECTION_STALENESS_NS
+            ) {
                 return@runOnUiThread
             }
             lastRenderedFrameTimestampNs = frameTimestampNs
@@ -788,6 +793,7 @@ class CameraVisionActivity : ComponentActivity() {
     private companion object {
         const val YOLO_MIN_FRAME_INTERVAL_MS = 250L
         const val MLKIT_MIN_FRAME_INTERVAL_MS = 180L
+        const val MAX_DETECTION_STALENESS_NS = 600_000_000L
     }
 
     private fun Int.dp(): Int = (this * resources.displayMetrics.density).toInt()
