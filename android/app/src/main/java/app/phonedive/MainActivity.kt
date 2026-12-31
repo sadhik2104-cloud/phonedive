@@ -314,14 +314,18 @@ class MainActivity : Activity() {
         heroStage.addView(startButton, LinearLayout.LayoutParams(-1, -2))
         cockpitMain.addView(heroStage, lp(bottom = 14))
 
-        // Keep Live Camera available; web-search shortcut is intentionally omitted.
+        // Keep Live Camera and explicit whole-display Screen Cast available from the home page.
         val cameraAction = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
         }
         cameraAction.addView(
             pillButton("LIVE CAMERA", accentBlue) { openLiveCamera() },
-            LinearLayout.LayoutParams(-1, -2)
+            LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(6f) }
+        )
+        cameraAction.addView(
+            pillButton("SCREEN CAST", accentGreen) { requestScreenCast() },
+            LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(6f) }
         )
         cockpitMain.addView(cameraAction, lp(bottom = 14))
 
@@ -883,6 +887,46 @@ class MainActivity : Activity() {
             mgr.createScreenCaptureIntent()
         }
 
+    /** Requests Android's one-time whole-screen capture permission. */
+    private fun requestScreenCast() {
+        val svc = AgentService.instance ?: run {
+            Toast.makeText(this, "Enable JARVIS Accessibility first.", Toast.LENGTH_LONG).show()
+            openAccessibilitySettings()
+            return
+        }
+        if (!prefs.hasActiveCredentials) {
+            Toast.makeText(this, "Connect an AI provider before Screen Cast.", Toast.LENGTH_LONG).show()
+            setSettingsVisible(true)
+            return
+        }
+        if (prefs.provider == "skydive") {
+            Toast.makeText(this, "Screen Cast currently supports Gemini Live, OpenAI Realtime and turn-based providers.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val manager = getSystemService(android.media.projection.MediaProjectionManager::class.java)
+        if (manager == null) {
+            Toast.makeText(this, "Android Screen Cast is unavailable on this device.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val voiceReady = prefs.micMode != "type" &&
+            checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        if (!shareRequest.begin(
+                prefs.provider,
+                voice = voiceReady,
+                text = "Look at my shared screen. Briefly describe what is visible and help me with it."
+            )
+        ) {
+            Toast.makeText(this, "A Screen Cast permission request is already open.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        try {
+            startActivityForResult(wholeScreenRequest(manager), REQ_MEDIA_PROJECTION)
+        } catch (e: Exception) {
+            shareRequest.finish(prefs.provider, approved = false, hasGrant = false)
+            Toast.makeText(this, "Could not open Android Screen Cast: ${e.message ?: "unknown error"}", Toast.LENGTH_LONG).show()
+        }
+    }
+
     private fun launchSessionWithOptionalProjection(svc: AgentService, wantVoice: Boolean) {
         // Normal activation must not trigger Android's screen-recording/casting permission dialog.
         // Use the AccessibilityService UI tree for screen context. Full-display capture is an
@@ -899,14 +943,12 @@ class MainActivity : Activity() {
         if (requestCode == REQ_MEDIA_PROJECTION) {
             val request = shareRequest.finish(prefs.provider, resultCode == RESULT_OK, data != null)
             val svc = AgentService.instance
-            if (request == null || data == null || svc == null || svc.sessionOn || !prefs.hasActiveCredentials) {
+            if (request == null || data == null || svc == null || !prefs.hasActiveCredentials) {
                 Toast.makeText(this, R.string.share_cancelled, Toast.LENGTH_LONG).show()
                 return
             }
-            pendingRequest = request.text
-            svc.startSession(listenNow = request.voice && prefs.micMode != "type", projectionIntent = data)
+            svc.attachScreenCast(data, request.voice && prefs.micMode != "type", request.text.orEmpty())
             moveTaskToBack(true)
-            deliverPending(svc)
             refresh()
         }
     }
