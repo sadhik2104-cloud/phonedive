@@ -11,6 +11,18 @@ The voice input path uses both supported sources:
 
 Every partial hypothesis now updates the JARVIS user transcript bubble while speech is in progress. The final hypothesis uses the same display path and then continues through `Agent.onSpeech(..., final = true)` into the existing task router. The preview is transient UI only; it is not added to long-term memory. If Android or the transcription provider revises a phrase, the preview is replaced with the newer hypothesis.
 
+## 2. Cross-app live dictation
+
+The explicit **Live Dictation — type into any app** setting routes speech recognition away from the agent command planner and into the currently focused editor:
+
+1. The user enables Live Dictation, opens an app such as WhatsApp, and taps its message composer.
+2. Android `SpeechRecognizer.onPartialResults()` or the Gemini transcriber supplies a growing text hypothesis.
+3. On Android 13+, `AccessibilityInputConnection.setComposingText()` replaces the in-progress composition instead of appending duplicate partial words.
+4. The final hypothesis is committed with `commitText()`. No Send/Enter action is triggered.
+5. The mode refuses password/sensitive inputs. Say **“stop dictation”** to switch back to normal JARVIS voice commands.
+
+Android 11/12 uses an AccessibilityNodeInfo `ACTION_SET_TEXT` fallback when the focused editor exposes a writable node. App-specific custom/secure fields may not support that fallback.
+
 ## 2. Screen context: Android Accessibility Services API
 
 The operator already declares an `AccessibilityService` with `canRetrieveWindowContent`, interactive-window retrieval and view-ID reporting. Its screen pipeline is:
