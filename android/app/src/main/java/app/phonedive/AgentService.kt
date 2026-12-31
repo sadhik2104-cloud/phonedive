@@ -675,7 +675,7 @@ class AgentService : AccessibilityService(), Voice.Listener {
         // Dictation is a separate explicit mode: speech is typed in the focused app,
         // never interpreted as a phone-control command while this switch is enabled.
         if (prefs.dictationModeEnabled) {
-            val stop = final && isStopDictationPhrase(text)
+            val stop = isStopDictationPhrase(text)
             if (stop) {
                 setDictationModeEnabled(false)
                 overlay.agentText("Live dictation stopped.", 2200L)
