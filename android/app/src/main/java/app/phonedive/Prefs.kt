@@ -118,7 +118,7 @@ class Prefs(context: Context) {
             else -> m
         }
         set(v) = put("openai_realtime_model", v)
-    var openaiVoice: String get() = str("openai_voice", "echo").let { if (it == "alloy") "echo" else it }; set(v) = put("openai_voice", v)
+    var openaiVoice: String get() = str("openai_voice", "marin"); set(v) = put("openai_voice", v)
     var geminiFlashModel: String
         get() = when (val model = str("gemini_flash_model", "gemini-helium")) {
             "gemini-3.8-flash", "gemini-3.7-flash" -> "gemini-helium"
