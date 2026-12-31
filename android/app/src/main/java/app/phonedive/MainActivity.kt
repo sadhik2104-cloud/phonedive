@@ -891,21 +891,9 @@ class MainActivity : Activity() {
         }
 
     private fun launchSessionWithOptionalProjection(svc: AgentService, wantVoice: Boolean) {
-        val wantProjection = ((prefs.provider == "skydive" && prefs.skydiveSignedIn) || prefs.fastScreenCapture) &&
-            !svc.projectionStream.isActive && svc.pendingProjectionIntent == null
-        if (wantProjection) {
-            val mgr = getSystemService(android.media.projection.MediaProjectionManager::class.java)
-            val request = pendingRequest
-            pendingRequest = null
-            if (!shareRequest.begin(prefs.provider, wantVoice, request)) return
-            if (mgr == null || runCatching {
-                    startActivityForResult(wholeScreenRequest(mgr), REQ_MEDIA_PROJECTION)
-                }.isFailure) {
-                shareRequest.finish(prefs.provider, false, false)
-                Toast.makeText(this, R.string.share_failed, Toast.LENGTH_LONG).show()
-            }
-            return
-        }
+        // Normal activation must not trigger Android's screen-recording/casting permission dialog.
+        // Use the AccessibilityService UI tree for screen context. Full-display capture is an
+        // explicit, separate capability and is never started by the ordinary Start button.
         svc.startSession(listenNow = wantVoice)
         moveTaskToBack(true)
         deliverPending(svc)
