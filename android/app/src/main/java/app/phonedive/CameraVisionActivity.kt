@@ -441,53 +441,77 @@ class CameraVisionActivity : ComponentActivity() {
         results.text = "$detail\nCheck that another app is not using the camera, then tap RETRY."
     }
 
-    private fun analyseFrame(proxy: androidx.camera.core.ImageProxy) {
+    private fun analyseFrame(proxy: androidx.camera.core.ImageProxy, generation: Int) {
         val mediaImage = proxy.image
-        if (mediaImage == null) {
+        if (mediaImage == null || generation != bindGeneration) {
             proxy.close()
             return
         }
-
         lastCameraFrameAtMs = SystemClock.elapsedRealtime()
-        // Keep one compact live frame per second for direct multimodal questions.
         updateLatestCameraFrame(proxy)
-
-        // ML Kit is optional: an OEM/Play Services inference failure must never tear down CameraX.
-        if (detectorUnavailable) {
+        val model = yoloDetector
+        if (model == null && detectorUnavailable) {
             proxy.close()
             return
         }
-
-        // Camera preview remains at the camera's native frame rate. Object inference is
-        // deliberately capped to reduce CPU/thermal load on mid-range phones.
+        // Keep inference work bounded and discard stale frames instead of queueing them.
         val now = SystemClock.elapsedRealtime()
-        if (now - lastDetectionStartedAt < 180L || !processing.compareAndSet(false, true)) {
+        val interval = if (model != null) YOLO_MIN_FRAME_INTERVAL_MS else MLKIT_MIN_FRAME_INTERVAL_MS
+        if (now - lastDetectionStartedAt < interval || !processing.compareAndSet(false, true)) {
             proxy.close()
             return
         }
         lastDetectionStartedAt = now
-        try {
-            detector.process(InputImage.fromMediaImage(mediaImage, proxy.imageInfo.rotationDegrees))
-                .addOnSuccessListener { detected ->
-                    val lines = detected.map { item ->
-                        val best = item.labels.maxByOrNull { it.confidence }
-                        if (best == null) "Object detected"
-                        else String.format(Locale.US, "%s · %.0f%%", best.text, best.confidence * 100f)
-                    }.distinct().take(6)
-                    runOnUiThread {
-                        if (!isFinishing && !isDestroyed) {
-                            status.text = "LIVE · On-device object detection"
-                            results.text = if (lines.isEmpty()) {
-                                "No object label detected. Move closer or improve lighting."
-                            } else {
-                                "I can see:\n" + lines.joinToString("\n")
-                            }
-                        }
+        val timestampNs = proxy.imageInfo.timestamp
+        val rotation = proxy.imageInfo.rotationDegrees
+        val sourceWidth = if (rotation % 180 == 0) proxy.width else proxy.height
+        val sourceHeight = if (rotation % 180 == 0) proxy.height else proxy.width
+        val transform = runCatching { imageTransformFactory.getOutputTransform(proxy) }.getOrNull()
+        val threshold = postProcessor.confidenceThreshold
+
+        if (model != null) {
+            try {
+                val candidates = model.detect(proxy, threshold)
+                val stable = postProcessor.process(candidates)
+                showDetectionResult(stable, transform, timestampNs, generation, sourceWidth, sourceHeight, "YOLO11n · ${model.providerLabel}")
+            } catch (error: Exception) {
+                L.w("CameraVision", "YOLO11n inference failed; switching to ML Kit fallback: ${error.message}")
+                val failed = yoloDetector
+                yoloDetector = null
+                runCatching { failed?.close() }
+                postProcessor.reset()
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) {
+                        modelButton.text = "RETRY YOLO11n"
+                        results.text = "YOLO11n could not run. ML Kit fallback is active. ${error.message.orEmpty()}"
                     }
                 }
-                .addOnFailureListener { error ->
-                    disableObjectDetection(error)
+            } finally {
+                processing.set(false)
+                proxy.close()
+            }
+            return
+        }
+
+        try {
+            detector.process(InputImage.fromMediaImage(mediaImage, rotation))
+                .addOnSuccessListener { detected ->
+                    val candidates = detected.mapNotNull { item ->
+                        val best = item.labels.maxByOrNull { it.confidence } ?: return@mapNotNull null
+                        val box = item.boundingBox
+                        ObjectDetectionCandidate(
+                            label = best.text,
+                            score = best.confidence,
+                            left = box.left.toFloat(),
+                            top = box.top.toFloat(),
+                            right = box.right.toFloat(),
+                            bottom = box.bottom.toFloat(),
+                        )
+                    }
+                    val stable = postProcessor.process(candidates)
+                    showDetectionResult(stable, transform, timestampNs, generation, sourceWidth, sourceHeight, "ML Kit fallback")
                 }
+                .addOnFailureListener { error -> disableObjectDetection(error) }
                 .addOnCompleteListener {
                     processing.set(false)
                     proxy.close()
@@ -495,11 +519,70 @@ class CameraVisionActivity : ComponentActivity() {
         } catch (error: Exception) {
             processing.set(false)
             proxy.close()
-            // The frame source is still valid. Disable only the faulty detector, not the camera.
             disableObjectDetection(error)
         }
     }
 
+    private fun showDetectionResult(
+        stable: List<StableObjectDetection>,
+        sourceTransform: OutputTransform?,
+        frameTimestampNs: Long,
+        generation: Int,
+        sourceWidth: Int,
+        sourceHeight: Int,
+        engineLabel: String,
+    ) {
+        recordInferenceRate()
+        runOnUiThread {
+            if (isFinishing || isDestroyed || generation != bindGeneration || frameTimestampNs < lastRenderedFrameTimestampNs) {
+                return@runOnUiThread
+            }
+            lastRenderedFrameTimestampNs = frameTimestampNs
+            val boxes = ArrayList<CameraDetectionBox>()
+            val previewTransform = preview.outputTransform
+            if (sourceTransform != null && previewTransform != null) {
+                runCatching {
+                    val coordinates = CoordinateTransform(sourceTransform, previewTransform)
+                    stable.forEach { item ->
+                        val box = item.box
+                        val bounds = RectF(box.left, box.top, box.right, box.bottom)
+                        coordinates.mapRect(bounds)
+                        if (bounds.width() > 1f && bounds.height() > 1f) {
+                            boxes += CameraDetectionBox(item.label, item.modelConfidence, bounds)
+                        }
+                    }
+                }.onFailure { L.w("CameraVision", "Coordinate mapping failed: ${it.message}") }
+            }
+            detectionOverlay.setDetections(boxes)
+            val lines = stable.take(5).map { item ->
+                val box = item.box
+                val x = (box.left / sourceWidth * 100f).toInt().coerceIn(0, 100)
+                val y = (box.top / sourceHeight * 100f).toInt().coerceIn(0, 100)
+                val w = ((box.right - box.left) / sourceWidth * 100f).toInt().coerceIn(0, 100)
+                val h = ((box.bottom - box.top) / sourceHeight * 100f).toInt().coerceIn(0, 100)
+                String.format(Locale.US, "%s · %.0f%% · x%d y%d w%d h%d", item.label, item.modelConfidence * 100f, x, y, w, h)
+            }
+            status.text = "$engineLabel · ${"%.1f".format(Locale.US, inferenceFps)} FPS"
+            results.text = if (lines.isEmpty()) {
+                "No stable object yet. Keep it in view or lower the confidence threshold."
+            } else {
+                "Objects · relative box coordinates (%):\n" + lines.joinToString("\n")
+            }
+        }
+    }
+
+    @Synchronized
+    private fun recordInferenceRate() {
+        val now = SystemClock.elapsedRealtime()
+        if (fpsWindowStartedAtMs == 0L) fpsWindowStartedAtMs = now
+        fpsSamples++
+        val elapsed = now - fpsWindowStartedAtMs
+        if (elapsed >= 1_000L) {
+            inferenceFps = fpsSamples * 1_000f / elapsed
+            fpsSamples = 0
+            fpsWindowStartedAtMs = now
+        }
+    }
     private fun disableObjectDetection(error: Throwable) {
         detectorUnavailable = true
         L.w("CameraVision", "On-device labels disabled; CameraX frame capture remains active: ${error.message}")
