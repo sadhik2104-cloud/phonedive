@@ -116,8 +116,26 @@ class CommandsTest {
         assertEquals("yt_home", Teleport.matchInstant("youtube open pannidu")?.cmdLine)
         assertEquals("yt_home", Teleport.matchInstant("open youtube pannunga")?.cmdLine)
         assertEquals("yt_home", Grammar.parse("yt_home")?.verb)
+        assertEquals("yt_pause", Grammar.parse("yt_pause")?.verb)
+        assertEquals("yt_resume", Grammar.parse("yt_resume")?.verb)
+        assertEquals("yt_stop", Grammar.parse("yt_stop")?.verb)
+        assertEquals("yt_fullscreen", Grammar.parse("yt_fullscreen")?.verb)
+        assertEquals("yt_pause", YouTubeMediaCommand.parse("pause youtube"))
+        assertEquals("yt_resume", YouTubeMediaCommand.parse("resume the video"))
+        assertEquals("yt_stop", YouTubeMediaCommand.parse("youtube stop pannu"))
+        assertEquals("yt_stop", YouTubeMediaCommand.parse("stop", youtubeForeground = true))
+        assertEquals("yt_fullscreen", YouTubeMediaCommand.parse("youtube full screen pannu"))
+        assertEquals("yt_fullscreen", YouTubeMediaCommand.parse("full screen", youtubeForeground = true))
+        assertNull(YouTubeMediaCommand.parse("full screen", youtubeForeground = false))
         assertNotNull(Teleport.matchInstant("play lofi beats on youtube"))
         assertNotNull(Teleport.matchInstant("youtube la lofi beats play pannu"))
+    }
+
+    @Test
+    fun localBrainCanBeExplicitlyInvokedInTamilAndEnglish() {
+        assertEquals("What is gravity?", LocalBrainVoiceCommand.parse("Local Brain, What is gravity?"))
+        assertEquals("Explain thermodynamics", LocalBrainVoiceCommand.parse("Ask the offline brain: Explain thermodynamics"))
+        assertNull(LocalBrainVoiceCommand.parse("Explain thermodynamics"))
     }
 
     @Test

@@ -2718,8 +2718,8 @@ class MainActivity : Activity() {
         val ready = runtimeStatus.second
         val explanation = when {
             !supported -> "Not enabled: Local Brain needs a 4 GB physical-RAM phone. Extended RAM does not count."
-            ready -> "Offline Q&A model is downloaded. When internet is weak, normal questions can be answered on this phone."
-            else -> "Download the Qwen3 mini model once (${LocalBrain.MODEL_SIZE_LABEL}). After that, basic text Q&A can work without internet. Wi-Fi recommended."
+            ready -> "Offline Q&A model is downloaded. Say “Local Brain, your question” to use it any time, even when internet is available."
+            else -> "Download the Qwen3 mini model once (${LocalBrain.MODEL_SIZE_LABEL}). After download, say “Local Brain, your question” for offline Q&A. Wi-Fi recommended."
         }
         providerConfig.addView(mutedText(explanation), lp(bottom = 8))
         if (!supported || ready) return
@@ -2748,7 +2748,7 @@ class MainActivity : Activity() {
                                     progress.text = "Downloading offline model: $doneMb / $totalMb MB"
                                 }
                             }
-                            progress.text = "Offline Brain ready. Weak-network Q&A will use it automatically."
+                            progress.text = "Offline Brain ready. Say “Local Brain, your question” to use it any time."
                             Toast.makeText(this@MainActivity, "Offline Brain downloaded", Toast.LENGTH_LONG).show()
                             AgentService.instance?.applySettings()
                         } catch (e: Exception) {

@@ -359,7 +359,9 @@ class Agent(private val svc: AgentService) {
         // A partial transcript may be only "stop" while the user is still saying
         // "stop video". Resolve generic stop only after the utterance is final.
         if (final && Words.isStop(text)) {
-            if (busy || reply != null) stopTask(spoken = true)
+            val youtubeForeground = svc.rootInActiveWindow?.packageName?.toString() == "com.google.android.youtube"
+            if (youtubeForeground) runInstant(listOf("yt_stop"))
+            else if (busy || reply != null) stopTask(spoken = true)
             else controlActiveMedia(play = false)
             return
         }
@@ -635,6 +637,29 @@ class Agent(private val svc: AgentService) {
         svc.overlay.hideAnswer()
         svc.overlay.hideCommandBar()
 
+        // Explicit Local Brain requests bypass cloud/live providers, even when internet is available.
+        LocalBrainVoiceCommand.parse(trimmed)?.let { question ->
+            val available = runCatching { LocalBrain.deviceSupported(svc) }.getOrDefault(false)
+            val installed = runCatching { LocalBrain.isInstalled(svc) }.getOrDefault(false)
+            val message = when {
+                !available -> "Local Brain needs a phone with at least 4 GB physical RAM."
+                !installed -> "Local Brain model is not downloaded yet. Open JARVIS Settings and download Offline Brain first."
+                else -> null
+            }
+            if (message == null) answerLocalQuestion(question) else {
+                svc.overlay.agentText(message, 5000L)
+                svc.voice.say(message, force = true)
+            }
+            return
+        }
+
+        // Route YouTube media commands locally before the generic task matcher.
+        val youtubeForeground = svc.rootInActiveWindow?.packageName?.toString() == "com.google.android.youtube"
+        YouTubeMediaCommand.parse(trimmed, youtubeForeground)?.let { command ->
+            runInstant(listOf(command))
+            return
+        }
+
         // 0. Zero-LLM 0ms Instant Voice Control Commands (pause, resume, quiet, talk, status, close app, split screen).
         QuickCommandMatcher.match(trimmed)?.let { qc ->
             if (handleQuickCommand(qc)) return
@@ -842,9 +867,12 @@ class Agent(private val svc: AgentService) {
                 throw e
             } catch (e: Exception) {
                 log("offline brain failed: ${e.message ?: e.javaClass.simpleName}")
-                svc.overlay.agentText("Offline Brain couldn't start. Reconnect to the internet or free some phone memory.", 5000L)
-                if (activeLive != null && liveClient === activeLive) activeLive.setMicActive(true)
-                else enterFollowUpIfSmart()
+                val message = "Local Brain couldn't reply: " + (e.message ?: "model runtime error")
+                svc.overlay.agentText(message, 6000L)
+                svc.voice.sayLocal(message) {
+                    if (activeLive != null && liveClient === activeLive) activeLive.setMicActive(true)
+                    else enterFollowUpIfSmart()
+                }
             }
         }
     }
@@ -977,6 +1005,13 @@ class Agent(private val svc: AgentService) {
     fun warm() {
         preparePlanner()
         refreshAnticipation(show = true)
+        // Warm only an already-downloaded model and only when Android reports enough free RAM.
+        if (runCatching { LocalBrain.isInstalled(svc) && LocalBrain.deviceSupported(svc) }.getOrDefault(false)) {
+            scope.launch(Dispatchers.IO) {
+                runCatching { LocalBrain.warm(svc) }
+                    .onFailure { log("Local Brain warm-up skipped: ${it.message ?: it.javaClass.simpleName}") }
+            }
+        }
     }
 
     /** Sends one fresh live-camera frame to a vision-capable planner for read-only Q&A. */
@@ -1366,6 +1401,8 @@ class Agent(private val svc: AgentService) {
                         speakSpotifyOutcome(cmd.text.orEmpty(), out)
                     } else if (cmd.verb == "yt_play") {
                         speakYouTubeOutcome(cmd.text.orEmpty(), out)
+                    } else if (cmd.verb in setOf("yt_pause", "yt_resume", "yt_stop", "yt_fullscreen")) {
+                        speakYouTubeControlOutcome(cmd.verb, out)
                     } else if (!out.ok) {
                         svc.overlay.agentText(out.note, 2500)
                     }
@@ -1405,6 +1442,27 @@ class Agent(private val svc: AgentService) {
             svc.voice.say(message, force = true)
         } else {
             svc.overlay.agentText(message, 3000L)
+        }
+    }
+
+    private fun speakYouTubeControlOutcome(command: String, outcome: Outcome) {
+        val action = when (command) {
+            "yt_pause" -> "Video paused."
+            "yt_resume" -> "Video resumed."
+            "yt_stop" -> "YouTube playback stopped."
+            "yt_fullscreen" -> "YouTube full screen enabled."
+            else -> "YouTube command completed."
+        }
+        val message = if (outcome.ok) action else outcome.note
+        svc.overlay.agentText(message, 3000L)
+        if (prefs.speakReplies) {
+            val live = liveClient
+            if (live != null) {
+                live.setMicActive(false)
+                svc.voice.say(message, force = true) {
+                    if (liveClient === live && prefs.micMode != "type") live.setMicActive(true)
+                }
+            } else svc.voice.say(message, force = true)
         }
     }
 

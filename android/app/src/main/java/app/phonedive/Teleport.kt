@@ -106,6 +106,57 @@ internal object YouTubeVoiceCommand {
     }
 }
 
+/** Explicit media actions and full-screen mode for the foreground YouTube app. */
+internal object YouTubeMediaCommand {
+    fun parse(raw: String, youtubeForeground: Boolean = false): String? {
+        val t = Words.norm(raw)
+        if (t.isBlank()) return null
+        val fullScreenPhrases = setOf(
+            "youtube full screen", "youtube fullscreen", "full screen youtube", "fullscreen youtube",
+            "make youtube full screen", "make the youtube video full screen", "full screen video",
+            "fullscreen video", "youtube full screen pannu", "youtube fullscreen pannu",
+            "video full screen pannu", "full screen pannu", "fullscreen pannu",
+            "full screen la podu", "youtube full screen la podu", "video va full screen la podu",
+            "video full screen la podu", "full screen mode"
+        )
+        if (t in fullScreenPhrases ||
+            Regex("""^(?:make (?:the )?)?(?:youtube )?(?:video )?full ?screen(?: la)? (?:pannu|panne|pannidu|pannunga|panunga)$""").matches(t) ||
+            (youtubeForeground && t in setOf("full screen", "fullscreen", "go full screen", "make it full screen"))
+        ) return "yt_fullscreen"
+
+        val stopPhrases = setOf(
+            "stop youtube", "stop the youtube video", "stop video", "stop the video",
+            "stop current video", "stop playing youtube", "youtube stop", "youtube stop pannu",
+            "youtube video stop pannu", "video stop pannu", "video va stop pannu",
+            "video va niruthu", "youtube niruthu", "stop youtube pannu", "end youtube video"
+        )
+        if (t in stopPhrases ||
+            Regex("""^(?:please )?stop(?: the)? (?:current )?(?:youtube )?video(?: please)?$""").matches(t) ||
+            (youtubeForeground && t == "stop")
+        ) return "yt_stop"
+
+        val pausePhrases = setOf(
+            "pause youtube", "pause the youtube video", "pause video", "pause the video",
+            "youtube pause", "youtube pause pannu", "youtube video pause pannu",
+            "video pause pannu", "video va pause pannu"
+        )
+        if (t in pausePhrases || Regex("""^(?:please )?pause(?: the)? (?:youtube )?video(?: please)?$""").matches(t) ||
+            (youtubeForeground && t == "pause")
+        ) return "yt_pause"
+
+        val resumePhrases = setOf(
+            "resume youtube", "resume video", "resume the video", "continue youtube",
+            "continue video", "play youtube", "play video", "play the video",
+            "youtube resume pannu", "youtube play pannu", "video play pannu", "video va play pannu"
+        )
+        if (t in resumePhrases || Regex("""^(?:please )?(?:resume|continue|play)(?: the)? (?:youtube )?video(?: please)?$""").matches(t) ||
+            (youtubeForeground && t == "resume")
+        ) return "yt_resume"
+
+        return null
+    }
+}
+
 internal object YouTubeAdSkipMatcher {
     private val exactLabels = setOf(
         "skip ad", "skip ads", "skip advertisement", "skip advertisements",
@@ -256,7 +307,7 @@ object Teleport {
      * Send Android media-session key events instead of guessing video-player coordinates.
      * Android routes these to the currently active media session (YouTube when it owns playback).
      */
-    fun controlActiveMedia(ctx: Context, play: Boolean): Outcome {
+    fun controlActiveMedia(ctx: Context, play: Boolean, targetPackage: String? = null): Outcome {
         val action = if (play) "play" else "pause"
         return runCatching {
             // With notification-listener access, Android exposes active media sessions directly.
@@ -265,13 +316,14 @@ object Teleport {
             val manager = ctx.getSystemService(android.media.session.MediaSessionManager::class.java)
             val controllers = runCatching { manager?.getActiveSessions(listener).orEmpty() }
                 .getOrDefault(emptyList())
-            val preferred = controllers.firstOrNull { controller ->
+            val matching = if (targetPackage == null) controllers else controllers.filter { it.packageName == targetPackage }
+            val preferred = matching.firstOrNull { controller ->
                 val state = controller.playbackState?.state
                 state == android.media.session.PlaybackState.STATE_PLAYING ||
                     state == android.media.session.PlaybackState.STATE_PAUSED ||
                     state == android.media.session.PlaybackState.STATE_BUFFERING ||
                     state == android.media.session.PlaybackState.STATE_CONNECTING
-            } ?: controllers.firstOrNull()
+            } ?: matching.firstOrNull()
 
             if (preferred != null) {
                 if (play) preferred.transportControls.play() else preferred.transportControls.pause()
@@ -295,6 +347,43 @@ object Teleport {
                 Outcome(true, "sent system media $action command")
             }.getOrElse { fallback ->
                 Outcome(false, "could not send media $action command: ${fallback.message ?: error.message}")
+            }
+        }
+    }
+
+    /** Stop the active media session; prefer YouTube when a package target is supplied. */
+    fun stopActiveMedia(ctx: Context, targetPackage: String? = null): Outcome {
+        return runCatching {
+            val listener = ComponentName(ctx, PhoneDiveNotificationService::class.java)
+            val manager = ctx.getSystemService(android.media.session.MediaSessionManager::class.java)
+            val controllers = runCatching { manager?.getActiveSessions(listener).orEmpty() }
+                .getOrDefault(emptyList())
+            val matching = if (targetPackage == null) controllers else controllers.filter { it.packageName == targetPackage }
+            val preferred = matching.firstOrNull { controller ->
+                val state = controller.playbackState?.state
+                state == android.media.session.PlaybackState.STATE_PLAYING ||
+                    state == android.media.session.PlaybackState.STATE_PAUSED ||
+                    state == android.media.session.PlaybackState.STATE_BUFFERING ||
+                    state == android.media.session.PlaybackState.STATE_CONNECTING
+            } ?: matching.firstOrNull()
+            if (preferred != null) {
+                preferred.transportControls.stop()
+                return@runCatching Outcome(true, "sent stop to the active media session")
+            }
+            val audio = ctx.getSystemService(AudioManager::class.java)
+                ?: return@runCatching Outcome(false, "media service unavailable")
+            audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_STOP))
+            audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_MEDIA_STOP))
+            Outcome(true, "sent system media stop command")
+        }.getOrElse { error ->
+            runCatching {
+                val audio = ctx.getSystemService(AudioManager::class.java)
+                    ?: return@runCatching Outcome(false, "media service unavailable")
+                audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_STOP))
+                audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_MEDIA_STOP))
+                Outcome(true, "sent system media stop command")
+            }.getOrElse { fallback ->
+                Outcome(false, "could not stop active media: ${fallback.message ?: error.message}")
             }
         }
     }

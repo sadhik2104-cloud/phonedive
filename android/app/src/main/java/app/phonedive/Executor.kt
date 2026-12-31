@@ -82,6 +82,10 @@ class Executor(private val svc: AgentService) {
         "yt_home" -> Teleport.openYoutube(svc)
         "yt" -> Teleport.youtubeSearch(svc, cmd.text ?: "")
         "yt_play" -> youtubePlay(cmd.text ?: "")
+        "yt_pause" -> Teleport.controlActiveMedia(svc, play = false, targetPackage = "com.google.android.youtube")
+        "yt_resume" -> Teleport.controlActiveMedia(svc, play = true, targetPackage = "com.google.android.youtube")
+        "yt_stop" -> Teleport.stopActiveMedia(svc, targetPackage = "com.google.android.youtube")
+        "yt_fullscreen" -> youtubeFullscreen()
         "spotify" -> spotifyPlay(cmd.text ?: "")
         "playstore" -> Teleport.playStoreSearch(svc, cmd.text ?: "")
         "websearch" -> Teleport.webSearch(svc, cmd.text ?: "")
@@ -127,6 +131,10 @@ class Executor(private val svc: AgentService) {
         "yt_home" -> Teleport.openYoutube(svc)
         "yt" -> Teleport.youtubeSearch(svc, cmd.text ?: "")
         "yt_play" -> youtubePlay(cmd.text ?: "")
+        "yt_pause" -> Teleport.controlActiveMedia(svc, play = false, targetPackage = "com.google.android.youtube")
+        "yt_resume" -> Teleport.controlActiveMedia(svc, play = true, targetPackage = "com.google.android.youtube")
+        "yt_stop" -> Teleport.stopActiveMedia(svc, targetPackage = "com.google.android.youtube")
+        "yt_fullscreen" -> youtubeFullscreen()
         "spotify" -> spotifyPlay(cmd.text ?: "")
         "playstore" -> Teleport.playStoreSearch(svc, cmd.text ?: "")
         "websearch" -> Teleport.webSearch(svc, cmd.text ?: "")
@@ -348,11 +356,78 @@ class Executor(private val svc: AgentService) {
             val pauseVisible = labels.any { it in setOf("pause", "pause video", "pause playback") }
             val skipVisible = labels.any { it in setOf("skip", "skip ad", "skip ads") }
             if (after.pkg == youtubePackage && after.fingerprint != before && pauseVisible && audioActive && !skipVisible) {
-                return Outcome(true, "YouTube is playing $clean.")
+                val fullScreen = youtubeFullscreen()
+                return Outcome(
+                    true,
+                    if (fullScreen.ok) "YouTube is playing $clean in full screen."
+                    else "YouTube is playing $clean, but full screen was not enabled: ${fullScreen.note}"
+                )
             }
             delay(180)
         }
         return Outcome(false, "I selected the YouTube result, but active video playback was not confirmed. I have not marked it as playing.")
+    }
+
+    /** Click YouTube's own full-screen control through the enabled Accessibility service. */
+    private suspend fun youtubeFullscreen(): Outcome {
+        val youtubePackage = "com.google.android.youtube"
+        val root = svc.rootInActiveWindow
+            ?: return Outcome(false, "YouTube screen is not available to Accessibility.")
+        if (root.packageName?.toString() != youtubePackage) {
+            return Outcome(false, "Open a YouTube video first.")
+        }
+
+        fun findControl(): Pair<AccessibilityNodeInfo?, Boolean> {
+            val pending = ArrayList<AccessibilityNodeInfo>()
+            pending += root
+            var visited = 0
+            var button: AccessibilityNodeInfo? = null
+            var alreadyFullScreen = false
+            while (pending.isNotEmpty() && visited++ < 1200) {
+                val node = pending.removeAt(pending.lastIndex)
+                val label = Words.norm(
+                    node.text?.toString().orEmpty() + " " + node.contentDescription?.toString().orEmpty()
+                )
+                val id = node.viewIdResourceName.orEmpty().lowercase()
+                if (label.contains("exit full screen") || label.contains("exit fullscreen") ||
+                    id.contains("exit_fullscreen")
+                ) alreadyFullScreen = true
+                val isFullScreenButton = !label.contains("exit") &&
+                    (id.contains("fullscreen") || label == "full screen" || label == "fullscreen" ||
+                        label == "enter full screen")
+                if (isFullScreenButton && node.isVisibleToUser && node.isEnabled) {
+                    var target: AccessibilityNodeInfo? = node
+                    var depth = 0
+                    while (target != null && depth < 6 && !target.isClickable) {
+                        target = target.parent
+                        depth++
+                    }
+                    if (target != null && target.isClickable && target.isEnabled) {
+                        button = target
+                        break
+                    }
+                }
+                for (i in 0 until node.childCount) {
+                    runCatching { node.getChild(i) }.getOrNull()?.let(pending::add)
+                }
+            }
+            return button to alreadyFullScreen
+        }
+
+        val (button, alreadyFullScreen) = findControl()
+        if (alreadyFullScreen) return Outcome(true, "YouTube is already in full screen.")
+        if (button == null) return Outcome(false, "YouTube's full-screen button is not visible. Tap the video once or enable auto-rotate.")
+        val clicked = button.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+        if (!clicked) return Outcome(false, "YouTube rejected the full-screen button action.")
+        delay(450L)
+        val after = svc.screen.tree(forceFresh = true)
+        val confirmed = after.pkg == youtubePackage && after.elements.any { element ->
+            val label = Words.norm(element.label + " " + element.node.contentDescription?.toString().orEmpty())
+            label.contains("exit full screen") || label.contains("exit fullscreen") ||
+                element.viewId.contains("exit_fullscreen")
+        }
+        return if (confirmed) Outcome(true, "YouTube full screen enabled.")
+        else Outcome(false, "Full-screen action was sent, but Android could not verify the screen change.")
     }
 
     private fun openDiagram(json: String): Outcome {

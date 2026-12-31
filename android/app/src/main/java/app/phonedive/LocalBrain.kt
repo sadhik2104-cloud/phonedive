@@ -113,6 +113,51 @@ object LocalBrain {
             // A successful file is retained. A partial file is removed by the caller's retry.
         }
 
+    private fun ensureAvailableMemory(context: Context) {
+        val am = context.getSystemService(ActivityManager::class.java)
+            ?: throw IllegalStateException("Android memory manager is unavailable.")
+        val mem = ActivityManager.MemoryInfo()
+        am.getMemoryInfo(mem)
+        if (mem.lowMemory || mem.availMem < MIN_AVAILABLE_RAM) {
+            throw IllegalStateException("Close background apps to free at least 1.2 GB RAM, then try Offline Brain again.")
+        }
+    }
+
+    /** Reuse one initialized engine; warming moves the expensive first-load cost out of the first question. */
+    private fun ensureEngine(context: Context, file: File): Engine {
+        engine?.takeIf { enginePath == file.absolutePath }?.let { return it }
+        runCatching { engine?.close() }
+        val threads = Runtime.getRuntime().availableProcessors().coerceIn(2, 4)
+        val created = Engine(
+            EngineConfig(
+                modelPath = file.absolutePath,
+                backend = Backend.CPU(threadCount = threads),
+                cacheDir = File(context.cacheDir, "offline_brain_cache").absolutePath,
+            )
+        )
+        try {
+            created.initialize()
+            enginePath = file.absolutePath
+            engine = created
+            return created
+        } catch (error: Throwable) {
+            runCatching { created.close() }
+            throw error
+        }
+    }
+
+    /** Load the model in the background after the voice session starts, not during app launch. */
+    suspend fun warm(context: Context) {
+        require(isInstalled(context)) { "Offline Brain model is not downloaded yet." }
+        require(deviceSupported(context)) { "This phone does not have enough physical RAM for Local Brain." }
+        modelMutex.withLock {
+            withContext(Dispatchers.IO) {
+                ensureAvailableMemory(context)
+                ensureEngine(context, modelFile(context))
+            }
+        }
+    }
+
     suspend fun answer(context: Context, turn: Turn, onText: (String) -> Unit) {
         require(isInstalled(context)) { "Offline Brain model is not downloaded yet." }
         require(deviceSupported(context)) { "This phone does not have enough physical RAM for Local Brain." }
@@ -120,33 +165,8 @@ object LocalBrain {
         modelMutex.withLock {
             withContext(Dispatchers.IO) {
                 val file = modelFile(context)
-                val am = context.getSystemService(ActivityManager::class.java)
-                val mem = ActivityManager.MemoryInfo()
-                am?.getMemoryInfo(mem)
-                if (mem.lowMemory || mem.availMem < MIN_AVAILABLE_RAM) {
-                    throw IllegalStateException("Close background apps to free at least 1.2 GB RAM, then try Offline Brain again.")
-                }
-
-                val activeEngine = engine?.takeIf { enginePath == file.absolutePath } ?: run {
-                    runCatching { engine?.close() }
-                    val created = Engine(
-                        EngineConfig(
-                            modelPath = file.absolutePath,
-                            backend = Backend.CPU(threadCount = 2),
-                            cacheDir = File(context.cacheDir, "offline_brain_cache").absolutePath,
-                        )
-                    )
-                    try {
-                        created.initialize()
-                        enginePath = file.absolutePath
-                        engine = created
-                        created
-                    } catch (error: Throwable) {
-                        runCatching { created.close() }
-                        throw error
-                    }
-                }
-
+                ensureAvailableMemory(context)
+                val activeEngine = ensureEngine(context, file)
                 val conversation = activeEngine.createConversation(
                     ConversationConfig(
                         systemInstruction = Contents.of(turn.system),
@@ -174,6 +194,19 @@ object LocalBrain {
             enginePath = null
         }
     }
+}
+
+/** Explicit voice prefix to invoke offline Q&A even while internet is available. */
+internal object LocalBrainVoiceCommand {
+    private val prefix = Regex(
+        """^(?:hey\s+)?(?:please\s+)?(?:ask\s+)?(?:the\s+)?(?:local|offline)\s+brain(?:\s+ai)?(?:\s+please)?(?:\s*[, :\-]\s*|\s+)(.+)$""",
+        RegexOption.IGNORE_CASE
+    )
+
+    fun parse(raw: String): String? =
+        prefix.matchEntire(raw.trim())?.groupValues?.getOrNull(1)
+            ?.trim()
+            ?.takeIf { it.length in 2..1200 }
 }
 
 class LocalBrainPlanner(private val context: Context) : Planner {
