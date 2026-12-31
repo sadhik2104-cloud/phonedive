@@ -641,6 +641,20 @@ class MainActivity : Activity() {
             mutedText("Save stable preferences and background here. Stored on this phone; sent to the selected AI provider only as context when you ask JARVIS for help."),
             lp(bottom = 8)
         )
+        profileCard.addView(switchRow(
+            "Remember conversations across sessions",
+            prefs.conversationMemoryEnabled,
+            "Keeps up to 300 interactions encrypted on this phone. JARVIS can retrieve relevant older context in new sessions. Turning this off clears conversation history; Personal Memory stays separate."
+        ) { enabled ->
+            prefs.conversationMemoryEnabled = enabled
+            if (!enabled) {
+                AgentService.instance?.agent?.clearConversationMemory()
+                    ?: run { prefs.savedConversationTurns = null }
+                Toast.makeText(this, "Conversation history cleared", Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(this, "Conversation memory enabled", Toast.LENGTH_SHORT).show()
+            }
+        }, lp(bottom = 8))
         val profileField = cleanInput("Example: Reply in simple Tamil + English. Keep answers direct and explain technical steps.", memory.personalMemory()).apply {
             isSingleLine = false
             setHorizontallyScrolling(false)
