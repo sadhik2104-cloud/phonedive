@@ -125,8 +125,13 @@ class CommandsTest {
         assertEquals("yt_stop", YouTubeMediaCommand.parse("youtube stop pannu"))
         assertEquals("yt_stop", YouTubeMediaCommand.parse("stop", youtubeForeground = true))
         assertEquals("yt_fullscreen", YouTubeMediaCommand.parse("youtube full screen pannu"))
+        assertEquals("yt_fullscreen", YouTubeMediaCommand.parse("youtube full screen pannidu"))
+        assertEquals("yt_fullscreen", YouTubeMediaCommand.parse("youtube ah full screen pannu"))
+        assertEquals("yt_fullscreen", YouTubeMediaCommand.parse("video va full screen la podu"))
         assertEquals("yt_fullscreen", YouTubeMediaCommand.parse("full screen", youtubeForeground = true))
+        assertEquals("yt_fullscreen", YouTubeMediaCommand.parse("full screen pannu", youtubeForeground = true))
         assertNull(YouTubeMediaCommand.parse("full screen", youtubeForeground = false))
+        assertNull(YouTubeMediaCommand.parse("full screen pannu", youtubeForeground = false))
         assertNotNull(Teleport.matchInstant("play lofi beats on youtube"))
         assertNotNull(Teleport.matchInstant("youtube la lofi beats play pannu"))
     }

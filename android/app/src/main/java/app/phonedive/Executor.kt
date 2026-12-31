@@ -368,33 +368,37 @@ class Executor(private val svc: AgentService) {
         return Outcome(false, "I selected the YouTube result, but active video playback was not confirmed. I have not marked it as playing.")
     }
 
-    /** Click YouTube's own full-screen control through the enabled Accessibility service. */
+    /** Click YouTube's own full-screen control through Accessibility, revealing hidden player controls when needed. */
     private suspend fun youtubeFullscreen(): Outcome {
         val youtubePackage = "com.google.android.youtube"
-        val root = svc.rootInActiveWindow
+        var root = svc.rootInActiveWindow
             ?: return Outcome(false, "YouTube screen is not available to Accessibility.")
         if (root.packageName?.toString() != youtubePackage) {
             return Outcome(false, "Open a YouTube video first.")
         }
+        val (beforeWidth, beforeHeight) = svc.screen.size()
 
-        fun findControl(): Pair<AccessibilityNodeInfo?, Boolean> {
+        fun findControl(screenRoot: AccessibilityNodeInfo): Pair<AccessibilityNodeInfo?, Boolean> {
             val pending = ArrayList<AccessibilityNodeInfo>()
-            pending += root
+            pending += screenRoot
             var visited = 0
             var button: AccessibilityNodeInfo? = null
             var alreadyFullScreen = false
-            while (pending.isNotEmpty() && visited++ < 1200) {
+            while (pending.isNotEmpty() && visited++ < 1600) {
                 val node = pending.removeAt(pending.lastIndex)
                 val label = Words.norm(
                     node.text?.toString().orEmpty() + " " + node.contentDescription?.toString().orEmpty()
                 )
                 val id = node.viewIdResourceName.orEmpty().lowercase()
                 if (label.contains("exit full screen") || label.contains("exit fullscreen") ||
-                    id.contains("exit_fullscreen")
+                    id.contains("exit_fullscreen") || id.contains("exit-fullscreen")
                 ) alreadyFullScreen = true
-                val isFullScreenButton = !label.contains("exit") &&
-                    (id.contains("fullscreen") || label == "full screen" || label == "fullscreen" ||
-                        label == "enter full screen")
+
+                val isFullScreenButton = !label.contains("exit") && (
+                    id.contains("fullscreen") || id.contains("full_screen") ||
+                        id.contains("expand_to_fullscreen") ||
+                        label.contains("full screen") || label.contains("fullscreen")
+                    )
                 if (isFullScreenButton && node.isVisibleToUser && node.isEnabled) {
                     var target: AccessibilityNodeInfo? = node
                     var depth = 0
@@ -402,7 +406,7 @@ class Executor(private val svc: AgentService) {
                         target = target.parent
                         depth++
                     }
-                    if (target != null && target.isClickable && target.isEnabled) {
+                    if (target != null && target.isClickable && target.isEnabled && target.isVisibleToUser) {
                         button = target
                         break
                     }
@@ -414,20 +418,91 @@ class Executor(private val svc: AgentService) {
             return button to alreadyFullScreen
         }
 
-        val (button, alreadyFullScreen) = findControl()
+        fun playerCenter(screenRoot: AccessibilityNodeInfo): Pair<Float, Float>? {
+            val (screenWidth, screenHeight) = svc.screen.size()
+            if (screenWidth <= 0 || screenHeight <= 0) return null
+            val pending = ArrayList<AccessibilityNodeInfo>()
+            pending += screenRoot
+            var visited = 0
+            var best: Rect? = null
+            var bestArea = 0L
+            while (pending.isNotEmpty() && visited++ < 1600) {
+                val node = pending.removeAt(pending.lastIndex)
+                val id = node.viewIdResourceName.orEmpty().lowercase()
+                val className = node.className?.toString().orEmpty().lowercase()
+                val isPlayerSurface = id.contains("player_view") || id.contains("watch_player") ||
+                    id.contains("player_surface") || id.contains("player_container") ||
+                    className.contains("surfaceview") || className.contains("textureview") ||
+                    className.contains("playerview")
+                if (isPlayerSurface && node.isVisibleToUser) {
+                    val bounds = Rect().also(node::getBoundsInScreen)
+                    if (bounds.intersect(0, 0, screenWidth, screenHeight)) {
+                        val area = bounds.width().toLong() * bounds.height().toLong()
+                        val largeEnough = bounds.width() >= screenWidth * 0.32f &&
+                            bounds.height() >= screenHeight * 0.16f &&
+                            area >= screenWidth.toLong() * screenHeight.toLong() / 10L
+                        if (largeEnough && area > bestArea) {
+                            best = Rect(bounds)
+                            bestArea = area
+                        }
+                    }
+                }
+                for (i in 0 until node.childCount) {
+                    runCatching { node.getChild(i) }.getOrNull()?.let(pending::add)
+                }
+            }
+            val bounds = best ?: return null
+            return bounds.exactCenterX() to bounds.exactCenterY()
+        }
+
+        var (button, alreadyFullScreen) = findControl(root)
         if (alreadyFullScreen) return Outcome(true, "YouTube is already in full screen.")
-        if (button == null) return Outcome(false, "YouTube's full-screen button is not visible. Tap the video once or enable auto-rotate.")
-        val clicked = button.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+
+        // YouTube hides its player buttons after a short delay. A centre tap on the actual player
+        // surface reveals them without selecting an unrelated screen item.
+        if (button == null && svc.isDeviceInteractiveAndUnlocked()) {
+            val center = playerCenter(root)
+            if (center != null) {
+                val revealed = runCatching {
+                    stroke(center.first, center.second, center.first, center.second, 45L)
+                }.getOrDefault(false)
+                if (revealed) {
+                    delay(320L)
+                    root = svc.rootInActiveWindow
+                        ?: return Outcome(false, "YouTube closed the player before full screen could be enabled.")
+                    if (root.packageName?.toString() != youtubePackage) {
+                        return Outcome(false, "YouTube is no longer the foreground app.")
+                    }
+                    val found = findControl(root)
+                    button = found.first
+                    alreadyFullScreen = found.second
+                    if (alreadyFullScreen) return Outcome(true, "YouTube is already in full screen.")
+                }
+            }
+        }
+
+        val fullScreenButton = button
+            ?: return Outcome(false, "YouTube's full-screen control did not appear. Make sure a video is open and the player controls are visible.")
+        val clicked = runCatching {
+            fullScreenButton.refresh() && fullScreenButton.isEnabled && fullScreenButton.isVisibleToUser &&
+                fullScreenButton.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+        }.getOrDefault(false)
         if (!clicked) return Outcome(false, "YouTube rejected the full-screen button action.")
-        delay(450L)
+
+        delay(500L)
         val after = svc.screen.tree(forceFresh = true)
         val confirmed = after.pkg == youtubePackage && after.elements.any { element ->
             val label = Words.norm(element.label + " " + element.node.contentDescription?.toString().orEmpty())
+            val id = element.viewId.lowercase()
             label.contains("exit full screen") || label.contains("exit fullscreen") ||
-                element.viewId.contains("exit_fullscreen")
+                id.contains("exit_fullscreen") || id.contains("exit-fullscreen")
         }
-        return if (confirmed) Outcome(true, "YouTube full screen enabled.")
-        else Outcome(false, "Full-screen action was sent, but Android could not verify the screen change.")
+        val rotatedToLandscape = beforeWidth <= beforeHeight && after.width > after.height
+        return if (confirmed || (after.pkg == youtubePackage && rotatedToLandscape)) {
+            Outcome(true, "YouTube full screen enabled.")
+        } else {
+            Outcome(false, "The full-screen action was sent, but Android could not verify the screen change.")
+        }
     }
 
     private fun openDiagram(json: String): Outcome {

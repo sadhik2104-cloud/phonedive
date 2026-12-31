@@ -224,6 +224,39 @@ class Agent(private val svc: AgentService) {
     private fun onLiveUserTranscript(text: String) {
         if (Words.hasArabic(text)) userArabic = true
         svc.overlay.userText(text)
+        val youtubeForeground = svc.rootInActiveWindow?.packageName?.toString() == "com.google.android.youtube"
+        val youtubeControl = YouTubeMediaCommand.parse(text, youtubeForeground)
+        if (youtubeControl != null) {
+            val commandKey = "control:$youtubeControl"
+            if (commandKey == liveYouTubeHandledQuery) return
+            if (commandKey == liveYouTubeCandidate && liveYouTubeJob?.isActive == true) return
+            liveYouTubeCandidate = commandKey
+            liveYouTubeJob?.cancel()
+            liveYouTubeJob = scope.launch {
+                delay(140L)
+                if (liveYouTubeCandidate != commandKey || liveYouTubeHandledQuery == commandKey) return@launch
+                liveYouTubeHandledQuery = commandKey
+                val live = liveClient ?: return@launch
+                liveYouTubeExecuting = true
+                log("Live YouTube control fast lane: $youtubeControl")
+                live.suppressCurrentTurnForLocalCommand()
+                live.setMicActive(false)
+                try {
+                    val outcome = try {
+                        svc.executor.runFast(Cmd(youtubeControl, raw = youtubeControl))
+                            ?: Outcome(false, "YouTube control was unavailable.")
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Outcome(false, "YouTube control failed: \${e.message ?: e.javaClass.simpleName}")
+                    }
+                    speakYouTubeControlOutcome(youtubeControl, outcome)
+                } finally {
+                    liveYouTubeExecuting = false
+                }
+            }
+            return
+        }
         val youtubeQuery = YouTubeVoiceCommand.parse(text)
         if (youtubeQuery != null) {
             if (youtubeQuery == liveYouTubeHandledQuery) return
@@ -1836,18 +1869,33 @@ class Agent(private val svc: AgentService) {
                     }
                     if (end == End.IGNORED) { ignored = true; break }
                     if (end == End.DONE) finished = true
+                    if (end == End.STOPPED) {
+                        task.blockedReason = task.blockedReason
+                            ?: "The task stopped before completion could be verified."
+                    }
                     if (end != End.CONTINUE) break
                     val madeProgress = task.log.size > prevLogSize || task.added.size > prevAddedSize || task.extraContext != prevExtra
                     if (!madeProgress) {
                         if (++noProgressTurns >= 3) {
+                            task.blockedReason = "No further progress was detected, so I stopped safely without marking the task complete."
                             log("breaking task loop after $noProgressTurns consecutive no-progress turns")
                             break
                         }
                     } else {
                         noProgressTurns = 0
                     }
-                    if (SystemClock.uptimeMillis() - started > MAX_TASK_MS) break
+                    if (SystemClock.uptimeMillis() - started > MAX_TASK_MS) {
+                        task.blockedReason = "The task reached its time limit before completion could be verified."
+                        break
+                    }
                     svc.awaitIdle(quietMs = 200, maxMs = 1300)
+                }
+                if (!finished && !ignored && task.blockedReason.isNullOrBlank()) {
+                    task.blockedReason = if (turn >= MAX_TURNS) {
+                        "The safe action limit was reached before completion could be verified."
+                    } else {
+                        "The planner stopped without returning verified completion evidence."
+                    }
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -1861,25 +1909,57 @@ class Agent(private val svc: AgentService) {
                 sayTaskProgress("வேலையில் ஒரு தடங்கல் வந்தது. பாதுகாப்பாக நிறுத்திவிட்டேன்.",
                     "I hit a problem and stopped safely.", announceNow = true)
             } finally {
+                val cancelledBeforeFinish = !isActive
                 // Mark NOT busy BEFORE updating pill or re-arming WakeWord (fixes pill stuck on WAITING & WakeWord not re-arming!).
                 if (current === task) current = null
                 taskRunning = false
                 svc.overlay.hideConfirm()
                 if (finished) {
                     svc.overlay.state(AgentState.DONE)
+                    val verifiedSummary = task.log.lastOrNull { it.startsWith("completion verified:") }
+                        ?.substringAfter("completion verified:")?.trim().orEmpty()
+                    lastTaskSummary = verifiedSummary.ifBlank {
+                        task.log.takeLast(2).joinToString("; ").take(180).ifBlank { task.text }
+                    }
                     svc.overlay.agentText(
                         if (userArabic) "வேலை முடிந்தது. முடிவைச் சரிபார்த்துவிட்டேன்." else "Task completed and the result was verified.",
                         6500L
                     )
-                    if (task.lastAgentMessage.isNullOrBlank()) {
-                        sayTaskProgress("வேலை முடிந்தது. முடிவைச் சரிபார்த்துவிட்டேன்.",
-                            "The task is complete. I've checked the result.", announceNow = true)
-                    }
+                    // Always send a final status, even when the planner already supplied an answer.
+                    sayTaskProgress("வேலை முடிந்தது. முடிவைச் சரிபார்த்துவிட்டேன்.",
+                        "The task is complete. I've checked the result.", announceNow = true)
                     main.postDelayed({
                         if (!busy && reply == null) {
                             enterFollowUpIfSmart()
                         }
                     }, 160)
+                } else if (!ignored && !cancelledBeforeFinish) {
+                    val saved = taskJournal.load()
+                    val savedStatus = saved?.takeIf { it.id == task.id }?.status
+                    if (savedStatus !in setOf("failed", "paused", "cancelled", "interrupted")) {
+                        val reason = task.blockedReason
+                            ?: "I stopped before I could verify that the task was complete."
+                        task.blockedReason = reason
+                        taskJournal.finish(task, "blocked", reason)
+                        lastTaskSummary = "Not completed: $reason"
+                        val tamil = "வேலை முழுமையாக முடியவில்லை. காரணம்: \${reason.take(160)}"
+                        val english = "I couldn't verify that the task is complete. \${reason.take(160)}"
+                        val statusText = if (VoiceLanguages.iso639Code(prefs.languageMode) == "ta" ||
+                            prefs.languageMode == VoiceLanguages.AUTO_CODE) tamil else english
+                        svc.overlay.state(restState())
+                        svc.overlay.agentText(statusText, 8000L)
+                        sayTaskProgress(tamil, english, announceNow = true)
+                    }
+                    if (svc.sessionOn && (prefs.micMode == "live" || prefs.micMode == "smart")) {
+                        main.postDelayed({
+                            if (!busy && reply == null) enterFollowUpIfSmart()
+                        }, 160)
+                    } else if (prefs.micMode == "wake" && svc.sessionOn) {
+                        svc.voice.stop()
+                        svc.armWakeIfEnabled()
+                    } else {
+                        svc.overlay.state(restState())
+                    }
                 } else if (svc.sessionOn && (prefs.micMode == "live" || prefs.micMode == "smart")) {
                     // Seamless mic continuity: keep Hands-Free listening or open Smart follow-up even after ignored background noise.
                     main.postDelayed({

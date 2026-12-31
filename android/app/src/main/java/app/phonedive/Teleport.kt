@@ -113,16 +113,30 @@ internal object YouTubeMediaCommand {
         if (t.isBlank()) return null
         val fullScreenPhrases = setOf(
             "youtube full screen", "youtube fullscreen", "full screen youtube", "fullscreen youtube",
-            "make youtube full screen", "make the youtube video full screen", "full screen video",
-            "fullscreen video", "youtube full screen pannu", "youtube fullscreen pannu",
-            "video full screen pannu", "full screen pannu", "fullscreen pannu",
-            "full screen la podu", "youtube full screen la podu", "video va full screen la podu",
-            "video full screen la podu", "full screen mode"
+            "make youtube full screen", "make the youtube video full screen", "make the youtube video fullscreen",
+            "put youtube in full screen", "put the youtube video in full screen", "switch youtube to full screen",
+            "youtube full screen pannu", "youtube fullscreen pannu", "youtube full screen pannidu",
+            "youtube fullscreen pannidu", "youtube full screen panniko", "youtube full screen pannunga",
+            "youtube video full screen pannu", "video full screen pannu", "video va full screen pannu",
+            "video full screen pannidu", "video va fullscreen pannu", "video full screen panniko",
+            "video va full screen la podu", "youtube full screen la podu", "youtube la full screen podu",
+            "video full screen la podu", "full screen mode youtube"
         )
-        if (t in fullScreenPhrases ||
-            Regex("""^(?:make (?:the )?)?(?:youtube )?(?:video )?full ?screen(?: la)? (?:pannu|panne|pannidu|pannunga|panunga)$""").matches(t) ||
-            (youtubeForeground && t in setOf("full screen", "fullscreen", "go full screen", "make it full screen"))
-        ) return "yt_fullscreen"
+        val fullScreenAction = """(?:pannu|panne|pannidu|pannunga|panunga|panniko|panni vidu|panni kudu|podu|podunga)"""
+        val explicitFullScreen = t in fullScreenPhrases ||
+            Regex("""^(?:make|put|switch) (?:the )?(?:youtube|youtube video|the youtube video) (?:to )?(?:full ?screen|fullscreen)(?: mode)?$""").matches(t) ||
+            Regex("""^(?:youtube|the youtube|video|the video)(?: va| ah| ai)? (?:full ?screen|fullscreen)(?: mode)?(?: $fullScreenAction)?$""").matches(t) ||
+            Regex("""^(?:youtube|video) la (?:full ?screen|fullscreen) (?:la )?$fullScreenAction$""").matches(t)
+        val foregroundFullScreen = youtubeForeground && (
+            t in setOf(
+                "full screen", "fullscreen", "go full screen", "make it full screen",
+                "full screen pannu", "fullscreen pannu", "full screen pannidu",
+                "fullscreen pannidu", "full screen panniko", "full screen la podu",
+                "full screen la pannu", "full screen mode"
+            ) ||
+            Regex("""^(?:please )?(?:full ?screen|fullscreen)(?: mode)? $fullScreenAction$""").matches(t)
+        )
+        if (explicitFullScreen || foregroundFullScreen) return "yt_fullscreen"
 
         val stopPhrases = setOf(
             "stop youtube", "stop the youtube video", "stop video", "stop the video",
