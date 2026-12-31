@@ -32,7 +32,10 @@ object LocalBrain {
     private const val MODEL_URL =
         "https://huggingface.co/litert-community/Qwen3-0.6B-int4/resolve/main/$MODEL_FILE"
     private const val MIN_MODEL_BYTES = 300_000_000L
-    private const val MIN_TOTAL_RAM = 5L * 1024L * 1024L * 1024L
+    // 4 GB-class phones can run this 0.6B INT4 model when enough RAM is free.
+    // Android-reported physical RAM excludes vendor/kernel reservations; ignore RAM expansion.
+    private const val MIN_TOTAL_RAM = 3_200L * 1024L * 1024L
+    private const val MIN_AVAILABLE_RAM = 1_200_000_000L
 
     private val modelMutex = Mutex()
     private val downloadClient by lazy {
@@ -120,8 +123,8 @@ object LocalBrain {
                 val am = context.getSystemService(ActivityManager::class.java)
                 val mem = ActivityManager.MemoryInfo()
                 am?.getMemoryInfo(mem)
-                if (mem.availMem < 1_200_000_000L) {
-                    throw IllegalStateException("Free up some phone memory, then try Offline Brain again.")
+                if (mem.lowMemory || mem.availMem < MIN_AVAILABLE_RAM) {
+                    throw IllegalStateException("Close background apps to free at least 1.2 GB RAM, then try Offline Brain again.")
                 }
 
                 val activeEngine = engine?.takeIf { enginePath == file.absolutePath } ?: run {

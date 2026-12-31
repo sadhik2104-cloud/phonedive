@@ -2717,7 +2717,7 @@ class MainActivity : Activity() {
         val supported = runtimeStatus.first
         val ready = runtimeStatus.second
         val explanation = when {
-            !supported -> "Not enabled on this device: Local Brain needs at least 5 GiB physical RAM."
+            !supported -> "Not enabled: Local Brain needs a 4 GB physical-RAM phone. Extended RAM does not count."
             ready -> "Offline Q&A model is downloaded. When internet is weak, normal questions can be answered on this phone."
             else -> "Download the Qwen3 mini model once (${LocalBrain.MODEL_SIZE_LABEL}). After that, basic text Q&A can work without internet. Wi-Fi recommended."
         }
