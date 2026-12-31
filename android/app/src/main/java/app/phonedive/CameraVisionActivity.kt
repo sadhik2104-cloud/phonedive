@@ -190,6 +190,30 @@ class CameraVisionActivity : ComponentActivity() {
             maxLines = 5
         }
         root.addView(results, LinearLayout.LayoutParams(-1, -2))
+        confidenceLabel = TextView(this).apply {
+            text = "Detection confidence · ${(postProcessor.confidenceThreshold * 100f).toInt()}%"
+            textSize = 12f
+            setTextColor(DivePalette.INK)
+            gravity = Gravity.CENTER
+        }
+        root.addView(confidenceLabel, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 6.dp() })
+        val confidenceSeek = SeekBar(this).apply {
+            max = 70
+            progress = ((postProcessor.confidenceThreshold * 100f).toInt() - 20).coerceIn(0, 70)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                    if (!fromUser) return
+                    val threshold = (progress + 20) / 100f
+                    postProcessor.setConfidenceThreshold(threshold)
+                    AgentService.instance?.prefs?.cameraConfidenceThreshold = threshold
+                    confidenceLabel.text = "Detection confidence · ${(threshold * 100f).toInt()}%"
+                    detectionOverlay.setDetections(emptyList())
+                }
+                override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+                override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
+            })
+        }
+        root.addView(confidenceSeek, LinearLayout.LayoutParams(-1, -2))
         val actionRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
@@ -198,12 +222,15 @@ class CameraVisionActivity : ComponentActivity() {
         actionRow.addView(retryButton, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = 5.dp() })
         lensButton = actionButton("SWITCH CAMERA") { switchLens() }
         actionRow.addView(lensButton, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = 5.dp(); marginEnd = 5.dp() })
-        actionRow.addView(actionButton("PERMISSIONS") { openAppSettings() }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = 5.dp() })
+        actionRow.addView(actionButton("PERMISSIONS") { openAppSettings() }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = 5.dp(); marginEnd = 5.dp() })
+        modelButton = actionButton("YOLO11n") { installYoloModel() }
+        actionRow.addView(modelButton, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = 5.dp() })
+        if (Yolo11ModelStore.isInstalled(this)) modelButton.text = "YOLO11n READY"
         root.addView(actionRow, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 6.dp() })
         askButton = actionButton("ASK JARVIS ABOUT THIS VIEW") { askJarvis() }
         root.addView(askButton, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 8.dp() })
         root.addView(TextView(this).apply {
-            text = "OBJECT LABELS RUN ON-DEVICE · AI RECEIVES A SCREEN FRAME ONLY WHEN YOU TAP ASK JARVIS"
+            text = "YOLO11n COCO DETECTION RUNS ON-DEVICE · ASK JARVIS SHARES A FRAME ONLY WHEN YOU TAP"
             textSize = 10f
             setTextColor(DivePalette.DETAIL)
             gravity = Gravity.CENTER
