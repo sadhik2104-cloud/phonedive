@@ -2119,22 +2119,15 @@ class MainActivity : Activity() {
         })
         ttsExtra.removeAllViews()
         if (prefs.provider == "gemini_live" || prefs.ttsMode == "gemini_tts") {
-            val voices = listOf(
-                "Charon" to "Charon · Male · Informative",
-                "Algenib" to "Algenib · Male · Gravelly",
-                "Algieba" to "Algieba · Male · Smooth",
-                "Alnilam" to "Alnilam · Male · Firm",
-                "Orus" to "Orus · Male · Firm",
-                "Achird" to "Achird · Male · Friendly",
-            )
+            val voices = GeminiVoiceCatalog.all
             ttsExtra.addView(rowLabel(getString(R.string.label_assistant_voice)), lp(bottom = 6))
-            val selected = voices.indexOfFirst { it.first == prefs.geminiVoice }.coerceAtLeast(0)
-            ttsExtra.addView(pickerField(voices[selected].second) {
+            val selected = voices.indexOfFirst { it.name == prefs.geminiVoice }.coerceAtLeast(0)
+            ttsExtra.addView(pickerField(voices[selected].label) {
                 AlertDialog.Builder(this, dialogTheme)
                     .setTitle(R.string.dialog_gemini_voice)
-                    .setSingleChoiceItems(voices.map { it.second }.toTypedArray(), selected) { dialog, which ->
+                    .setSingleChoiceItems(voices.map { it.label }.toTypedArray(), selected) { dialog, which ->
                         dialog.dismiss()
-                        prefs.geminiVoice = voices[which].first
+                        prefs.geminiVoice = voices[which].name
                         AgentService.instance?.applySettings()
                         renderVoiceControls()
                     }
@@ -2142,17 +2135,37 @@ class MainActivity : Activity() {
                     .show()
             }, lp(bottom = 4))
             ttsExtra.addView(mutedText(getString(R.string.hint_gemini_voice)), lp(bottom = 8))
+            ttsExtra.addView(
+                pillButton("Preview selected voice", accentBlue) {
+                    val started = AgentService.instance?.voice?.tts?.previewGeminiVoice(prefs.geminiVoice) { ok ->
+                        if (!ok) Toast.makeText(this@MainActivity, "Voice preview failed. Check your Gemini connection.", Toast.LENGTH_LONG).show()
+                    } ?: false
+                    if (!started) Toast.makeText(this@MainActivity, "Gemini voice preview needs an active service and saved Gemini key.", Toast.LENGTH_LONG).show()
+                },
+                lp(bottom = 8)
+            )
         }
         if (prefs.provider == "openai_realtime") {
-            val voices = listOf("echo", "cedar", "ash", "verse")
+            val voices = listOf(
+                "marin" to "Marin · Natural · Recommended",
+                "cedar" to "Cedar · Natural · Recommended",
+                "alloy" to "Alloy",
+                "ash" to "Ash",
+                "ballad" to "Ballad",
+                "coral" to "Coral",
+                "echo" to "Echo",
+                "sage" to "Sage",
+                "shimmer" to "Shimmer",
+                "verse" to "Verse",
+            )
             ttsExtra.addView(rowLabel(getString(R.string.label_assistant_voice)), lp(bottom = 6))
-            val selected = voices.indexOf(prefs.openaiVoice).coerceAtLeast(0)
-            ttsExtra.addView(pickerField(voices[selected].replaceFirstChar { it.uppercase() }) {
+            val selected = voices.indexOfFirst { it.first == prefs.openaiVoice }.coerceAtLeast(0)
+            ttsExtra.addView(pickerField(voices[selected].second) {
                 AlertDialog.Builder(this, dialogTheme)
                     .setTitle(R.string.dialog_openai_voice)
-                    .setSingleChoiceItems(voices.map { it.replaceFirstChar { v -> v.uppercase() } }.toTypedArray(), selected) { dialog, which ->
+                    .setSingleChoiceItems(voices.map { it.second }.toTypedArray(), selected) { dialog, which ->
                         dialog.dismiss()
-                        prefs.openaiVoice = voices[which]
+                        prefs.openaiVoice = voices[which].first
                         AgentService.instance?.applySettings()
                         renderVoiceControls()
                     }
