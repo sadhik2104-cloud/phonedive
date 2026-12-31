@@ -82,10 +82,14 @@ class Agent(private val svc: AgentService) {
         svc.memory.personalPromptBlock().takeIf { it.isNotBlank() }?.let(blocks::add)
         conversation.promptBlock().takeIf { it.isNotBlank() }?.let(blocks::add)
         anticipatedIntent?.let { IntentAnticipator.promptHint(it) }?.takeIf { it.isNotBlank() }?.let(blocks::add)
-        if (!query.isNullOrBlank()) {
-            svc.memory.relevantContext(query).takeIf { it.isNotBlank() }?.let(blocks::add)
-            conversation.relevantContext(query).takeIf { it.isNotBlank() }?.let(blocks::add)
-            DynamicPersonalityAdapter.guidance(query, prefs.affectiveAdaptationEnabled)
+        // A fresh Live voice session has no current query yet. Use the previous session's last
+        // request as a retrieval hint so relevant older context can still be recalled.
+        val recallQuery = query?.takeIf { it.isNotBlank() }
+            ?: conversation.recentTurns(1).lastOrNull()?.userText?.takeIf { it.isNotBlank() }
+        if (!recallQuery.isNullOrBlank()) {
+            svc.memory.relevantContext(recallQuery).takeIf { it.isNotBlank() }?.let(blocks::add)
+            conversation.relevantContext(recallQuery).takeIf { it.isNotBlank() }?.let(blocks::add)
+            DynamicPersonalityAdapter.guidance(recallQuery, prefs.affectiveAdaptationEnabled)
                 .takeIf { it.isNotBlank() }?.let(blocks::add)
         }
         return blocks.joinToString("\n\n")
