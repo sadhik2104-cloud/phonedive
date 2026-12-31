@@ -39,7 +39,6 @@ class AgentService : AccessibilityService(), Voice.Listener {
     lateinit var executor: Executor
     lateinit var overlay: Overlay
     lateinit var voice: Voice
-    lateinit var liveDictation: LiveDictation
     lateinit var wake: WakeWord
     lateinit var agent: Agent
     lateinit var apps: Apps
@@ -196,7 +195,6 @@ class AgentService : AccessibilityService(), Voice.Listener {
         apps = Apps(this)
         projectionStream = MediaProjectionStream(this)
         voice = Voice(this, prefs, this)
-        liveDictation = LiveDictation(this)
         wake = WakeWord(this) { onWakeWordDetected() }
         agent = Agent(this)
         instance = this
@@ -424,7 +422,7 @@ class AgentService : AccessibilityService(), Voice.Listener {
      * Skydive gets 30 FPS hardware WebRTC video and all other providers get ~5 ms GPU screenshots.
      */
     fun startSession(listenNow: Boolean = false, projectionIntent: Intent? = null) {
-        if (!prefs.dictationModeEnabled && !prefs.hasActiveCredentials) {
+        if (!prefs.hasActiveCredentials) {
             if (sessionOn) endSession("sharing permission needed")
             val intent = Intent(this, MainActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
@@ -479,15 +477,6 @@ class AgentService : AccessibilityService(), Voice.Listener {
                     if (!started) endSession("screen sharing failed")
                 }
             }
-        }
-        // Dictation uses Android/Gemini speech recognition and writes into the focused editor.
-        // It deliberately bypasses the selected conversational Live provider while dictation is on.
-        if (prefs.dictationModeEnabled) {
-            wake.stop()
-            voice.start(oneShot = false)
-            overlay.state(AgentState.LISTENING)
-            L.i(TAG, "live dictation active")
-            return
         }
         val skydiveScreenShareAvailable = prefs.provider != "skydive" ||
             prefs.screenshotConsent || pendingProjectionIntent != null || projectionStream.isActive
@@ -630,7 +619,6 @@ class AgentService : AccessibilityService(), Voice.Listener {
             screenOffRegistered = false
         }
         editorBinding = null
-        if (::liveDictation.isInitialized) liveDictation.finishComposition()
         pendingProjectionIntent = null
         projectionStream.stop()
         memory.stopRecording(save = false)
@@ -670,61 +658,15 @@ class AgentService : AccessibilityService(), Voice.Listener {
     // Voice.Listener
     override fun onSpeechStart() {
         if (wakeAsrActive || wakeGreetingActive) return
-        if (prefs.dictationModeEnabled) {
-            liveDictation.beginUtterance()
-            overlay.state(AgentState.HEARING)
-        } else {
-            agent.onSpeechStart()
-        }
+        agent.onSpeechStart()
     }
 
     override fun onSpeech(text: String, final: Boolean, nearField: Boolean) {
-        // Dictation is a separate explicit mode: speech is typed in the focused app,
-        // never interpreted as a phone-control command while this switch is enabled.
-        if (prefs.dictationModeEnabled) {
-            val stop = isStopDictationPhrase(text)
-            if (stop) {
-                setDictationModeEnabled(false)
-                overlay.agentText("Live dictation stopped.", 2200L)
-                return
-            }
-            val issue = liveDictation.accept(text, final)
-            if (final && issue != null) overlay.agentText(issue, 4200L)
-            return
-        }
         // Legacy Hey Nova standby has been removed; voice input is only started explicitly.
         agent.onSpeech(text, final, nearField)
     }
 
-    private fun isStopDictationPhrase(text: String): Boolean {
-        val normalized = Words.norm(text)
-        return normalized in setOf(
-            "stop dictation", "stop typing", "dictation off", "turn off dictation",
-            "disable dictation", "stop live dictation", "finish dictation",
-            "typing stop", "type pannathe", "typing niruthu", "type niruthu"
-        )
-    }
 
-    fun setDictationModeEnabled(enabled: Boolean) {
-        prefs.dictationModeEnabled = enabled
-        if (!sessionOn) {
-            if (enabled) startSession(listenNow = true)
-            return
-        }
-        liveDictation.finishComposition()
-        if (enabled) {
-            agent.stopLive()
-            wake.stop()
-            voice.stop()
-            voice.start(oneShot = false)
-            overlay.state(AgentState.LISTENING)
-            overlay.agentText("Dictation is on. Open any app, tap its text field, and speak. Say “stop dictation” to exit.", 5200L)
-        } else {
-            voice.stop()
-            applySettings()
-        }
-        onStateChanged?.invoke()
-    }
 
     override fun onLevel(rms: Float) {
         if (!wakeAsrActive) {
