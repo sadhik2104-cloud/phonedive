@@ -52,7 +52,7 @@ object Yolo11ModelStore {
                 .build()
             client.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) {
-                    throw IllegalStateException("YOLO11n download failed: HTTP ${D}{response.code}")
+                    throw IllegalStateException("YOLO11n download failed: HTTP ${response.code}")
                 }
                 val body = response.body ?: throw IllegalStateException("YOLO11n download was empty.")
                 val declaredLength = body.contentLength().takeIf { it > 0L } ?: -1L
