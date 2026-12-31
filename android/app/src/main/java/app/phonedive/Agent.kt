@@ -248,7 +248,7 @@ class Agent(private val svc: AgentService) {
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
-                        Outcome(false, "YouTube control failed: \${e.message ?: e.javaClass.simpleName}")
+                        Outcome(false, "YouTube control failed: ${e.message ?: e.javaClass.simpleName}")
                     }
                     speakYouTubeControlOutcome(youtubeControl, outcome)
                 } finally {
@@ -1936,14 +1936,14 @@ class Agent(private val svc: AgentService) {
                 } else if (!ignored && !cancelledBeforeFinish) {
                     val saved = taskJournal.load()
                     val savedStatus = saved?.takeIf { it.id == task.id }?.status
-                    if (savedStatus !in setOf("failed", "paused", "cancelled", "interrupted")) {
+                    if (savedStatus == null || savedStatus !in setOf("failed", "paused", "cancelled", "interrupted")) {
                         val reason = task.blockedReason
                             ?: "I stopped before I could verify that the task was complete."
                         task.blockedReason = reason
                         taskJournal.finish(task, "blocked", reason)
                         lastTaskSummary = "Not completed: $reason"
-                        val tamil = "வேலை முழுமையாக முடியவில்லை. காரணம்: \${reason.take(160)}"
-                        val english = "I couldn't verify that the task is complete. \${reason.take(160)}"
+                        val tamil = "வேலை முழுமையாக முடியவில்லை. காரணம்: ${reason.take(160)}"
+                        val english = "I couldn't verify that the task is complete. ${reason.take(160)}"
                         val statusText = if (VoiceLanguages.iso639Code(prefs.languageMode) == "ta" ||
                             prefs.languageMode == VoiceLanguages.AUTO_CODE) tamil else english
                         svc.overlay.state(restState())
