@@ -509,13 +509,6 @@ class MainActivity : Activity() {
             AgentService.instance?.applySettings()
             refresh()
         })
-        voiceCard.addView(switchRow(getString(R.string.switch_live_dictation), prefs.dictationModeEnabled, getString(R.string.hint_live_dictation)) {
-            AgentService.instance?.setDictationModeEnabled(it) ?: run {
-                prefs.dictationModeEnabled = it
-                if (it) Toast.makeText(this, "Start JARVIS voice session, then open WhatsApp or another text field.", Toast.LENGTH_LONG).show()
-            }
-            refresh()
-        })
         settingsPage.addView(voiceCard, lp(bottom = 18))
 
         // ---- Section 3: Access (Required + Keep Alive) ----
