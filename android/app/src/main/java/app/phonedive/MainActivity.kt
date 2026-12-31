@@ -124,6 +124,7 @@ class MainActivity : Activity() {
     private lateinit var advancedToggle: TextView
     private var showingSettings = false
     private var pendingStartAfterMicGrant = false
+    private var pendingBackgroundStart = false
     private var micBlocked = false
 
     private val d get() = resources.displayMetrics.density
@@ -782,6 +783,56 @@ class MainActivity : Activity() {
         }
     }
 
+    /** Starts a user-requested continuous microphone session while this Activity is visible. */
+    private fun toggleBackgroundVoiceSession() {
+        val svc = AgentService.instance ?: run {
+            Toast.makeText(this, R.string.toast_enable_controls_first, Toast.LENGTH_LONG).show()
+            openAccessibilitySettings()
+            return
+        }
+        if (svc.sessionOn) {
+            if (prefs.micMode == "live") {
+                svc.endSession("background voice stopped")
+            } else {
+                prefs.micMode = "live"
+                svc.applySettings()
+                moveTaskToBack(true)
+            }
+            refresh()
+            return
+        }
+        if (!prefs.hasActiveCredentials) {
+            Toast.makeText(this, R.string.toast_connect_ai_first, Toast.LENGTH_LONG).show()
+            return
+        }
+
+        prefs.micMode = "live"
+        val missing = ArrayList<String>()
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            missing += Manifest.permission.RECORD_AUDIO
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            missing += Manifest.permission.POST_NOTIFICATIONS
+        }
+        if (missing.isNotEmpty()) {
+            pendingStartAfterMicGrant = true
+            pendingBackgroundStart = true
+            requestPermissions(missing.toTypedArray(), REQ_MIC_AND_START)
+            return
+        }
+        startBackgroundVoiceSession(svc)
+    }
+
+    private fun startBackgroundVoiceSession(svc: AgentService) {
+        prefs.micMode = "live"
+        svc.startSession(listenNow = true)
+        moveTaskToBack(true)
+        Toast.makeText(this, R.string.toast_background_voice_started, Toast.LENGTH_LONG).show()
+        refresh()
+    }
+
     private fun handleStartOrStopTap() {
         val svc = AgentService.instance ?: run {
             openAccessibilitySettings()
@@ -889,12 +940,16 @@ class MainActivity : Activity() {
         }
         if (requestCode == REQ_MIC_AND_START && pendingStartAfterMicGrant) {
             pendingStartAfterMicGrant = false
+            val startBackground = pendingBackgroundStart
+            pendingBackgroundStart = false
             val granted = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
             if (!granted) { refresh(); return }
             AgentService.instance?.let { svc ->
-                launchSessionWithOptionalProjection(svc, prefs.micMode != "type")
+                if (startBackground) startBackgroundVoiceSession(svc)
+                else launchSessionWithOptionalProjection(svc, prefs.micMode != "type")
             }
         }
+        if (requestCode == REQ_POST_NOTIFICATIONS) refresh()
         if (requestCode == REQ_SETUP_MIC &&
             checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED &&
             !shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO)
@@ -2235,6 +2290,24 @@ class MainActivity : Activity() {
         permList.addView(accessRow(
             getString(R.string.perm_battery), battery, getString(R.string.hint_battery_permission)
         ) { requestUnrestrictedBattery() })
+        permList.addView(divider())
+        val backgroundVoiceOn = AgentService.instance?.let { it.sessionOn && prefs.micMode == "live" } == true
+        permList.addView(accessRow(
+            getString(R.string.perm_background_voice), backgroundVoiceOn,
+            getString(R.string.hint_background_voice)
+        ) { toggleBackgroundVoiceSession() })
+
+        val notifications = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        optionalPermList.addView(accessRow(
+            getString(R.string.perm_session_notifications), notifications,
+            getString(R.string.hint_session_notifications)
+        ) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQ_POST_NOTIFICATIONS)
+            }
+        })
+        optionalPermList.addView(divider())
 
         val camera = checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
         optionalPermList.addView(accessRow(
@@ -2992,6 +3065,7 @@ class MainActivity : Activity() {
         const val REQ_SETUP_MIC = 102
         const val REQ_MEDIA_PROJECTION = 103
         const val REQ_CAMERA = 104
+        const val REQ_POST_NOTIFICATIONS = 105
         const val STATE_SHOWING_SETTINGS = "showing_settings"
         const val EXTRA_WAKE_COMMAND = "wake_command"
     }
