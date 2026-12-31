@@ -381,7 +381,7 @@ class MainActivity : Activity() {
                 val t = quickInput.text.toString().trim()
                 if (t.isEmpty()) return@setOnClickListener
                 val svc = AgentService.instance ?: run {
-                    Toast.makeText(this@MainActivity, getString(R.string.toast_enable_controls_first), Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this@MainActivity, getString(R.string.toast_turn_on_controls_first), Toast.LENGTH_SHORT).show()
                     return@setOnClickListener
                 }
                 quickInput.setText("")
@@ -595,7 +595,7 @@ class MainActivity : Activity() {
             background = rounded(accentRed, 12f)
             setOnClickListener {
                 val svc = AgentService.instance ?: run {
-                    Toast.makeText(this@MainActivity, getString(R.string.toast_enable_controls_first), Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this@MainActivity, getString(R.string.toast_turn_on_controls_first), Toast.LENGTH_SHORT).show()
                     return@setOnClickListener
                 }
                 val name = macroName.text.toString().trim().ifEmpty { getString(R.string.routine_default_name, memory.allMacros().size + 1) }
@@ -786,7 +786,7 @@ class MainActivity : Activity() {
     /** Starts a user-requested continuous microphone session while this Activity is visible. */
     private fun toggleBackgroundVoiceSession() {
         val svc = AgentService.instance ?: run {
-            Toast.makeText(this, R.string.toast_enable_controls_first, Toast.LENGTH_LONG).show()
+            Toast.makeText(this, R.string.toast_turn_on_controls_first, Toast.LENGTH_LONG).show()
             openAccessibilitySettings()
             return
         }
