@@ -192,6 +192,10 @@ class Prefs(context: Context) {
         set(v) = put("voice_speed_percent", (v.coerceIn(0.85f, 1.30f) * 100f).toInt())
     var voiceFlowEnabled: Boolean get() = bool("voice_flow_enabled", true); set(v) = put("voice_flow_enabled", v)
     var cameraPermissionAsked: Boolean get() = bool("camera_permission_asked", false); set(v) = put("camera_permission_asked", v)
+    /** Object-detection confidence threshold for live camera labels and boxes. */
+    var cameraConfidenceThreshold: Float
+        get() = int("camera_confidence_percent", 55).coerceIn(20, 90) / 100f
+        set(v) = put("camera_confidence_percent", (v.coerceIn(0.20f, 0.90f) * 100f).toInt())
     var languages: String get() = str("languages", "en-US,ta-IN,ar-JO"); set(v) = put("languages", v)
     /** Strict spoken/audio-input & reply language mode: "en" (default, "auto" on an Arabic phone), or any preset/custom BCP-47 code. */
     var languageMode: String
