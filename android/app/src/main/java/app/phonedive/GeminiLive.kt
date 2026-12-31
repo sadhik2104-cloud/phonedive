@@ -117,6 +117,7 @@ class GeminiLiveClient(
     @Volatile private var actionMode = false
     @Volatile private var locallyHandledCommandTurn = false
     private var freshUtterance = false
+    @Volatile private var turnHadAudioOutput = false
     @Volatile private var confirmBox: CompletableDeferred<Boolean>? = null
     @Volatile private var confirmShownAt = 0L
     @Volatile private var confirmHeardStart = false
@@ -191,6 +192,7 @@ class GeminiLiveClient(
         intentRevision.incrementAndGet()
         recorder.begin()
         recorder.heard(text)
+        turnHadAudioOutput = false
         stopPlayback()
         ensureConnected()
         lastActivityAt = SystemClock.uptimeMillis()
@@ -574,6 +576,7 @@ class GeminiLiveClient(
                 lastActivityAt = now
                 if (freshUtterance) {
                     freshUtterance = false
+                    turnHadAudioOutput = false
                     if (toolsRunning == 0) {
                         actionMode = false
                         locallyHandledCommandTurn = false
@@ -611,6 +614,7 @@ class GeminiLiveClient(
                     val inline = parts.getJSONObject(i).optJSONObject("inlineData") ?: continue
                     if (inline.optString("mimeType").startsWith("audio/pcm")) {
                         val pcm = Base64.decode(inline.getString("data"), Base64.DEFAULT)
+                        if (pcm.isNotEmpty()) turnHadAudioOutput = true
                         if (!actionMode) playPcm(pcm)
                         else if (quietAudio.size() + pcm.size <= 480_000) quietAudio.write(pcm)
                     }
@@ -635,6 +639,13 @@ class GeminiLiveClient(
                     if (question) {
                         onAgentTranscript(said)
                         if (quietAudio.size() > 0) playPcm(quietAudio.toByteArray())
+                    }
+                    // Some Live sessions return output transcription without any PCM audio.
+                    // Never leave the user with a silent answer: use the phone's local TTS only
+                    // when this turn supplied no audio at all (normal spoken answer or clarification).
+                    if ((!actionMode || question) && !turnHadAudioOutput && quietAudio.size() == 0) {
+                        L.w(TAG, "live: no audio payload received; using local TTS fallback")
+                        svc.voice.sayLocal(said)
                     }
                     if (!actionMode || question) recorder.answered(said)
                 }
