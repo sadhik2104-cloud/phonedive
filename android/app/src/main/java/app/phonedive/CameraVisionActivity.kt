@@ -272,12 +272,17 @@ class CameraVisionActivity : ComponentActivity() {
             return
         }
         detectorUnavailable = false
+        postProcessor.reset()
+        detectionOverlay.setDetections(emptyList())
         bindCamera()
     }
 
     private fun switchLens() {
         currentLensFront = !currentLensFront
         detectorUnavailable = false
+        postProcessor.reset()
+        detectionOverlay.setDetections(emptyList())
+        lastRenderedFrameTimestampNs = 0L
         bindCamera()
     }
 
@@ -668,6 +673,7 @@ class CameraVisionActivity : ComponentActivity() {
         L.w("CameraVision", "On-device labels disabled; CameraX frame capture remains active: ${error.message}")
         runOnUiThread {
             if (!isFinishing && !isDestroyed) {
+                detectionOverlay.setDetections(emptyList())
                 status.text = "CAMERA ACTIVE · JARVIS vision ready"
                 results.text = "Camera is connected. On-device object labels are unavailable, but ASK JARVIS can still analyse this live view."
             }
