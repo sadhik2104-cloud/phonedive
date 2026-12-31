@@ -167,6 +167,7 @@ class GeminiLiveClient(
         lastActivityAt = SystemClock.uptimeMillis()
         if (active) {
             svc.wake.stop() // The wake word must release the microphone first.
+            svc.voice.stop() // Exactly one input engine owns the microphone at a time.
             userSpeaking = false
             actionMode = false
             stopPlayback()
@@ -1075,8 +1076,9 @@ class GeminiLiveClient(
             // "comm": VOICE_COMMUNICATION, with echo cancellation from the phone, but a low level for far speech.
             // "mic": the plain microphone at full level. The app then mutes the stream while the model speaks.
             val comm = svc.prefs.liveMicSource == "comm"
-            val source = if (comm) MediaRecorder.AudioSource.VOICE_COMMUNICATION else MediaRecorder.AudioSource.MIC
-            // The wake word can hold the microphone for a moment. Try again a few times.
+            val source = if (comm) MediaRecorder.AudioSource.VOICE_COMMUNICATION else MediaRecorder.AudioSource.VOICE_RECOGNITION
+            // VOICE_RECOGNITION is the Android speech-oriented capture source; retry if the OEM
+            // audio stack is still releasing a previous microphone owner.
             for (attempt in 0 until 6) {
                 val candidate = runCatching {
                     AudioRecord(source, rate, AudioFormat.CHANNEL_IN_MONO,
@@ -1087,7 +1089,13 @@ class GeminiLiveClient(
                 delay(150)
             }
             if (rec == null) {
-                main.post { setMicActive(false, false); onError("Could not open microphone for Live mode") }
+                L.e(TAG, "live: AudioRecord could not initialise after six attempts; switching to Android speech recognition")
+                main.post {
+                    if (!closed && micStreaming) {
+                        setMicActive(false, false)
+                        svc.startLiveTextFallback("AudioRecord could not open the microphone")
+                    }
+                }
                 return@launch
             }
             val aec = if (comm && AcousticEchoCanceler.isAvailable()) AcousticEchoCanceler.create(rec.audioSessionId)?.apply { enabled = true } else null
@@ -1095,12 +1103,22 @@ class GeminiLiveClient(
             L.i(TAG, "live: microphone open (source=${if (comm) "comm" else "mic"})")
             val buf = ByteArray(chunkBytes)
             var peak = 0.0
+            var quietWindows = 0
+            var captureFailed = false
             var lastLogAt = SystemClock.uptimeMillis()
             try {
                 rec.startRecording()
+                if (rec.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
+                    throw IllegalStateException("AudioRecord did not enter RECORDSTATE_RECORDING")
+                }
                 while (isActive && !closed && micStreaming) {
                     val n = rec.read(buf, 0, buf.size)
-                    if (n <= 0) continue
+                    if (n < 0) {
+                        captureFailed = true
+                        L.w(TAG, "live: AudioRecord.read failed with code $n")
+                        break
+                    }
+                    if (n == 0) continue
                     var sumSq = 0.0
                     var i = 0
                     while (i + 1 < n) {
@@ -1114,19 +1132,41 @@ class GeminiLiveClient(
                     val now = SystemClock.uptimeMillis()
                     if (now - lastLogAt > 5000) {
                         L.d(TAG, "live: mic peak rms ${peak.toInt()} in the last 5 s (speaking=$userSpeaking, model busy=$modelBusy)")
+                        if (peak < 18.0) quietWindows++ else quietWindows = 0
                         peak = 0.0
                         lastLogAt = now
+                        // Some OEM audio drivers can return a live but permanently silent recorder.
+                        // Hand off after two quiet windows; the user can continue speaking naturally.
+                        if (quietWindows >= 2) {
+                            captureFailed = true
+                            L.w(TAG, "live: microphone stream remained silent for 10 seconds; switching to Android speech recognition")
+                            break
+                        }
                     }
                     // With no echo cancellation, the model must not hear its own voice from the speaker.
                     if (!comm && now < playbackEndsAt + 350) continue
                     val b64 = Base64.encodeToString(buf, 0, n, Base64.NO_WRAP)
                     send("{\"realtimeInput\":{\"audio\":{\"mimeType\":\"audio/pcm;rate=16000\",\"data\":\"$b64\"}}}")
                 }
+            } catch (e: SecurityException) {
+                captureFailed = true
+                L.e(TAG, "live: microphone permission/capture error: ${e.message}")
+            } catch (e: Exception) {
+                captureFailed = true
+                L.e(TAG, "live: microphone capture stopped: ${e.message}")
             } finally {
                 runCatching { rec.stop() }
                 runCatching { rec.release() }
                 runCatching { aec?.release() }
                 runCatching { ns?.release() }
+            }
+            if (captureFailed && !closed && micStreaming) {
+                main.post {
+                    if (!closed && micStreaming) {
+                        setMicActive(false, false)
+                        svc.startLiveTextFallback("Live microphone capture returned no usable audio")
+                    }
+                }
             }
         }
     }
