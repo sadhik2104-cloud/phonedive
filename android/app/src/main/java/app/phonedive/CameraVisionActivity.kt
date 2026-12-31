@@ -9,6 +9,7 @@ import android.graphics.Color
 import android.graphics.ImageFormat
 import android.graphics.Matrix
 import android.graphics.Rect
+import android.graphics.RectF
 import android.graphics.YuvImage
 import android.net.Uri
 import android.os.Bundle
@@ -22,13 +23,20 @@ import android.view.Gravity
 import android.view.Surface
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.FrameLayout
+import android.widget.SeekBar
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.Preview
+import androidx.camera.core.UseCaseGroup
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
+import androidx.camera.view.TransformExperimental
+import androidx.camera.view.transform.CoordinateTransform
+import androidx.camera.view.transform.ImageProxyTransformFactory
+import androidx.camera.view.transform.OutputTransform
 import androidx.core.content.ContextCompat
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.objects.ObjectDetection
@@ -43,6 +51,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  * Private, on-device object detection. Camera frames are processed in memory and are not saved.
  * A single screen frame is shared with the configured AI only after the user taps ASK JARVIS.
  */
+@OptIn(TransformExperimental::class)
 class CameraVisionActivity : ComponentActivity() {
     private lateinit var preview: PreviewView
     private lateinit var status: TextView
@@ -51,6 +60,18 @@ class CameraVisionActivity : ComponentActivity() {
     private lateinit var retryButton: TextView
     private lateinit var lensButton: TextView
     private lateinit var askButton: TextView
+    private lateinit var modelButton: TextView
+    private lateinit var confidenceLabel: TextView
+    private lateinit var detectionOverlay: CameraDetectionOverlay
+    private lateinit var modelExecutor: ExecutorService
+    private lateinit var postProcessor: ObjectDetectionPostProcessor
+    @Volatile private var yoloDetector: Yolo11Detector? = null
+    @Volatile private var yoloLoading = false
+    private val imageTransformFactory = ImageProxyTransformFactory().apply { setUsingRotationDegrees(true) }
+    private var lastRenderedFrameTimestampNs = 0L
+    private var fpsWindowStartedAtMs = 0L
+    private var fpsSamples = 0
+    @Volatile private var inferenceFps = 0f
     private var cameraProvider: ProcessCameraProvider? = null
     private var analysisUseCase: ImageAnalysis? = null
     private var currentLensFront = false
@@ -101,7 +122,13 @@ class CameraVisionActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         applyLightEdgeToEdge(this)
         cameraExecutor = Executors.newSingleThreadExecutor()
+        modelExecutor = Executors.newSingleThreadExecutor()
+        postProcessor = ObjectDetectionPostProcessor(
+            confidenceThreshold = AgentService.instance?.prefs?.cameraConfidenceThreshold
+                ?: ObjectDetectionPostProcessor.MIN_MODEL_CONFIDENCE,
+        )
         buildUi()
+        if (Yolo11ModelStore.isInstalled(this)) loadInstalledYoloModel()
         preview.previewStreamState.observe(this) { streamState ->
             if (isFinishing || isDestroyed) return@observe
             when (streamState) {
@@ -145,7 +172,13 @@ class CameraVisionActivity : ComponentActivity() {
             scaleType = PreviewView.ScaleType.FILL_CENTER
             implementationMode = PreviewView.ImplementationMode.COMPATIBLE
         }
-        root.addView(preview, LinearLayout.LayoutParams(-1, 0, 1f).apply {
+        detectionOverlay = CameraDetectionOverlay(this)
+        val previewContainer = FrameLayout(this).apply {
+            clipChildren = true
+            addView(preview, FrameLayout.LayoutParams(-1, -1))
+            addView(detectionOverlay, FrameLayout.LayoutParams(-1, -1))
+        }
+        root.addView(previewContainer, LinearLayout.LayoutParams(-1, 0, 1f).apply {
             bottomMargin = 8.dp()
         })
         results = TextView(this).apply {
