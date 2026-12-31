@@ -1039,6 +1039,12 @@ class GeminiLiveClient(
         outputSpeaking = value
         main.post {
             if (value && closed) return@post
+            // When native speech recognition is the fallback mic, pause it during speaker
+            // playback so JARVIS cannot transcribe its own spoken answer.
+            if (svc.isLiveTextFallbackActive() && svc.sessionOn && !closed) {
+                if (value) svc.voice.stop()
+                else if (!svc.voice.listening) svc.voice.start(oneShot = false)
+            }
             svc.overlay.voiceActivity(value)
             if (!value) svc.overlay.level(0f)
         }
