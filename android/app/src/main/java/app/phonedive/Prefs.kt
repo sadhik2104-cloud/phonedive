@@ -49,6 +49,17 @@ class Prefs(context: Context) {
             editor.putBoolean("fast_voice_response_migrated", true).apply()
         }
 
+        // Restore audible replies on upgrade if an older preference left speech disabled.
+        if (!sp.getBoolean("voice_output_v1931_migrated", false)) {
+            if (sp.getString("tts_mode", "system") == "off") {
+                sp.edit()
+                    .putString("tts_mode", "system")
+                    .putBoolean("speak_replies", true)
+                    .apply()
+            }
+            sp.edit().putBoolean("voice_output_v1931_migrated", true).apply()
+        }
+
         // Move the user's requested default to Gemini 4 Live, with fast tool execution and spoken progress.
         if (!sp.getBoolean("gemini4_live_migrated", false)) {
             sp.edit()
