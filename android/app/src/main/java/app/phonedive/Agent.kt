@@ -21,6 +21,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.withContext
 import java.util.UUID
 
 /**
@@ -858,28 +859,30 @@ class Agent(private val svc: AgentService) {
                         append(evidence)
                     }
                 }
-                p.stream(
-                    Turn(
-                        "qa-${UUID.randomUUID()}",
-                        system,
-                        userText,
-                        null,
-                        thinking = false
-                    )
-                ) { chunk ->
-                    if (firstTokenAt == 0L) {
-                        firstTokenAt = SystemClock.uptimeMillis()
-                        log("direct Q&A first token in ${firstTokenAt - started} ms via ${p.name}")
-                    }
-                    if (response.length < 2200) {
-                        val accepted = chunk.take(2200 - response.length)
-                        response.append(accepted)
-                        if (shouldSpeak && accepted.isNotEmpty()) {
-                            speechBuffer.append(accepted)
-                            takeSpeakableAnswerChunks(speechBuffer, flush = false)
-                                .forEach { speechQueue.trySend(it) }
+                withContext(Dispatchers.IO) {
+                    p.stream(
+                        Turn(
+                            "qa-${UUID.randomUUID()}",
+                            system,
+                            userText,
+                            null,
+                            thinking = false
+                        )
+                    ) { chunk ->
+                        if (firstTokenAt == 0L) {
+                            firstTokenAt = SystemClock.uptimeMillis()
+                            log("direct Q&A first token in ${firstTokenAt - started} ms via ${p.name}")
                         }
-                        if (response.length <= 180) svc.overlay.detail(response.toString())
+                        if (response.length < 2200) {
+                            val accepted = chunk.take(2200 - response.length)
+                            response.append(accepted)
+                            if (shouldSpeak && accepted.isNotEmpty()) {
+                                speechBuffer.append(accepted)
+                                takeSpeakableAnswerChunks(speechBuffer, flush = false)
+                                    .forEach { speechQueue.trySend(it) }
+                            }
+                            if (response.length <= 180) svc.overlay.detail(response.toString())
+                        }
                     }
                 }
                 if (shouldSpeak) {
@@ -928,8 +931,8 @@ class Agent(private val svc: AgentService) {
         while (buffer.isNotEmpty()) {
             var boundary = -1
             for (i in 0 until buffer.length) {
-                if (buffer[i] in charArrayOf('.', '?', '!', '。', '？', '！', '\\n')) {
-                    if (i >= 12 || buffer[i] == '\\n') {
+                if (buffer[i] in charArrayOf('.', '?', '!', '。', '？', '！') || buffer[i].code == 10) {
+                    if (i >= 12 || buffer[i].code == 10) {
                         boundary = i + 1
                         break
                     }
