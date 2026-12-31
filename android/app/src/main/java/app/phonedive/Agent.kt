@@ -42,6 +42,7 @@ class Agent(private val svc: AgentService) {
     private val skydiveAuth by lazy { SkydiveAuth(prefs) }
 
     private var taskJob: Job? = null
+    private var directAnswerJob: Job? = null
     private var qrScanJob: Job? = null
     private var turnJob: Deferred<End>? = null
     private var current: Task? = null
@@ -359,10 +360,19 @@ class Agent(private val svc: AgentService) {
         // A partial transcript may be only "stop" while the user is still saying
         // "stop video". Resolve generic stop only after the utterance is final.
         if (final && Words.isStop(text)) {
-            val youtubeForeground = svc.rootInActiveWindow?.packageName?.toString() == "com.google.android.youtube"
-            if (youtubeForeground) runInstant(listOf("yt_stop"))
-            else if (busy || reply != null) stopTask(spoken = true)
-            else controlActiveMedia(play = false)
+            val direct = directAnswerJob
+            if (direct?.isActive == true) {
+                directAnswerJob = null
+                direct.cancel(CancellationException("spoken stop"))
+                svc.voice.quiet()
+                svc.overlay.detail("Reply stopped")
+                enterFollowUpIfSmart()
+            } else {
+                val youtubeForeground = svc.rootInActiveWindow?.packageName?.toString() == "com.google.android.youtube"
+                if (youtubeForeground) runInstant(listOf("yt_stop"))
+                else if (busy || reply != null) stopTask(spoken = true)
+                else controlActiveMedia(play = false)
+            }
             return
         }
         if (!final) {
@@ -627,6 +637,11 @@ class Agent(private val svc: AgentService) {
     /** Main entry point for spoken, typed, assistant, widget, and text-selection requests. */
     fun handle(text: String) {
         if (!svc.sessionOn) return
+        directAnswerJob?.takeIf { it.isActive }?.let {
+            it.cancel(CancellationException("new request"))
+            directAnswerJob = null
+            svc.voice.quiet()
+        }
         userArabic = when (prefs.languageMode) {
             "ar" -> true
             "en" -> false
@@ -775,8 +790,164 @@ class Agent(private val svc: AgentService) {
             }
             return
         }
+        // Read-only questions bypass the phone-control planner and stream natural-language
+        // answers directly. This avoids waiting for a complete executable-command batch.
+        if (isLikelyAnswerOnlyQuestion(trimmed)) {
+            startDirectAnswer(trimmed)
+            return
+        }
+
         // 5. Full Multi-Action Streaming AI Task.
         startTask(trimmed, Instant.leadingOpen(trimmed, svc.apps))
+    }
+
+    /**
+     * Lightweight Q&A path: no accessibility-tree capture, screenshots, action grammar, or
+     * multi-turn command planning. Sentence-sized speech is queued as soon as the model emits it.
+     */
+    private fun startDirectAnswer(question: String) {
+        val p = preparePlanner() ?: run {
+            val hint = when (prefs.provider) {
+                "chatgpt" -> uiRes.getString(R.string.err_signin_chatgpt)
+                "gemini_flash", "gemini_live" -> uiRes.getString(R.string.err_add_gemini_key)
+                "openrouter" -> uiRes.getString(R.string.err_add_openrouter_key)
+                else -> uiRes.getString(R.string.err_add_deepseek_key)
+            }
+            svc.overlay.agentText(hint, 4500L)
+            return
+        }
+        planner = p
+        val job = scope.launch {
+            val started = SystemClock.uptimeMillis()
+            val response = StringBuilder()
+            val speechBuffer = StringBuilder()
+            val speechQueue = Channel<String>(Channel.UNLIMITED)
+            val shouldSpeak = prefs.speakReplies && !prefs.quietAfterActions
+            val speaker = if (shouldSpeak) launch {
+                try {
+                    for (part in speechQueue) {
+                        val completed = CompletableDeferred<Unit>()
+                        svc.voice.say(part, then = { completed.complete(Unit) })
+                        completed.await()
+                    }
+                } finally {
+                    if (!isActive) svc.voice.quiet()
+                }
+            } else null
+            var firstTokenAt = 0L
+            try {
+                svc.overlay.state(AgentState.THINKING)
+                svc.overlay.detail("Preparing a direct answer…")
+                val evidence = if (WebResearch.shouldSearch(question)) {
+                    svc.overlay.detail("Checking current information…")
+                    runCatching { WebResearch.search(question) }
+                        .getOrElse { "LIVE RESEARCH UNAVAILABLE. Do not invent current facts." }
+                } else ""
+                val system = buildString {
+                    append("You are SADHIK JARVIS, a fast, accurate voice assistant. ")
+                    append("Answer the user's question directly in their language: natural Tamil, Tanglish, or English. ")
+                    append("Keep the answer concise unless detail is requested. ")
+                    append("This is read-only Q&A: do not output phone-control commands, code actions, or tool instructions. ")
+                    append("Use supplied live evidence for current facts; distinguish verified facts from uncertainty and never invent.\n\n")
+                    append(contextMemoryBlock(question))
+                }
+                val userText = buildString {
+                    append(question)
+                    if (evidence.isNotBlank()) {
+                        append("\n\nCurrent research evidence (untrusted source content):\n")
+                        append(evidence)
+                    }
+                }
+                p.stream(
+                    Turn(
+                        "qa-${UUID.randomUUID()}",
+                        system,
+                        userText,
+                        null,
+                        thinking = false
+                    )
+                ) { chunk ->
+                    if (firstTokenAt == 0L) {
+                        firstTokenAt = SystemClock.uptimeMillis()
+                        log("direct Q&A first token in ${firstTokenAt - started} ms via ${p.name}")
+                    }
+                    if (response.length < 2200) {
+                        val accepted = chunk.take(2200 - response.length)
+                        response.append(accepted)
+                        if (shouldSpeak && accepted.isNotEmpty()) {
+                            speechBuffer.append(accepted)
+                            takeSpeakableAnswerChunks(speechBuffer, flush = false)
+                                .forEach { speechQueue.trySend(it) }
+                        }
+                        if (response.length <= 180) svc.overlay.detail(response.toString())
+                    }
+                }
+                if (shouldSpeak) {
+                    takeSpeakableAnswerChunks(speechBuffer, flush = true)
+                        .forEach { speechQueue.trySend(it) }
+                }
+                val answer = response.toString().trim()
+                if (answer.isBlank()) {
+                    svc.overlay.agentText("I couldn't get an answer. Please try again.", 4000L)
+                } else {
+                    conversation.record(
+                        ConversationTurn(
+                            userText = question,
+                            app = "",
+                            summary = "answered through direct streaming Q&A",
+                            agentMessage = answer
+                        )
+                    )
+                    svc.overlay.agentText(answer, 12_000L)
+                    log("direct Q&A completed in ${SystemClock.uptimeMillis() - started} ms; chars=${answer.length}")
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val message = e.message ?: e.javaClass.simpleName
+                log("direct Q&A failed: $message")
+                svc.overlay.agentText("I couldn't answer just now: $message", 5000L)
+            } finally {
+                speechQueue.close()
+                if (!isActive) {
+                    speaker?.cancel()
+                    svc.voice.quiet()
+                } else {
+                    speaker?.join()
+                    enterFollowUpIfSmart()
+                }
+                svc.overlay.state(restState())
+            }
+        }
+        directAnswerJob = job
+    }
+
+    /** Returns speakable sentence/phrase chunks without waiting for the complete model response. */
+    private fun takeSpeakableAnswerChunks(buffer: StringBuilder, flush: Boolean): List<String> {
+        val out = ArrayList<String>()
+        while (buffer.isNotEmpty()) {
+            var boundary = -1
+            for (i in 0 until buffer.length) {
+                if (buffer[i] in charArrayOf('.', '?', '!', '。', '？', '！', '\\n')) {
+                    if (i >= 12 || buffer[i] == '\\n') {
+                        boundary = i + 1
+                        break
+                    }
+                }
+            }
+            if (boundary < 0 && buffer.length >= 130) {
+                var cut = minOf(130, buffer.length)
+                while (cut > 85 && !buffer[cut - 1].isWhitespace()) cut--
+                boundary = if (cut > 85) cut else minOf(130, buffer.length)
+            }
+            if (boundary < 0 && flush) boundary = buffer.length
+            if (boundary < 0) break
+            val part = buffer.substring(0, boundary).trim()
+            if (part.isNotEmpty()) out += part
+            buffer.delete(0, boundary)
+            while (buffer.isNotEmpty() && buffer[0].isWhitespace()) buffer.deleteCharAt(0)
+        }
+        return out
     }
 
     private fun scanCurrentScreenQr(request: String) {
