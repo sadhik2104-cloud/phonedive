@@ -308,6 +308,8 @@ class CameraVisionActivity : ComponentActivity() {
         analysisAttached = false
         bindGeneration++
         bindingInProgress = false
+        detectionOverlay.setDetections(emptyList())
+        postProcessor.reset()
         runCatching { analysisUseCase?.clearAnalyzer() }
         analysisUseCase = null
         runCatching { cameraProvider?.unbindAll() }
@@ -583,6 +585,86 @@ class CameraVisionActivity : ComponentActivity() {
             fpsWindowStartedAtMs = now
         }
     }
+    private fun installYoloModel() {
+        if (yoloLoading || yoloDetector != null) return
+        yoloLoading = true
+        modelButton.isEnabled = false
+        modelButton.text = "DOWNLOADING…"
+        status.text = "Downloading verified YOLO11n weights (${Yolo11ModelStore.DISPLAY_SIZE})…"
+        modelExecutor.execute {
+            try {
+                val file = Yolo11ModelStore.ensureDownloaded(this) { downloaded, total ->
+                    mainHandler.post {
+                        if (!isFinishing && !isDestroyed) {
+                            val percent = if (total > 0L) (downloaded * 100L / total).toInt() else 0
+                            modelButton.text = if (percent in 1..99) "YOLO11n $percent%" else "DOWNLOADING…"
+                        }
+                    }
+                }
+                mainHandler.post {
+                    if (!isFinishing && !isDestroyed) {
+                        status.text = "YOLO11n weights verified · loading on-device runtime…"
+                        modelButton.text = "LOADING…"
+                    }
+                }
+                val loaded = Yolo11Detector(file)
+                mainHandler.post {
+                    if (isFinishing || isDestroyed) { loaded.close(); return@post }
+                    yoloDetector?.close()
+                    yoloDetector = loaded
+                    yoloLoading = false
+                    modelButton.isEnabled = true
+                    modelButton.text = "YOLO11n READY"
+                    postProcessor.reset()
+                    detectionOverlay.setDetections(emptyList())
+                    status.text = "YOLO11n ready · ${loaded.providerLabel}"
+                    results.text = "YOLO11n COCO detector is active. Point the camera at objects."
+                }
+            } catch (error: Exception) {
+                mainHandler.post {
+                    yoloLoading = false
+                    if (!isFinishing && !isDestroyed) {
+                        modelButton.isEnabled = true
+                        modelButton.text = "RETRY YOLO11n"
+                        status.text = "YOLO11n is not ready · ML Kit fallback"
+                        results.text = error.message ?: "Could not install or load YOLO11n."
+                    }
+                }
+            }
+        }
+    }
+
+    private fun loadInstalledYoloModel() {
+        if (yoloLoading || yoloDetector != null) return
+        yoloLoading = true
+        modelButton.isEnabled = false
+        modelButton.text = "LOADING…"
+        modelExecutor.execute {
+            try {
+                val loaded = Yolo11Detector(Yolo11ModelStore.modelFile(this))
+                mainHandler.post {
+                    if (isFinishing || isDestroyed) { loaded.close(); return@post }
+                    yoloDetector?.close()
+                    yoloDetector = loaded
+                    yoloLoading = false
+                    modelButton.isEnabled = true
+                    modelButton.text = "YOLO11n READY"
+                    postProcessor.reset()
+                    status.text = "YOLO11n ready · ${loaded.providerLabel}"
+                }
+            } catch (error: Exception) {
+                mainHandler.post {
+                    yoloLoading = false
+                    if (!isFinishing && !isDestroyed) {
+                        modelButton.isEnabled = true
+                        modelButton.text = "RETRY YOLO11n"
+                        status.text = "YOLO11n failed to load · ML Kit fallback"
+                        L.w("CameraVision", "Saved YOLO11n model could not be loaded: ${error.message}")
+                    }
+                }
+            }
+        }
+    }
     private fun disableObjectDetection(error: Throwable) {
         detectorUnavailable = true
         L.w("CameraVision", "On-device labels disabled; CameraX frame capture remains active: ${error.message}")
@@ -691,6 +773,10 @@ class CameraVisionActivity : ComponentActivity() {
         runCatching { analysisUseCase?.clearAnalyzer() }
         runCatching { cameraProvider?.unbindAll() }
         if (::cameraExecutor.isInitialized) cameraExecutor.shutdown()
+        if (::modelExecutor.isInitialized) modelExecutor.shutdown()
+        val loadedYolo = yoloDetector
+        yoloDetector = null
+        runCatching { loadedYolo?.close() }
         if (detectorDelegate.isInitialized()) runCatching { detector.close() }
         super.onDestroy()
     }
