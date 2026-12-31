@@ -262,12 +262,12 @@
     <string name="hint_camera_permission">Allows the Live Camera screen to show a preview and detect common objects on-device. Camera frames are not uploaded by this detector.</string>
     <string name="hint_screens_permission">Allows selected AI sessions to share screenshots or a live screen when you explicitly start sharing.</string>
     <string name="hint_assistant_permission">Optional shortcut: launch JARVIS with the Assistant button or power-button gesture, where supported.</string>
-    <string name="hint_notifications_permission">Optional access for reading selected notifications such as OTP alerts. Enable only when you need it.</string>
+    <string name="hint_notifications_permission">Lets JARVIS read recent app notifications and address active music/video sessions more directly. Notification content may include private messages or codes; enable only if you want this access.</string>
     <string name="perm_accessibility">Accessibility Controls</string>
     <string name="perm_microphone">Microphone</string>
     <string name="perm_battery">Unrestricted Battery (keep alive)</string>
     <string name="perm_assistant">Default Assistant (Power Button)</string>
-    <string name="perm_notifications">Notifications Access (OTPs)</string>
+    <string name="perm_notifications">Notifications &amp; Media Session Access</string>
     <string name="status_on">On</string>
     <string name="btn_enable">Enable</string>
     <string name="cap_teleport">Intent Teleportation</string>
