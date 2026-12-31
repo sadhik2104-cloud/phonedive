@@ -143,7 +143,7 @@ class LiveDictation(private val service: AgentService) {
 
     private fun currentConnection(): InputConnection? {
         if (Build.VERSION.SDK_INT < 33) return null
-        val ime = service.inputMethod
+        val ime = service.inputMethod ?: return null
         if (!ime.currentInputStarted) return null
         return ime.currentInputConnection
     }
