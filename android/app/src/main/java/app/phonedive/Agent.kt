@@ -382,7 +382,8 @@ class Agent(private val svc: AgentService) {
     fun onSpeech(raw: String, final: Boolean, nearField: Boolean) {
         val text = raw.trim()
         if (text.isEmpty()) return
-        if (final) svc.overlay.userText(text)
+        // Render interim speech results immediately; the final transcript is committed by the same path.
+        svc.overlay.userText(text, partial = !final)
         val normalized = Words.norm(text)
         if (final && earlyMediaCommand != null) {
             val pending = earlyMediaCommand
