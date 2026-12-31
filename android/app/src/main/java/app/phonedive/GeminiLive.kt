@@ -614,7 +614,8 @@ class GeminiLiveClient(
                     val inline = parts.getJSONObject(i).optJSONObject("inlineData") ?: continue
                     if (inline.optString("mimeType").startsWith("audio/pcm")) {
                         val pcm = Base64.decode(inline.getString("data"), Base64.DEFAULT)
-                        if (pcm.isNotEmpty()) turnHadAudioOutput = true
+                        // A non-empty PCM packet can still be digital silence; only count audible energy.
+                        if (pcm.isNotEmpty() && audioOutputLevel(pcm) > 0.005f) turnHadAudioOutput = true
                         if (!actionMode) playPcm(pcm)
                         else if (quietAudio.size() + pcm.size <= 480_000) quietAudio.write(pcm)
                     }
@@ -643,7 +644,7 @@ class GeminiLiveClient(
                     // Some Live sessions return output transcription without any PCM audio.
                     // Never leave the user with a silent answer: use the phone's local TTS only
                     // when this turn supplied no audio at all (normal spoken answer or clarification).
-                    if ((!actionMode || question) && !turnHadAudioOutput && quietAudio.size() == 0) {
+                    if ((!actionMode || question) && !turnHadAudioOutput) {
                         L.w(TAG, "live: no audio payload received; using local TTS fallback")
                         svc.voice.sayLocal(said)
                     }
