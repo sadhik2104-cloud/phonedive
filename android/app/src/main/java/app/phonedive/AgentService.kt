@@ -54,6 +54,7 @@ class AgentService : AccessibilityService(), Voice.Listener {
     @Volatile var voiceSessionActive = false
     @Volatile var editorBinding: EditorBinding? = null
     @Volatile var pendingProjectionIntent: Intent? = null
+    @Volatile private var liveTextFallbackActive = false
     @Volatile private var liveCameraActive = false
     @Volatile private var liveCameraFrameBase64: String? = null
     @Volatile private var liveCameraFrameAtMs = 0L
@@ -436,6 +437,7 @@ class AgentService : AccessibilityService(), Voice.Listener {
         if (!sessionOn) {
             sessionId++
             sessionOn = true
+            liveTextFallbackActive = false
             lastFault = null
             onStateChanged?.invoke()
             overlay.show()
@@ -527,11 +529,29 @@ class AgentService : AccessibilityService(), Voice.Listener {
     }
 
     /**
+     * Fallback path for OEM devices where AudioRecord opens but fails to deliver microphone audio.
+     * Android SpeechRecognizer transcribes locally/on-device, then the active Live model receives
+     * the recognised text and still returns its normal spoken response and phone-tool behaviour.
+     */
+    fun startLiveTextFallback(reason: String) {
+        if (!sessionOn || agent.liveClient == null || liveTextFallbackActive) return
+        liveTextFallbackActive = true
+        prefs.sttEngine = "android"
+        L.w(TAG, "live text-input fallback enabled: $reason")
+        voice.start(oneShot = false)
+        overlay.state(AgentState.LISTENING)
+    }
+
+    /**
      * Starts or upgrades a session with an explicit whole-display MediaProjection grant.
      * The model is prompted only after the frame stream is live, so the first request cannot
      * race ahead and receive a stale/empty screenshot.
      */
     fun attachScreenCast(projectionIntent: Intent, listenNow: Boolean, prompt: String) {
+        if (liveTextFallbackActive) {
+            liveTextFallbackActive = false
+            voice.stop()
+        }
         if (prefs.provider == "skydive") {
             overlay.agentText("Screen Cast is currently supported with Gemini Live, OpenAI Realtime and turn-based providers.", 6500L)
             return
@@ -540,7 +560,7 @@ class AgentService : AccessibilityService(), Voice.Listener {
             overlay.agentText("Connect an AI provider before starting Screen Cast.", 4500L)
             return
         }
-        startSession(listenNow = if (sessionOn) false else listenNow, projectionIntent = projectionIntent)
+        startSession(listenNow = listenNow, projectionIntent = projectionIntent)
         val id = sessionId
         scope.launch {
             val deadline = SystemClock.uptimeMillis() + 8_000L
@@ -642,6 +662,7 @@ class AgentService : AccessibilityService(), Voice.Listener {
         if (reason != "service destroyed") prefs.resumeUntil = 0
         if (!sessionOn) return
         sessionOn = false
+        liveTextFallbackActive = false
         wakeAsrActive = false
         wakeGreetingActive = false
         onStateChanged?.invoke()
@@ -693,7 +714,12 @@ class AgentService : AccessibilityService(), Voice.Listener {
     }
 
     override fun onSpeech(text: String, final: Boolean, nearField: Boolean) {
-        // Legacy Hey Nova standby has been removed; voice input is only started explicitly.
+        // If the OEM Live PCM capture fails, Android SpeechRecognizer becomes the sole mic owner.
+        // Send its completed transcript into the same Live conversation instead of the planner.
+        if (liveTextFallbackActive) {
+            if (final && text.isNotBlank()) agent.liveClient?.sendText(text)
+            return
+        }
         agent.onSpeech(text, final, nearField)
     }
 
