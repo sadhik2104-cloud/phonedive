@@ -49,6 +49,16 @@ class Prefs(context: Context) {
             editor.putBoolean("fast_voice_response_migrated", true).apply()
         }
 
+        // Restore spoken answers for this upgrade. Some existing installs retained "off"
+        // even though the user had selected a voice-first JARVIS experience.
+        if (!sp.getBoolean("spoken_reply_recovery_v1934", false)) {
+            sp.edit()
+                .putString("tts_mode", "system")
+                .putBoolean("speak_replies", true)
+                .putBoolean("spoken_reply_recovery_v1934", true)
+                .apply()
+        }
+
         // Restore audible replies on upgrade if an older preference left speech disabled.
         if (!sp.getBoolean("voice_output_v1931_migrated", false)) {
             if (sp.getString("tts_mode", "system") == "off") {
