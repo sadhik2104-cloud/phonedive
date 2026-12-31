@@ -89,8 +89,11 @@ class GeminiLiveClient(
     private var watchdogJob: Job? = null
     private var audioTrack: AudioTrack? = null
     private val playQueue = LinkedBlockingQueue<ByteArray>()
+    // One fallback text entry is paired with every zero-length end-of-turn marker.
+    private val playbackFallbacks = LinkedBlockingQueue<String>()
     private var playThread: Thread? = null
     @Volatile private var playbackEndsAt = 0L
+    @Volatile private var turnHadAudioPlayback = false
 
     private var trailingFrame: Job? = null
     private var lastFrameAt = 0L
@@ -259,6 +262,8 @@ class GeminiLiveClient(
     override fun stopPlayback() {
         MainActivity.interruptSpatialRealAvatar()
         playQueue.clear()
+        playbackFallbacks.clear()
+        turnHadAudioPlayback = false
         playbackEndsAt = 0L
         setOutputSpeaking(false)
         runCatching {
@@ -577,6 +582,7 @@ class GeminiLiveClient(
                 if (freshUtterance) {
                     freshUtterance = false
                     turnHadAudioOutput = false
+                    turnHadAudioPlayback = false
                     if (toolsRunning == 0) {
                         actionMode = false
                         locallyHandledCommandTurn = false
@@ -633,27 +639,26 @@ class GeminiLiveClient(
                     L.i(TAG, "live: user said: \"${heard.take(300)}\"")
                 }
                 val said = agentTurn.toString().trim()
+                var localFallbackText = ""
                 if (said.isNotEmpty()) {
                     val question = actionMode && LiveQuestionDetector.isClarifyingQuestion(said)
+                    if (!actionMode || question) localFallbackText = said
                     val how = if (!actionMode) "spoken" else if (question) "clarification" else "muted after an action"
                     L.i(TAG, "live: model said ($how): \"${said.take(300)}\"")
                     if (question) {
                         onAgentTranscript(said)
                         if (quietAudio.size() > 0) playPcm(quietAudio.toByteArray())
                     }
-                    // Some Live sessions return output transcription without any PCM audio.
-                    // Never leave the user with a silent answer: use the phone's local TTS only
-                    // when this turn supplied no audio at all (normal spoken answer or clarification).
-                    if ((!actionMode || question) && !turnHadAudioOutput) {
-                        L.w(TAG, "live: no audio payload received; using local TTS fallback")
-                        svc.voice.sayLocal(said)
-                    }
+                    // Fallback is decided after queued PCM reaches AudioTrack. Receiving an
+                    // audio packet alone does not prove that Android actually played it.
                     if (!actionMode || question) recorder.answered(said)
                 }
                 quietAudio.reset()
                 agentTurn.setLength(0)
                 if (!finished) return
-                // Keep the end marker behind every queued PCM frame so the avatar gets one complete turn.
+                // Keep this marker behind all PCM frames. The playback thread will speak the
+                // transcript locally only if no frame from this turn was successfully written.
+                playbackFallbacks.offer(localFallbackText)
                 playQueue.offer(ByteArray(0))
                 modelBusy = false
                 turnEnded = true
@@ -974,7 +979,8 @@ class GeminiLiveClient(
         val comm = svc.prefs.liveMicSource == "comm"
         val track = AudioTrack.Builder()
             .setAudioAttributes(AudioAttributes.Builder()
-                .setUsage(if (comm) AudioAttributes.USAGE_VOICE_COMMUNICATION else AudioAttributes.USAGE_ASSISTANT)
+                // USAGE_MEDIA follows the phone's normal media-volume route on OEM Android builds.
+                .setUsage(if (comm) AudioAttributes.USAGE_VOICE_COMMUNICATION else AudioAttributes.USAGE_MEDIA)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                 .build())
             .setAudioFormat(AudioFormat.Builder()
@@ -997,12 +1003,27 @@ class GeminiLiveClient(
                     }
                     if (bytes.isEmpty()) {
                         MainActivity.endSpatialRealTurn()
+                        val fallback = playbackFallbacks.poll().orEmpty()
+                        if (fallback.isNotBlank() && !turnHadAudioPlayback) {
+                            L.w(TAG, "live: PCM was not played by AudioTrack; using local TTS fallback")
+                            svc.voice.sayLocal(fallback)
+                        }
+                        turnHadAudioPlayback = false
                         continue
                     }
                     setOutputSpeaking(true)
                     svc.overlay.level(audioOutputLevel(bytes))
-                    if (!MainActivity.sendSpatialRealAudio(bytes)) {
-                        runCatching { track.write(bytes, 0, bytes.size) }
+                    val delivered = if (MainActivity.sendSpatialRealAudio(bytes)) {
+                        true
+                    } else {
+                        runCatching {
+                            track.write(bytes, 0, bytes.size, AudioTrack.WRITE_BLOCKING) == bytes.size
+                        }.getOrDefault(false)
+                    }
+                    if (delivered) {
+                        turnHadAudioPlayback = true
+                    } else {
+                        L.w(TAG, "live: AudioTrack failed to accept an output PCM frame (${bytes.size} bytes)")
                     }
                 }
             } catch (_: InterruptedException) {
