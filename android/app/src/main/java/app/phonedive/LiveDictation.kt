@@ -7,64 +7,70 @@ import android.view.accessibility.AccessibilityNodeInfo
 /**
  * Streams changing speech hypotheses into whichever app's editor currently owns focus.
  *
- * Android 13+ uses AccessibilityService's AccessibilityInputConnection and composing text:
- * each partial hypothesis replaces the composition, and the final hypothesis commits it.
+ * Android 13+ exposes a restricted AccessibilityInputConnection API. Since it does not expose
+ * setComposingText(), each update verifies that the previous hypothesis is still immediately
+ * before the caret, deletes only that exact text, then commits the newer full hypothesis.
  * Older Android releases fall back to ACTION_SET_TEXT when the focused editor exposes it.
  *
  * This class never presses Send/Enter and refuses password/credential editors.
  */
 class LiveDictation(private val service: AgentService) {
+    private enum class ConnectionWrite { WRITTEN, UNAVAILABLE, SENSITIVE, FOCUS_CHANGED }
+
     private var lastHypothesis = ""
+    private var inputEditorKey: String? = null
     private var fallbackPrefix: String? = null
     private var fallbackPackage: String? = null
     private var fallbackViewId: String? = null
 
     fun beginUtterance() {
-        lastHypothesis = ""
-        fallbackPrefix = null
-        fallbackPackage = null
-        fallbackViewId = null
-        finishCurrentComposition()
+        resetUtterance()
     }
 
     /** Returns null on success, or a short user-facing reason when no safe editor is available. */
     fun accept(rawText: String, final: Boolean): String? {
         val text = rawText.trim()
         if (text.isEmpty()) {
-            if (final) finishComposition()
+            if (final) resetUtterance()
             return null
         }
         if (!final && text == lastHypothesis) return null
 
-        val modern = writeWithInputConnection(text, final)
-        if (modern == true) {
-            lastHypothesis = text
-            if (final) resetUtterance()
-            return null
-        }
-        if (modern == false) {
-            // A secure editor is a hard stop; never try an accessibility fallback around it.
-            return "Dictation paused: password or sensitive fields are not supported."
+        when (writeWithInputConnection(text)) {
+            ConnectionWrite.WRITTEN -> {
+                lastHypothesis = text
+                if (final) resetUtterance()
+                return null
+            }
+            ConnectionWrite.SENSITIVE -> {
+                if (final) resetUtterance()
+                return "Dictation paused: password or sensitive fields are not supported."
+            }
+            ConnectionWrite.FOCUS_CHANGED -> {
+                if (final) resetUtterance()
+                return "The text field or cursor changed. Tap the message box again and restart dictation."
+            }
+            ConnectionWrite.UNAVAILABLE -> Unit // Try the accessibility-node fallback below.
         }
 
-        val fallback = writeWithAccessibilityNode(text, final)
+        val fallback = writeWithAccessibilityNode(text)
         if (fallback == null) {
             lastHypothesis = text
             if (final) resetUtterance()
+        } else if (final) {
+            resetUtterance()
         }
         return fallback
     }
 
-    /**
-     * true = written, false = explicitly refused as sensitive, null = unavailable; try node fallback.
-     */
-    private fun writeWithInputConnection(text: String, final: Boolean): Boolean? {
-        if (Build.VERSION.SDK_INT < 33) return null
-        val ime = runCatching { service.inputMethod }.getOrNull() ?: return null
-        val info = runCatching { ime.currentInputEditorInfo }.getOrNull() ?: return null
-        val connection = (if (runCatching { ime.currentInputStarted }.getOrDefault(false)) {
+    private fun writeWithInputConnection(text: String): ConnectionWrite {
+        if (Build.VERSION.SDK_INT < 33) return ConnectionWrite.UNAVAILABLE
+        val ime = service.inputMethod ?: return ConnectionWrite.UNAVAILABLE
+        val info = runCatching { ime.currentInputEditorInfo }.getOrNull()
+            ?: return ConnectionWrite.UNAVAILABLE
+        val connection = if (runCatching { ime.currentInputStarted }.getOrDefault(false)) {
             runCatching { ime.currentInputConnection }.getOrNull()
-        } else null) ?: return null
+        } else null ?: return ConnectionWrite.UNAVAILABLE
 
         val cues = listOfNotNull(info.hintText, info.label, info.fieldName)
             .map { it.toString().trim() }
@@ -72,20 +78,38 @@ class LiveDictation(private val service: AgentService) {
         val sensitive = runCatching {
             service.executor.isPasswordInput(info.inputType, *cues.toTypedArray())
         }.getOrDefault(true)
-        if (sensitive) return false
+        if (sensitive) return ConnectionWrite.SENSITIVE
 
-        val accepted = runCatching {
-            if (final) {
-                connection.commitText(text, 1, null)
-                connection.finishComposingText()
-            } else {
-                connection.setComposingText(text, 1)
-            }
+        val editorKey = listOf(
+            info.packageName.orEmpty(),
+            info.fieldId.toString(),
+            info.fieldName?.toString().orEmpty(),
+            info.hintText?.toString().orEmpty(),
+        ).joinToString("|")
+        if (editorKey != inputEditorKey) {
+            lastHypothesis = ""
+            inputEditorKey = editorKey
+        }
+
+        if (lastHypothesis.isNotEmpty()) {
+            // The restricted AccessibilityInputConnection API cannot set a composing region.
+            // Verify the exact prior hypothesis is still before the caret before deleting it.
+            val beforeCaret = runCatching {
+                connection.getSurroundingText(lastHypothesis.length, 0, 0)?.text?.toString()
+            }.getOrNull() ?: return ConnectionWrite.FOCUS_CHANGED
+            if (!beforeCaret.endsWith(lastHypothesis)) return ConnectionWrite.FOCUS_CHANGED
+            runCatching { connection.deleteSurroundingText(lastHypothesis.length, 0) }
+                .onFailure { return ConnectionWrite.UNAVAILABLE }
+        }
+
+        val committed = runCatching {
+            connection.commitText(text, 1, null)
+            true
         }.getOrDefault(false)
-        return if (accepted) true else null
+        return if (committed) ConnectionWrite.WRITTEN else ConnectionWrite.UNAVAILABLE
     }
 
-    private fun writeWithAccessibilityNode(text: String, final: Boolean): String? {
+    private fun writeWithAccessibilityNode(text: String): String? {
         val node = focusedEditable()
             ?: return "Tap a message box, search field, or other text box first, then speak."
         runCatching { node.refresh() }
@@ -101,6 +125,7 @@ class LiveDictation(private val service: AgentService) {
             fallbackPrefix = if (node.isShowingHintText) "" else node.text?.toString().orEmpty()
             fallbackPackage = pkg
             fallbackViewId = viewId
+            lastHypothesis = ""
         }
         val prefix = fallbackPrefix.orEmpty()
         val separator = if (prefix.isNotEmpty() && !prefix.last().isWhitespace()) " " else ""
@@ -132,22 +157,12 @@ class LiveDictation(private val service: AgentService) {
     }
 
     fun finishComposition() {
-        finishCurrentComposition()
         resetUtterance()
-    }
-
-    private fun finishCurrentComposition() {
-        if (Build.VERSION.SDK_INT < 33) return
-        runCatching {
-            val ime = service.inputMethod
-            if (ime != null && ime.currentInputStarted) {
-                ime.currentInputConnection?.finishComposingText()
-            }
-        }
     }
 
     private fun resetUtterance() {
         lastHypothesis = ""
+        inputEditorKey = null
         fallbackPrefix = null
         fallbackPackage = null
         fallbackViewId = null
