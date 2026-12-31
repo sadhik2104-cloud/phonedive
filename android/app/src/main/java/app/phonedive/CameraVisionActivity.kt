@@ -376,15 +376,32 @@ class CameraVisionActivity : ComponentActivity() {
                     .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                     .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_YUV_420_888)
                     .build()
-                analysis.setAnalyzer(cameraExecutor) { imageProxy -> analyseFrame(imageProxy) }
+                analysis.setAnalyzer(cameraExecutor) { imageProxy -> analyseFrame(imageProxy, generation) }
                 analysisUseCase?.clearAnalyzer()
                 provider.unbindAll()
                 try {
-                    provider.bindToLifecycle(this, selector, previewUseCase, analysis)
+                    val sharedViewPort = preview.viewPort
+                    if (sharedViewPort != null) {
+                        val group = UseCaseGroup.Builder()
+                            .setViewPort(sharedViewPort)
+                            .addUseCase(previewUseCase)
+                            .addUseCase(analysis)
+                            .build()
+                        provider.bindToLifecycle(this, selector, group)
+                    } else {
+                        provider.bindToLifecycle(this, selector, previewUseCase, analysis)
+                    }
                     analysisUseCase = analysis
                     analysisAttached = true
                     lastCameraFrameAtMs = SystemClock.elapsedRealtime()
-                    status.text = "CAMERA ACTIVE · On-device object detection"
+                    lastRenderedFrameTimestampNs = 0L
+                    lastDetectionStartedAt = 0L
+                    postProcessor.reset()
+                    status.text = if (yoloDetector != null) {
+                        "CAMERA ACTIVE · YOLO11n ${yoloDetector?.providerLabel}"
+                    } else {
+                        "CAMERA ACTIVE · ML Kit fallback"
+                    }
                     results.text = "Camera is connected. Move one or more objects into view."
                 } catch (analysisError: Exception) {
                     // Keep the preview alive if this OEM camera implementation rejects the extra analysis stream.
@@ -394,8 +411,9 @@ class CameraVisionActivity : ComponentActivity() {
                     provider.unbindAll()
                     provider.bindToLifecycle(this, selector, previewUseCase)
                     L.w("CameraVision", "Preview-only fallback: ${analysisError.message}")
+                    detectionOverlay.setDetections(emptyList())
                     status.text = "CAMERA ACTIVE · preview mode"
-                    results.text = "Live camera is running. On-device object detection is unavailable on this camera session."
+                    results.text = "Live camera is running. Object detection is unavailable on this camera session."
                 }
                 lensButton.text = if (currentLensFront) "USE BACK CAMERA" else "USE FRONT CAMERA"
             } catch (error: Exception) {
