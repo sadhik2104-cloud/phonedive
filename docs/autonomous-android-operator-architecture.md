@@ -25,6 +25,8 @@ Android 11/12 uses an AccessibilityNodeInfo `ACTION_SET_TEXT` fallback when the 
 
 ## 2. Screen context: Android Accessibility Services API
 
+Normal Start/Activate does not call `MediaProjectionManager.createScreenCaptureIntent()`. It uses the Accessibility UI tree for semantic screen context and does not trigger Android's screen-recording/casting confirmation. Skydive's visual live mode remains gated by explicit screen-sharing consent; without that consent, activation stays voice-only rather than opening the system capture dialog.
+
 The operator already declares an `AccessibilityService` with `canRetrieveWindowContent`, interactive-window retrieval and view-ID reporting. Its screen pipeline is:
 
 1. `AgentService.onAccessibilityEvent()` listens for window, content, focus, click and text-change events.
