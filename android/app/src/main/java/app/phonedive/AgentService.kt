@@ -533,6 +533,8 @@ class AgentService : AccessibilityService(), Voice.Listener {
      * Android SpeechRecognizer transcribes locally/on-device, then the active Live model receives
      * the recognised text and still returns its normal spoken response and phone-tool behaviour.
      */
+    fun isLiveTextFallbackActive(): Boolean = liveTextFallbackActive
+
     fun startLiveTextFallback(reason: String) {
         if (!sessionOn || agent.liveClient == null || liveTextFallbackActive) return
         liveTextFallbackActive = true
@@ -593,6 +595,7 @@ class AgentService : AccessibilityService(), Voice.Listener {
     /** Call after the provider, the Live model, or the microphone mode changes. It restarts the listening setup. */
     fun applySettings() {
         if (!sessionOn) return
+        liveTextFallbackActive = false
         if (prefs.provider == "skydive" && projectionStream.isActive) {
             projectionStream.stop()
         }
