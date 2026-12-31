@@ -229,10 +229,10 @@
     <string name="pause_hint_gemini">Gemini speech · multilingual · a longer pause lets you stop and think</string>
     <string name="label_spoken_replies">Spoken Replies</string>
     <string name="label_assistant_voice">JARVIS voice</string>
-    <string name="dialog_gemini_voice">Choose JARVIS male voice</string>
-    <string name="hint_gemini_voice">Male neural voices for Gemini Live and Gemini spoken replies.</string>
+    <string name="dialog_gemini_voice">Choose JARVIS neural voice</string>
+    <string name="hint_gemini_voice">Choose from 30 female and male Gemini voices. Leda is a youthful adult voice. Preview the selected voice before using it.</string>
     <string name="dialog_openai_voice">Choose OpenAI voice</string>
-    <string name="hint_openai_voice">Takes effect when the next OpenAI Realtime session starts.</string>
+    <string name="hint_openai_voice">Choose from 10 supported OpenAI Realtime voices. Marin and Cedar are recommended for natural voice quality. Takes effect when the next session starts.</string>
     <string name="tts_off">Off</string>
     <string name="tts_gemini">Gemini</string>
     <string name="tts_system">System</string>
