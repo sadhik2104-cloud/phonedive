@@ -424,9 +424,7 @@ class AgentService : AccessibilityService(), Voice.Listener {
      * Skydive gets 30 FPS hardware WebRTC video and all other providers get ~5 ms GPU screenshots.
      */
     fun startSession(listenNow: Boolean = false, projectionIntent: Intent? = null) {
-        if ((!prefs.dictationModeEnabled && !prefs.hasActiveCredentials) ||
-            (!prefs.dictationModeEnabled && prefs.provider == "skydive" && projectionIntent == null &&
-                pendingProjectionIntent == null && !prefs.screenshotConsent)) {
+        if (!prefs.dictationModeEnabled && !prefs.hasActiveCredentials) {
             if (sessionOn) endSession("sharing permission needed")
             val intent = Intent(this, MainActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
@@ -491,14 +489,23 @@ class AgentService : AccessibilityService(), Voice.Listener {
             L.i(TAG, "live dictation active")
             return
         }
-        if ((prefs.provider == "skydive" && prefs.skydiveSignedIn) ||
-            (prefs.provider == "gemini_live" && !prefs.geminiKey.isNullOrBlank()) ||
-            (prefs.provider == "openai_realtime" && !prefs.openaiKey.isNullOrBlank())) {
+        val skydiveScreenShareAvailable = prefs.provider != "skydive" ||
+            prefs.screenshotConsent || pendingProjectionIntent != null || projectionStream.isActive
+        if (skydiveScreenShareAvailable && (
+                (prefs.provider == "skydive" && prefs.skydiveSignedIn) ||
+                (prefs.provider == "gemini_live" && !prefs.geminiKey.isNullOrBlank()) ||
+                (prefs.provider == "openai_realtime" && !prefs.openaiKey.isNullOrBlank())
+            )) {
             if (agent.startLiveIfSelected()) {
                 if (prefs.micMode == "wake") armWakeIfEnabled()
                 else if (listenNow) agent.liveClient?.setMicActive(true)
                 return
             }
+        } else if (prefs.provider == "skydive" && prefs.skydiveSignedIn) {
+            overlay.agentText(
+                "JARVIS is active in voice-only mode. Skydive visual mode needs explicit screen-sharing consent.",
+                6000L
+            )
         }
         when {
             prefs.micMode == "live" -> {
