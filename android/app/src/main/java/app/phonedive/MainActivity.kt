@@ -2593,10 +2593,29 @@ class MainActivity : Activity() {
 
     /** Optional offline model download; the model is stored separately from the APK. */
     private fun addLocalBrainControls() {
+        // This optional runtime must never be loaded while the main JARVIS screen starts.
+        // The provider settings page is hidden during normal launch, so initialise it only
+        // when the user actually opens Settings.
+        if (!showingSettings) return
+
         providerConfig.addView(divider(), lp(top = 10, bottom = 10))
         providerConfig.addView(rowLabel("ON-DEVICE OFFLINE BRAIN"), lp(bottom = 6))
-        val supported = LocalBrain.deviceSupported(this)
-        val ready = LocalBrain.isInstalled(this)
+
+        // LiteRT-LM is an optional native runtime. Some device/runtime combinations can
+        // throw linkage errors while loading it; report that feature as unavailable rather
+        // than letting an optional feature close the whole JARVIS activity.
+        val runtimeStatus = try {
+            LocalBrain.deviceSupported(this) to LocalBrain.isInstalled(this)
+        } catch (failure: Throwable) {
+            android.util.Log.e("SadhikJarvis", "Offline Brain runtime unavailable", failure)
+            providerConfig.addView(
+                mutedText("Offline Brain is unavailable on this device. JARVIS main features remain available."),
+                lp(bottom = 8)
+            )
+            return
+        }
+        val supported = runtimeStatus.first
+        val ready = runtimeStatus.second
         val explanation = when {
             !supported -> "Not enabled on this device: Local Brain needs at least 5 GiB physical RAM."
             ready -> "Offline Q&A model is downloaded. When internet is weak, normal questions can be answered on this phone."
