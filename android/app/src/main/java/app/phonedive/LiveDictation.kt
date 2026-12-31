@@ -65,9 +65,9 @@ class LiveDictation(private val service: AgentService) {
         if (Build.VERSION.SDK_INT < 33) return null
         val ime = runCatching { service.inputMethod }.getOrNull() ?: return null
         val info = runCatching { ime.currentInputEditorInfo }.getOrNull() ?: return null
-        val connection: InputConnection = if (runCatching { ime.currentInputStarted }.getOrDefault(false)) {
+        val connection = (if (runCatching { ime.currentInputStarted }.getOrDefault(false)) {
             runCatching { ime.currentInputConnection }.getOrNull()
-        } else null ?: return null
+        } else null) ?: return null
 
         val cues = listOfNotNull(info.hintText, info.label, info.fieldName)
             .map { it.toString().trim() }
@@ -85,7 +85,7 @@ class LiveDictation(private val service: AgentService) {
                 connection.setComposingText(text, 1)
             }
         }.getOrDefault(false)
-        return accepted
+        return if (accepted) true else null
     }
 
     private fun writeWithAccessibilityNode(text: String, final: Boolean): String? {
