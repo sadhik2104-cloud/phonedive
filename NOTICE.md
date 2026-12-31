@@ -11,3 +11,4 @@ Bundled models & SDKs:
 - [Silero VAD](https://github.com/snakers4/silero-vad) (MIT): `assets/vad/silero_vad.onnx` finds speech in the microphone audio on the phone.
 - [openWakeWord](https://github.com/dscripka/openWakeWord): `assets/wakeword/` holds the "Hey Jarvis" wake word models.
 - [WebRTC](https://webrtc.org/) (BSD-3-Clause, via `stasel/WebRTC` on iOS and `io.getstream:stream-webrtc-android` on Android): peer connection transport for the optional Skydive provider.
+- Optional camera weights: `yolo11n.onnx` is downloaded from [unileon-robotics/YOLO11-ONNX](https://huggingface.co/unileon-robotics/YOLO11-ONNX). The model card lists the YOLO11-derived exports under **AGPL-3.0**. These weights are not bundled into the APK; users explicitly download them from the Live Camera screen. See the model card and [Ultralytics licence](https://www.ultralytics.com/license) for terms.
