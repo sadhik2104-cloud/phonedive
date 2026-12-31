@@ -53,7 +53,8 @@ class Yolo11Detector(modelFile: File) : AutoCloseable {
             val tensorShape = longArrayOf(1L, 3L, inputHeight.toLong(), inputWidth.toLong())
             OnnxTensor.createTensor(environment, FloatBuffer.wrap(prepared.tensor), tensorShape).use { input ->
                 session.run(mapOf(inputName to input)).use { output ->
-                    val outputTensor = output.get(outputName)
+                    val outputTensor = output.get(outputName).orElseThrow { IllegalStateException("YOLO11n output tensor is missing.") } as? OnnxTensor
+                        ?: throw IllegalStateException("YOLO11n output is not a tensor.")
                     val flattened = flattenFloats(outputTensor.value)
                     return Yolo11OutputDecoder.decode(
                         values = flattened,
