@@ -21,6 +21,8 @@ data class StableObjectDetection(
     val framesObserved: Int,
     /** Ranking score only; this is not a calibrated probability. */
     val rankingScore: Float,
+    /** Latest source-frame pixel coordinates, retained for preview overlays. */
+    val box: ObjectDetectionCandidate,
 )
 
 /**
@@ -31,7 +33,7 @@ data class StableObjectDetection(
  * single weak frame from being announced as a certain object.
  */
 class ObjectDetectionPostProcessor(
-    private val confidenceThreshold: Float = MIN_MODEL_CONFIDENCE,
+    confidenceThreshold: Float = MIN_MODEL_CONFIDENCE,
     private val nmsIouThreshold: Float = NMS_IOU_THRESHOLD,
     private val temporalIouThreshold: Float = TEMPORAL_MATCH_IOU,
     private val historyDepth: Int = HISTORY_DEPTH,
@@ -41,6 +43,16 @@ class ObjectDetectionPostProcessor(
     private val stabilityWeight: Float = STABILITY_WEIGHT,
 ) {
     private val recentFrames = ArrayDeque<List<ObjectDetectionCandidate>>()
+    @Volatile private var activeConfidenceThreshold = confidenceThreshold
+
+    val confidenceThreshold: Float get() = activeConfidenceThreshold
+
+    @Synchronized
+    fun setConfidenceThreshold(value: Float) {
+        require(value in 0.20f..0.90f)
+        activeConfidenceThreshold = value
+        recentFrames.clear()
+    }
 
     init {
         require(confidenceThreshold in 0f..1f)
@@ -55,10 +67,11 @@ class ObjectDetectionPostProcessor(
 
     @Synchronized
     fun process(input: List<ObjectDetectionCandidate>): List<StableObjectDetection> {
+        val threshold = activeConfidenceThreshold
         val valid = input.filter { candidate ->
             candidate.label.isNotBlank() &&
                 candidate.score.isFinite() &&
-                candidate.score in confidenceThreshold..1f &&
+                candidate.score in threshold..1f &&
                 candidate.left.isFinite() && candidate.top.isFinite() &&
                 candidate.right.isFinite() && candidate.bottom.isFinite() &&
                 candidate.right > candidate.left && candidate.bottom > candidate.top
@@ -88,6 +101,7 @@ class ObjectDetectionPostProcessor(
                 observations = sameObjectFrames,
                 framesObserved = frames.size,
                 rankingScore = candidate.score * modelWeight + agreement * stabilityWeight,
+                box = candidate,
             )
         }.sortedByDescending { it.rankingScore }
     }
