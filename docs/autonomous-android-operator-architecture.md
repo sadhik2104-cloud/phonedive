@@ -9,7 +9,7 @@ The voice input path uses both supported sources:
 - Android `SpeechRecognizer` with `RecognizerIntent.EXTRA_PARTIAL_RESULTS` and `RecognitionListener.onPartialResults()`.
 - `GeminiTranscriber.Callbacks.sttPartial()` when the configured streaming transcription provider is available.
 
-Every partial hypothesis now updates the JARVIS user transcript bubble while speech is in progress. The final hypothesis uses the same display path and then continues through `Agent.onSpeech(..., final = true)` into the existing task router. The preview is transient UI only; it is not added to long-term memory. If Android or the transcription provider revises a phrase, the preview is replaced with the newer hypothesis.
+Every partial hypothesis now updates the JARVIS user transcript bubble while speech is in progress. On Gemini Live turns, if output transcription arrives but the server supplies no PCM audio payload, JARVIS speaks the response through local Android TTS as a fallback. Android TTS selects a supported locale when the requested Tamil/Arabic voice data is missing, rather than silently dropping the utterance. The final hypothesis uses the same display path and then continues through `Agent.onSpeech(..., final = true)` into the existing task router. The preview is transient UI only; it is not added to long-term memory. If Android or the transcription provider revises a phrase, the preview is replaced with the newer hypothesis.
 
 ## 2. Cross-app live dictation
 
