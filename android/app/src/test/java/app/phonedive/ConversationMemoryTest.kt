@@ -36,6 +36,15 @@ class ConversationMemoryTest {
     }
 
     @Test
+    fun relevantHistoryCanBeRetrievedAfterTheShortTermWindowExpires() {
+        val m = ConversationMemory()
+        m.record(ConversationTurn("I prefer Tamil replies with concise explanations", "JARVIS", "saved preference", null, now))
+        val query = "Please answer in Tamil"
+        assertTrue(m.promptBlock(now + ConversationMemory.MAX_AGE_MS + 1).isEmpty())
+        assertTrue(m.relevantContext(query).contains("Tamil replies"))
+    }
+
+    @Test
     fun aConfirmAnswerStaysInItsLiveTurn() {
         val m = ConversationMemory()
         val r = LiveTurnRecorder()
