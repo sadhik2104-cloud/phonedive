@@ -441,6 +441,8 @@
     <string name="hint_quiet_auto_end">After 2 minutes with no use, the session ends and screen sharing stops.</string>
     <string name="switch_yolo_mode">YOLO Mode (skip confirmations)</string>
     <string name="hint_yolo_mode">Execute all commands directly without showing Yes/No confirmation dialogs.</string>
+    <string name="switch_live_dictation">Live Dictation — type into any app</string>
+    <string name="hint_live_dictation">While enabled, speech appears as you speak in the focused WhatsApp, Messages, search, email, or other text field. It never presses Send. Say “stop dictation” to exit.</string>
     <string name="badge_yolo">YOLO</string>
     <string name="openrouter_preset_label">Speed vs. Accuracy</string>
     <string name="openrouter_preset_fastest">Fastest</string>
