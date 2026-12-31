@@ -3,7 +3,6 @@ package app.phonedive
 import android.os.Build
 import android.os.Bundle
 import android.view.accessibility.AccessibilityNodeInfo
-import android.view.inputmethod.InputConnection
 
 /**
  * Streams changing speech hypotheses into whichever app's editor currently owns focus.
@@ -25,9 +24,7 @@ class LiveDictation(private val service: AgentService) {
         fallbackPrefix = null
         fallbackPackage = null
         fallbackViewId = null
-        if (Build.VERSION.SDK_INT >= 33) {
-            runCatching { currentConnection()?.finishComposingText() }
-        }
+        finishCurrentComposition()
     }
 
     /** Returns null on success, or a short user-facing reason when no safe editor is available. */
@@ -135,17 +132,18 @@ class LiveDictation(private val service: AgentService) {
     }
 
     fun finishComposition() {
-        if (Build.VERSION.SDK_INT >= 33) {
-            runCatching { currentConnection()?.finishComposingText() }
-        }
+        finishCurrentComposition()
         resetUtterance()
     }
 
-    private fun currentConnection(): InputConnection? {
-        if (Build.VERSION.SDK_INT < 33) return null
-        val ime = service.inputMethod ?: return null
-        if (!ime.currentInputStarted) return null
-        return ime.currentInputConnection
+    private fun finishCurrentComposition() {
+        if (Build.VERSION.SDK_INT < 33) return
+        runCatching {
+            val ime = service.inputMethod
+            if (ime != null && ime.currentInputStarted) {
+                ime.currentInputConnection?.finishComposingText()
+            }
+        }
     }
 
     private fun resetUtterance() {
