@@ -1,24 +1,41 @@
 # JARVIS camera object-detection pipeline
 
-## Current on-device detector
+## Live detector
 
-The camera uses Google's MediaPipe EfficientDet-Lite0 INT8 object detector, trained on COCO. It localizes common objects and names supported COCO classes (for example: person, bottle, cup, chair, laptop, cell phone, dog, and car). It is not an unrestricted visual-recognition model: objects outside the model's 80 active COCO classes may be missed or mapped to a nearby class.
+JARVIS supports an optional **YOLO11n ONNX** object detector, downloaded only when the user taps the YOLO11n button in Live Camera. The model is stored in the app-private files directory and SHA-256 verified before loading. The default camera preview remains available without downloading it.
 
-The 4.6 MB model is downloaded once from Google's MediaPipe model storage, stored in the app-private files directory, and SHA-256 verified before the runtime loads it. Detection itself runs locally on the phone. The existing "ASK JARVIS" action remains separate and only sends a frame when the user explicitly taps it.
+The selected export uses a fixed `1×3×480×640` input and `1×84×6300` detection output for 80 COCO classes. It can identify common objects such as people, vehicles, bottles, chairs, laptops and phones. It is not a general visual recognizer and does not cover arbitrary machine parts or user-defined product classes.
 
-## Detection and duplicate filtering
+**Model provenance and licence:** `unileon-robotics/YOLO11-ONNX`, file `yolo11n.onnx`, derived from Ultralytics YOLO11 weights. The export is listed as **AGPL-3.0**. Review the licence and attribution requirements before distributing a build that uses these weights.
 
-- Model score threshold: **0.55**.
-- Maximum model results: **10** before app-side filtering.
-- MediaPipe's model uses its internal `DetectionPostProcess` stage. Its Java task API does not expose the model's internal NMS IoU knob. JARVIS adds a second class-aware NMS pass at **0.50 IoU**: a lower-scoring box is removed when it overlaps a higher-scoring box of the same class at or above this IoU.
-- Temporal association IoU: **0.30** over the latest four analyzed frames.
-- Low-confidence detections must appear in at least two observations. Very high model scores (0.88 or higher) may appear immediately.
-- Ranking weightage: **80% model score + 20% temporal agreement**. This ranking score is a heuristic, not a calibrated probability and does not alter the neural network weights.
+## Confidence, duplicate filtering and temporal stability
 
-The IoU implementation is unit-tested against a known overlapping-box example. The tests also cover class-aware suppression and temporal stability.
+- Default minimum model confidence: **0.55 (55%)**.
+- The camera screen exposes a **20%–90% confidence slider**; the selected value is persisted locally and applied to both YOLO11n and the ML Kit fallback.
+- Class-aware Non-Maximum Suppression (NMS) removes same-class duplicate boxes at **0.50 IoU**.
+- Temporal matching uses **0.30 IoU** over the latest four analysed frames. A detection normally needs two observations; a score of **0.88 or higher** can appear immediately.
+- The display ranking is **80% model score + 20% temporal agreement**. This is a stability heuristic, not a calibrated probability and does not modify the learned model weights.
 
-## Retraining / custom classes
+## Bounding boxes and frame synchronization
 
-The bundled COCO weights have **not** been retrained on Sadhik's camera images. Retraining requires a labeled dataset containing example images and a bounding box plus class label for each target object, split into training, validation, and test sets. No such dataset was supplied with this change, so claiming that the model was retrained or that its learned weights were tuned would be inaccurate.
+YOLO output is decoded from `xywh` plus class scores. Letterbox padding is removed and the model coordinates are mapped back into the upright CameraX frame's pixel coordinates.
 
-For JARVIS-specific classes (for example, a particular machine part, needle plate, or product model), prepare labeled images for those exact classes and fine-tune/export a compatible LiteRT object-detection model with metadata. Replace the model file and its pinned SHA-256 only after validating it on a held-out test set.
+CameraX Preview and ImageAnalysis are grouped with a shared ViewPort. `ImageProxyTransformFactory` and `CoordinateTransform` map the detected boxes into PreviewView coordinates, accounting for crop, rotation and preview scale. Preview rendering stays independent from inference. `STRATEGY_KEEP_ONLY_LATEST`, bounded inference intervals and a camera timestamp gate discard old results rather than letting overlays trail behind the live image.
+
+- YOLO11n inference request interval: **250 ms maximum rate (up to 4 analyses/s)**.
+- ML Kit fallback request interval: **180 ms maximum rate**.
+- Results more than **600 ms** behind the latest camera frame are discarded.
+- The camera UI reports the measured inference update rate; this is not the camera sensor's capture FPS.
+
+## Android acceleration and fallback
+
+YOLO11n uses ONNX Runtime. The app registers Android **NNAPI** first and keeps ONNX Runtime CPU as a fallback. NNAPI can delegate supported operators to available Android CPU/GPU/neural accelerators; actual performance and operator coverage are device/model dependent. A successful NNAPI session setup does not guarantee that every operator runs on a hardware accelerator.
+
+**TensorRT is not used on the Vivo Y29 5G Android build.** TensorRT is an NVIDIA inference runtime and is not a generic Android/MediaTek accelerator. The Android path is NNAPI with a CPU fallback.
+
+## Accuracy and custom training
+
+The YOLO11n file is a pretrained COCO checkpoint; it has **not** been retrained on Sadhik's camera images. A custom detector for a needle plate, machine component or specific product needs a separately labelled dataset with boxes and class names, a fine-tuned model export, and validation on unseen images. Until that is done, JARVIS must not claim those specialised classes are supported.
+
+The older on-device ML Kit detector remains as a fallback if the optional YOLO model is not installed or fails to initialise. `ASK JARVIS` remains separate: a camera frame is shared with the configured AI provider only after the user explicitly taps the button.
+
