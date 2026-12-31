@@ -33,7 +33,6 @@ import androidx.camera.core.Preview
 import androidx.camera.core.UseCaseGroup
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
-import androidx.camera.view.TransformExperimental
 import androidx.camera.view.transform.CoordinateTransform
 import androidx.camera.view.transform.ImageProxyTransformFactory
 import androidx.camera.view.transform.OutputTransform
@@ -51,7 +50,6 @@ import java.util.concurrent.atomic.AtomicBoolean
  * Private, on-device object detection. Camera frames are processed in memory and are not saved.
  * A single screen frame is shared with the configured AI only after the user taps ASK JARVIS.
  */
-@OptIn(TransformExperimental::class)
 class CameraVisionActivity : ComponentActivity() {
     private lateinit var preview: PreviewView
     private lateinit var status: TextView
@@ -67,7 +65,7 @@ class CameraVisionActivity : ComponentActivity() {
     private lateinit var postProcessor: ObjectDetectionPostProcessor
     @Volatile private var yoloDetector: Yolo11Detector? = null
     @Volatile private var yoloLoading = false
-    private val imageTransformFactory = ImageProxyTransformFactory().apply { setUsingRotationDegrees(true) }
+    private val imageTransformFactory = ImageProxyTransformFactory()
     private var lastRenderedFrameTimestampNs = 0L
     private var fpsWindowStartedAtMs = 0L
     private var fpsSamples = 0
@@ -779,6 +777,11 @@ class CameraVisionActivity : ComponentActivity() {
         runCatching { loadedYolo?.close() }
         if (detectorDelegate.isInitialized()) runCatching { detector.close() }
         super.onDestroy()
+    }
+
+    private companion object {
+        const val YOLO_MIN_FRAME_INTERVAL_MS = 250L
+        const val MLKIT_MIN_FRAME_INTERVAL_MS = 180L
     }
 
     private fun Int.dp(): Int = (this * resources.displayMetrics.density).toInt()
