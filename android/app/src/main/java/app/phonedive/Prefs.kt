@@ -70,6 +70,17 @@ class Prefs(context: Context) {
             sp.edit().putBoolean("voice_output_v1931_migrated", true).apply()
         }
 
+        // Prefer hands-free listening only while the user has explicitly started a session.
+        // Keep wake-word listening disabled (battery-sensitive) and use Android's speech service
+        // as the reliable fallback for Tamil/Tanglish input on OEM devices.
+        if (!sp.getBoolean("voice_input_recovery_v1935", false)) {
+            sp.edit()
+                .putString("mic_mode", "live")
+                .putString("stt_engine", "android")
+                .putBoolean("voice_input_recovery_v1935", true)
+                .apply()
+        }
+
         // Move the user's requested default to Gemini 4 Live, with fast tool execution and spoken progress.
         if (!sp.getBoolean("gemini4_live_migrated", false)) {
             sp.edit()
