@@ -3,6 +3,7 @@ package app.phonedive
 import android.os.Build
 import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Best-effort Android neural acceleration for the app's existing ONNX wake-word and VAD models.
@@ -10,6 +11,11 @@ import ai.onnxruntime.OrtSession
  * and unsupported devices fall back to the ONNX Runtime CPU execution provider.
  */
 object OnDeviceInference {
+    private val selectedProviders = ConcurrentHashMap<String, String>()
+
+    fun providerFor(modelName: String): String =
+        selectedProviders[modelName] ?: "ONNX Runtime"
+
     fun createSession(
         environment: OrtEnvironment,
         model: ByteArray,
@@ -21,9 +27,11 @@ object OnDeviceInference {
             try {
                 accelerated.addNnapi()
                 val session = environment.createSession(model, accelerated)
+                selectedProviders[modelName] = "NNAPI auto"
                 L.i("OnDeviceAI", "$modelName: Android NNAPI execution provider attached")
                 return session
             } catch (error: Exception) {
+                selectedProviders[modelName] = "CPU fallback"
                 L.w("OnDeviceAI", "$modelName: NNAPI unavailable for this model/device; using CPU (${error.message})")
             } finally {
                 runCatching { accelerated.close() }
@@ -32,6 +40,7 @@ object OnDeviceInference {
         val cpu = newOptions(intraOpThreads)
         return try {
             environment.createSession(model, cpu).also {
+                selectedProviders[modelName] = "CPU"
                 L.i("OnDeviceAI", "$modelName: CPU fallback session ready")
             }
         } finally {
