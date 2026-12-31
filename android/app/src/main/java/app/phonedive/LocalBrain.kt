@@ -70,7 +70,7 @@ object LocalBrain {
     suspend fun download(context: Context, onProgress: (Long, Long) -> Unit): File =
         withContext(Dispatchers.IO) {
             require(deviceSupported(context)) {
-                "This phone has less than 5 GiB physical RAM. Local Brain download is disabled to protect stability."
+                "This phone has less than 4 GB physical RAM reported by Android. Local Brain download is disabled to protect stability."
             }
             val target = modelFile(context)
             if (isInstalled(context)) return@withContext target
