@@ -8,15 +8,37 @@ import android.app.Service
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.IBinder
+import android.os.PowerManager
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 
 /** A foreground service of type microphone / mediaProjection so Android lets PhoneDive listen and capture while another app is in front. */
 class VoiceService : Service() {
+    private var sessionWakeLock: PowerManager.WakeLock? = null
+
     override fun onBind(intent: Intent?): IBinder? = null
 
+    private fun acquireSessionWakeLock() {
+        runCatching {
+            val power = getSystemService(PowerManager::class.java) ?: return
+            if (sessionWakeLock?.isHeld == true) return
+            sessionWakeLock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "$packageName:BackgroundVoice").apply {
+                setReferenceCounted(false)
+                acquire()
+            }
+        }.onFailure { L.w("PhoneDive", "background voice wake lock unavailable: ${it.message}") }
+    }
+
+    private fun releaseSessionWakeLock() {
+        runCatching {
+            sessionWakeLock?.takeIf { it.isHeld }?.release()
+            sessionWakeLock = null
+        }.onFailure { L.w("PhoneDive", "background voice wake lock release failed: ${it.message}") }
+    }
+
     override fun onDestroy() {
+        releaseSessionWakeLock()
         projectionFgsReady.value = false
         super.onDestroy()
     }
@@ -56,12 +78,14 @@ class VoiceService : Service() {
         runCatching { startForeground(1, notification, fgType) }
             .onSuccess {
                 projectionFgsReady.value = wantProjection
+                acquireSessionWakeLock()
             }
             .onFailure {
                 projectionFgsReady.value = false
                 L.i("PhoneDive", "voice service failed with type=$fgType (${it.message}); retrying mic-only")
                 if (hasMic && wantProjection) {
                     runCatching { startForeground(1, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE) }
+                        .onSuccess { acquireSessionWakeLock() }
                         .onFailure { stopSelf() }
                 } else {
                     stopSelf()
