@@ -253,6 +253,12 @@
     <string name="hint_accessibility_permission">Required for JARVIS to read supported screen controls and tap, type or scroll when you ask.</string>
     <string name="hint_microphone_permission">Required for voice commands. You can still use Type Only without microphone permission.</string>
     <string name="hint_battery_permission">Helps Android keep the voice and phone-control service running in the background. It may use more battery.</string>
+    <string name="perm_background_voice">Background Voice Session (Live)</string>
+    <string name="hint_background_voice">Start while JARVIS is visible, then switch to Spotify, YouTube or another app. JARVIS keeps listening while its ongoing session is active. Uses more battery; tap again to stop.</string>
+    <string name="perm_session_notifications">Background Session Notification</string>
+    <string name="hint_session_notifications">Shows the ongoing voice-session notification and its Stop action. Android may still show foreground-service status in system settings if notifications are denied.</string>
+    <string name="toast_connect_ai_first">Connect an AI provider in Settings before starting background voice.</string>
+    <string name="toast_background_voice_started">Background voice is on. You can switch to another app now. Use the notification Stop action or this setting to end it.</string>
     <string name="hint_camera_permission">Allows the Live Camera screen to show a preview and detect common objects on-device. Camera frames are not uploaded by this detector.</string>
     <string name="hint_screens_permission">Allows selected AI sessions to share screenshots or a live screen when you explicitly start sharing.</string>
     <string name="hint_assistant_permission">Optional shortcut: launch JARVIS with the Assistant button or power-button gesture, where supported.</string>
