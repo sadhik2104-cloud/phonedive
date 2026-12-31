@@ -22,6 +22,7 @@ class LiveDictation(private val service: AgentService) {
     private var fallbackPrefix: String? = null
     private var fallbackPackage: String? = null
     private var fallbackViewId: String? = null
+    private var fallbackLastHypothesis = ""
 
     fun beginUtterance() {
         resetUtterance()
@@ -86,9 +87,10 @@ class LiveDictation(private val service: AgentService) {
             info.fieldName?.toString().orEmpty(),
             info.hintText?.toString().orEmpty(),
         ).joinToString("|")
-        if (editorKey != inputEditorKey) {
-            lastHypothesis = ""
+        if (inputEditorKey == null) {
             inputEditorKey = editorKey
+        } else if (editorKey != inputEditorKey) {
+            return ConnectionWrite.FOCUS_CHANGED
         }
 
         if (lastHypothesis.isNotEmpty()) {
@@ -121,14 +123,21 @@ class LiveDictation(private val service: AgentService) {
 
         val pkg = node.packageName?.toString().orEmpty()
         val viewId = node.viewIdResourceName.orEmpty()
-        if (fallbackPrefix == null || pkg != fallbackPackage || viewId != fallbackViewId) {
+        if (fallbackPrefix == null) {
             fallbackPrefix = if (node.isShowingHintText) "" else node.text?.toString().orEmpty()
             fallbackPackage = pkg
             fallbackViewId = viewId
-            lastHypothesis = ""
+            fallbackLastHypothesis = ""
+        } else if (pkg != fallbackPackage || viewId != fallbackViewId) {
+            return "The text field changed. Tap the new field and restart dictation."
         }
         val prefix = fallbackPrefix.orEmpty()
         val separator = if (prefix.isNotEmpty() && !prefix.last().isWhitespace()) " " else ""
+        val expectedText = prefix + separator + fallbackLastHypothesis
+        val currentText = if (node.isShowingHintText) "" else node.text?.toString().orEmpty()
+        if (fallbackLastHypothesis.isNotEmpty() && currentText != expectedText) {
+            return "The text changed while dictating. Restart dictation to avoid overwriting it."
+        }
         val combined = prefix + separator + text
         val args = Bundle().apply {
             putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, combined)
@@ -136,7 +145,11 @@ class LiveDictation(private val service: AgentService) {
         val ok = runCatching {
             node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
         }.getOrDefault(false)
-        return if (ok) null else "This app's text box does not support live dictation. Try a standard text field."
+        if (ok) {
+            fallbackLastHypothesis = text
+            return null
+        }
+        return "This app's text box does not support live dictation. Try a standard text field."
     }
 
     private fun focusedEditable(): AccessibilityNodeInfo? {
@@ -166,5 +179,6 @@ class LiveDictation(private val service: AgentService) {
         fallbackPrefix = null
         fallbackPackage = null
         fallbackViewId = null
+        fallbackLastHypothesis = ""
     }
 }
