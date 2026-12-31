@@ -30,10 +30,15 @@ import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.core.content.ContextCompat
-import com.google.mlkit.vision.common.InputImage
-import com.google.mlkit.vision.objects.ObjectDetection
-import com.google.mlkit.vision.objects.defaults.ObjectDetectorOptions
+import com.google.mediapipe.framework.image.BitmapImageBuilder
+import com.google.mediapipe.framework.image.MPImage
+import com.google.mediapipe.tasks.core.BaseOptions
+import com.google.mediapipe.tasks.vision.core.ImageProcessingOptions
+import com.google.mediapipe.tasks.vision.core.RunningMode
+import com.google.mediapipe.tasks.vision.objectdetector.ObjectDetector
 import java.io.ByteArrayOutputStream
+import java.io.RandomAccessFile
+import java.nio.channels.FileChannel
 import java.util.Locale
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -80,15 +85,10 @@ class CameraVisionActivity : ComponentActivity() {
         }
     }
     private val processing = AtomicBoolean(false)
-    private val detectorDelegate = lazy(LazyThreadSafetyMode.NONE) {
-        val options = ObjectDetectorOptions.Builder()
-            // STREAM_MODE tracks the prominent object with lower latency on mobile devices.
-            .setDetectorMode(ObjectDetectorOptions.STREAM_MODE)
-            .enableClassification()
-            .build()
-        ObjectDetection.getClient(options)
-    }
-    private val detector by detectorDelegate
+    private lateinit var modelExecutor: ExecutorService
+    @Volatile private var objectDetector: ObjectDetector? = null
+    private val detectorLoading = AtomicBoolean(false)
+    private val objectPostProcessor = ObjectDetectionPostProcessor()
 
     private val permissionRequest = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) {
@@ -101,6 +101,7 @@ class CameraVisionActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         applyLightEdgeToEdge(this)
         cameraExecutor = Executors.newSingleThreadExecutor()
+        modelExecutor = Executors.newSingleThreadExecutor()
         buildUi()
         preview.previewStreamState.observe(this) { streamState ->
             if (isFinishing || isDestroyed) return@observe
@@ -170,7 +171,7 @@ class CameraVisionActivity : ComponentActivity() {
         askButton = actionButton("ASK JARVIS ABOUT THIS VIEW") { askJarvis() }
         root.addView(askButton, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 8.dp() })
         root.addView(TextView(this).apply {
-            text = "OBJECT LABELS RUN ON-DEVICE · AI RECEIVES A SCREEN FRAME ONLY WHEN YOU TAP ASK JARVIS"
+            text = "80 COMMON OBJECT CLASSES RUN ON-DEVICE · AI RECEIVES A FRAME ONLY WHEN YOU TAP ASK JARVIS"
             textSize = 10f
             setTextColor(DivePalette.DETAIL)
             gravity = Gravity.CENTER
@@ -214,12 +215,15 @@ class CameraVisionActivity : ComponentActivity() {
             return
         }
         detectorUnavailable = false
+        objectPostProcessor.reset()
+        prepareObjectDetector()
         bindCamera()
     }
 
     private fun switchLens() {
         currentLensFront = !currentLensFront
         detectorUnavailable = false
+        objectPostProcessor.reset()
         bindCamera()
     }
 
@@ -230,6 +234,7 @@ class CameraVisionActivity : ComponentActivity() {
             if (::retryButton.isInitialized) showPermissionHelp()
         } else {
             ensureVoiceSession()
+            prepareObjectDetector()
             // Wait until PreviewView is attached before binding CameraX. This avoids a stale
             // SurfaceProvider after returning from permission dialogs or another Activity.
             if (::preview.isInitialized) preview.post {
@@ -250,6 +255,7 @@ class CameraVisionActivity : ComponentActivity() {
         bindingInProgress = false
         runCatching { analysisUseCase?.clearAnalyzer() }
         analysisUseCase = null
+        objectPostProcessor.reset()
         runCatching { cameraProvider?.unbindAll() }
         cameraProvider = null
         super.onPause()
@@ -311,7 +317,7 @@ class CameraVisionActivity : ComponentActivity() {
                     .build()
                     .also { it.setSurfaceProvider(preview.surfaceProvider) }
                 val analysis = ImageAnalysis.Builder()
-                    .setTargetResolution(Size(640, 480))
+                    .setTargetResolution(Size(960, 720))
                     .setTargetRotation(preview.display?.rotation ?: Surface.ROTATION_0)
                     .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                     .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_YUV_420_888)
@@ -363,6 +369,67 @@ class CameraVisionActivity : ComponentActivity() {
         results.text = "$detail\nCheck that another app is not using the camera, then tap RETRY."
     }
 
+    /**
+     * Downloads and validates the compact COCO model once, then loads it off the UI thread.
+     * Camera preview and ASK JARVIS remain usable while this optional local model is preparing.
+     */
+    private fun prepareObjectDetector() {
+        if (objectDetector != null || !detectorLoading.compareAndSet(false, true)) return
+        status.text = "Preparing the on-device object model…"
+        results.text = "First use downloads a verified 4.6 MB model. Later camera sessions work offline."
+
+        modelExecutor.execute {
+            try {
+                val modelFile = ObjectDetectionModelStore.ensureDownloaded(applicationContext) { done, total ->
+                    val doneMb = done / 1_000_000
+                    val totalMb = if (total > 0L) total / 1_000_000 else 5L
+                    runOnUiThread {
+                        if (!isFinishing && !isDestroyed) {
+                            status.text = "DOWNLOADING OBJECT MODEL · $doneMb / $totalMb MB"
+                        }
+                    }
+                }
+                val modelBuffer = RandomAccessFile(modelFile, "r").use { file ->
+                    file.channel.map(FileChannel.MapMode.READ_ONLY, 0L, modelFile.length())
+                }
+                val options = ObjectDetector.ObjectDetectorOptions.builder()
+                    .setBaseOptions(BaseOptions.builder().setModelAssetBuffer(modelBuffer).build())
+                    .setRunningMode(RunningMode.IMAGE)
+                    .setScoreThreshold(ObjectDetectionPostProcessor.MIN_MODEL_CONFIDENCE)
+                    .setMaxResults(10)
+                    .setDisplayNamesLocale("en")
+                    .build()
+                val loaded = ObjectDetector.createFromOptions(applicationContext, options)
+                if (isFinishing || isDestroyed) {
+                    loaded.close()
+                    return@execute
+                }
+                objectDetector = loaded
+                detectorUnavailable = false
+                objectPostProcessor.reset()
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) {
+                        status.text = "MODEL READY · 80-class COCO object detection"
+                        results.text = "Point at a clear object and hold it steady. JARVIS confirms lower-confidence labels across frames."
+                    }
+                }
+            } catch (error: Throwable) {
+                detectorUnavailable = true
+                L.w("CameraVision", "Could not prepare local COCO detector: " + error.message)
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) {
+                        status.text = "CAMERA ACTIVE · object model unavailable"
+                        results.text = "The local object model could not load: " +
+                            (error.message ?: "check internet/storage") +
+                            "\nTap RETRY to try again. ASK JARVIS can still inspect the live view."
+                    }
+                }
+            } finally {
+                detectorLoading.set(false)
+            }
+        }
+    }
+
     private fun analyseFrame(proxy: androidx.camera.core.ImageProxy) {
         val mediaImage = proxy.image
         if (mediaImage == null) {
@@ -371,54 +438,78 @@ class CameraVisionActivity : ComponentActivity() {
         }
 
         lastCameraFrameAtMs = SystemClock.elapsedRealtime()
-        // Keep one compact live frame per second for direct multimodal questions.
+        // Keep one higher-detail live frame for direct multimodal questions.
         updateLatestCameraFrame(proxy)
 
-        // ML Kit is optional: an OEM/Play Services inference failure must never tear down CameraX.
-        if (detectorUnavailable) {
+        val activeDetector = objectDetector
+        if (detectorUnavailable || activeDetector == null) {
             proxy.close()
             return
         }
 
-        // Camera preview remains at the camera's native frame rate. Object inference is
-        // deliberately capped to reduce CPU/thermal load on mid-range phones.
+        // EfficientDet-Lite0 is small enough for a steady live preview. Keep the freshest frame
+        // and cap analysis to about four frames/second to avoid thermal pressure on mid-range phones.
         val now = SystemClock.elapsedRealtime()
-        if (now - lastDetectionStartedAt < 180L || !processing.compareAndSet(false, true)) {
+        if (now - lastDetectionStartedAt < 250L || !processing.compareAndSet(false, true)) {
             proxy.close()
             return
         }
         lastDetectionStartedAt = now
+
+        var bitmap: Bitmap? = null
+        var mpImage: MPImage? = null
         try {
-            detector.process(InputImage.fromMediaImage(mediaImage, proxy.imageInfo.rotationDegrees))
-                .addOnSuccessListener { detected ->
-                    val lines = detected.map { item ->
-                        val best = item.labels.maxByOrNull { it.confidence }
-                        if (best == null) "Object detected"
-                        else String.format(Locale.US, "%s · %.0f%%", best.text, best.confidence * 100f)
-                    }.distinct().take(6)
-                    runOnUiThread {
-                        if (!isFinishing && !isDestroyed) {
-                            status.text = "LIVE · On-device object detection"
-                            results.text = if (lines.isEmpty()) {
-                                "No object label detected. Move closer or improve lighting."
-                            } else {
-                                "I can see:\n" + lines.joinToString("\n")
-                            }
-                        }
+            val bitmapFrame = proxy.toBitmap()
+            bitmap = bitmapFrame
+            val image = BitmapImageBuilder(bitmapFrame).build()
+            mpImage = image
+            val imageOptions = ImageProcessingOptions.builder()
+                .setRotationDegrees(proxy.imageInfo.rotationDegrees)
+                .build()
+            val result = activeDetector.detect(image, imageOptions)
+            val candidates = result.detections().mapNotNull { detection ->
+                val category = detection.categories().maxByOrNull { it.score() } ?: return@mapNotNull null
+                val bounds = detection.boundingBox()
+                val label = category.displayName().ifBlank { category.categoryName() }
+                ObjectDetectionCandidate(
+                    label = label,
+                    score = category.score(),
+                    left = bounds.left,
+                    top = bounds.top,
+                    right = bounds.right,
+                    bottom = bounds.bottom,
+                )
+            }
+            val stable = objectPostProcessor.process(candidates)
+            val lines = stable.take(5).mapIndexed { index, item ->
+                String.format(
+                    Locale.US,
+                    "%d. %s · %.0f%% model · stable %d/%d frames",
+                    index + 1,
+                    item.label,
+                    item.modelConfidence * 100f,
+                    item.observations,
+                    item.framesObserved,
+                )
+            }
+            runOnUiThread {
+                if (!isFinishing && !isDestroyed) {
+                    status.text = "LIVE · 80-class COCO object detection"
+                    results.text = when {
+                        lines.isNotEmpty() -> "I can see:\n" + lines.joinToString("\n")
+                        candidates.isNotEmpty() -> "Object shape detected. Confirming the label across frames…"
+                        else -> "No confident COCO-class match yet. Hold the object steady, move closer, and improve lighting."
                     }
                 }
-                .addOnFailureListener { error ->
-                    disableObjectDetection(error)
-                }
-                .addOnCompleteListener {
-                    processing.set(false)
-                    proxy.close()
-                }
-        } catch (error: Exception) {
+            }
+        } catch (error: Throwable) {
+            // Keep the preview and direct JARVIS vision path alive if local inference fails.
+            disableObjectDetection(error)
+        } finally {
+            runCatching { mpImage?.close() }
+            runCatching { bitmap?.recycle() }
             processing.set(false)
             proxy.close()
-            // The frame source is still valid. Disable only the faulty detector, not the camera.
-            disableObjectDetection(error)
         }
     }
 
@@ -427,8 +518,9 @@ class CameraVisionActivity : ComponentActivity() {
         L.w("CameraVision", "On-device labels disabled; CameraX frame capture remains active: ${error.message}")
         runOnUiThread {
             if (!isFinishing && !isDestroyed) {
-                status.text = "CAMERA ACTIVE · JARVIS vision ready"
-                results.text = "Camera is connected. On-device object labels are unavailable, but ASK JARVIS can still analyse this live view."
+                status.text = "CAMERA ACTIVE · local object labels paused"
+                results.text = "The local object detector stopped: " + (error.message ?: "inference error") +
+                    ". Camera preview and ASK JARVIS are still available. Tap RETRY to restart detection."
             }
         }
     }
@@ -476,7 +568,7 @@ class CameraVisionActivity : ComponentActivity() {
 
         val jpegBytes = ByteArrayOutputStream()
         val converted = YuvImage(nv21, ImageFormat.NV21, width, height, null)
-            .compressToJpeg(Rect(0, 0, width, height), 68, jpegBytes)
+            .compressToJpeg(Rect(0, 0, width, height), 82, jpegBytes)
         if (!converted) return null
         val decoded = BitmapFactory.decodeByteArray(jpegBytes.toByteArray(), 0, jpegBytes.size()) ?: return null
         val rotation = proxy.imageInfo.rotationDegrees
@@ -486,7 +578,7 @@ class CameraVisionActivity : ComponentActivity() {
                 Matrix().apply { postRotate(rotation.toFloat()) }, true
             ).also { if (it !== decoded) decoded.recycle() }
         } else decoded
-        val scale = minOf(1f, 640f / maxOf(rotated.width, rotated.height))
+        val scale = minOf(1f, 960f / maxOf(rotated.width, rotated.height))
         val scaled = if (scale < 1f) {
             Bitmap.createScaledBitmap(
                 rotated,
@@ -496,7 +588,7 @@ class CameraVisionActivity : ComponentActivity() {
             ).also { if (it !== rotated) rotated.recycle() }
         } else rotated
         val finalJpeg = ByteArrayOutputStream()
-        scaled.compress(Bitmap.CompressFormat.JPEG, 68, finalJpeg)
+        scaled.compress(Bitmap.CompressFormat.JPEG, 82, finalJpeg)
         scaled.recycle()
         return Base64.encodeToString(finalJpeg.toByteArray(), Base64.NO_WRAP)
     }
@@ -530,7 +622,9 @@ class CameraVisionActivity : ComponentActivity() {
         runCatching { analysisUseCase?.clearAnalyzer() }
         runCatching { cameraProvider?.unbindAll() }
         if (::cameraExecutor.isInitialized) cameraExecutor.shutdown()
-        if (detectorDelegate.isInitialized()) runCatching { detector.close() }
+        runCatching { objectDetector?.close() }
+        objectDetector = null
+        if (::modelExecutor.isInitialized) modelExecutor.shutdownNow()
         super.onDestroy()
     }
 
