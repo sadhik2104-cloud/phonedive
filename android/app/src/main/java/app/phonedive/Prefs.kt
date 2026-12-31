@@ -179,6 +179,8 @@ class Prefs(context: Context) {
     var micMode: String
         get() = sp.getString("mic_mode", null) ?: "smart"
         set(v) = put("mic_mode", v)
+    /** Routes streaming speech hypotheses into the focused app text field instead of command execution. */
+    var dictationModeEnabled: Boolean get() = bool("live_dictation_enabled", false); set(v) = put("live_dictation_enabled", v)
     var followUpSeconds: Int get() = int("follow_up_sec", 20); set(v) = put("follow_up_sec", v.coerceIn(0, 60))
     var volumePtt: Boolean get() = bool("volume_ptt", true); set(v) = put("volume_ptt", v)
     /** Natural spoken style and answer depth are applied to both live and turn-based AI prompts. */
