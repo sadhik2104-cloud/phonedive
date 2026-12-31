@@ -257,15 +257,46 @@ object Teleport {
      * Android routes these to the currently active media session (YouTube when it owns playback).
      */
     fun controlActiveMedia(ctx: Context, play: Boolean): Outcome {
-        val keyCode = if (play) KeyEvent.KEYCODE_MEDIA_PLAY else KeyEvent.KEYCODE_MEDIA_PAUSE
         val action = if (play) "play" else "pause"
         return runCatching {
+            // With notification-listener access, Android exposes active media sessions directly.
+            // Without it, retain the standard system media-key fallback.
+            val listener = ComponentName(ctx, PhoneDiveNotificationService::class.java)
+            val manager = ctx.getSystemService(android.media.session.MediaSessionManager::class.java)
+            val controllers = runCatching { manager?.getActiveSessions(listener).orEmpty() }
+                .getOrDefault(emptyList())
+            val preferred = controllers.firstOrNull { controller ->
+                val state = controller.playbackState?.state
+                state == android.media.session.PlaybackState.STATE_PLAYING ||
+                    state == android.media.session.PlaybackState.STATE_PAUSED ||
+                    state == android.media.session.PlaybackState.STATE_BUFFERING ||
+                    state == android.media.session.PlaybackState.STATE_CONNECTING
+            } ?: controllers.firstOrNull()
+
+            if (preferred != null) {
+                if (play) preferred.transportControls.play() else preferred.transportControls.pause()
+                return@runCatching Outcome(true, "sent $action to active media session")
+            }
+
             val audio = ctx.getSystemService(AudioManager::class.java)
-                ?: return Outcome(false, "media service unavailable")
+                ?: return@runCatching Outcome(false, "media service unavailable")
+            val keyCode = if (play) KeyEvent.KEYCODE_MEDIA_PLAY else KeyEvent.KEYCODE_MEDIA_PAUSE
             audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, keyCode))
             audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, keyCode))
-            Outcome(true, "sent media $action command")
-        }.getOrElse { Outcome(false, "could not send media $action command: ${it.message}") }
+            Outcome(true, "sent system media $action command")
+        }.getOrElse { error ->
+            // Media-session permission is optional; try the system media-key route before failing.
+            runCatching {
+                val audio = ctx.getSystemService(AudioManager::class.java)
+                    ?: return@runCatching Outcome(false, "media service unavailable")
+                val keyCode = if (play) KeyEvent.KEYCODE_MEDIA_PLAY else KeyEvent.KEYCODE_MEDIA_PAUSE
+                audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, keyCode))
+                audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, keyCode))
+                Outcome(true, "sent system media $action command")
+            }.getOrElse { fallback ->
+                Outcome(false, "could not send media $action command: ${fallback.message ?: error.message}")
+            }
+        }
     }
 
     fun playStoreSearch(ctx: Context, query: String): Outcome {
