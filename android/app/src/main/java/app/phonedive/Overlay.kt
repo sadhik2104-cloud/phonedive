@@ -634,8 +634,19 @@ class Overlay(private val svc: AgentService) {
     fun arrow(x1: Float, y1: Float, x2: Float, y2: Float, label: String?) = main.post { canvasView.arrow(x1, y1, x2, y2, label) }
     fun inkStroke(colorName: String, widthDp: Float, pts: FloatArray) = main.post { canvasView.ink(colorName, widthDp, pts) }
     fun clearMarks() = main.post { canvasView.clearMarks() }
-    /** Voice-only input: recognized commands are not displayed as transcript text. */
-    fun userText(text: String) = Unit
+    /**
+     * Live speech transcript preview. Partial results replace the visible line while the user
+     * is speaking; the final result remains briefly so the user can confirm what JARVIS heard.
+     * The preview is local UI only and is not added to screen-context memory.
+     */
+    fun userText(text: String, partial: Boolean = false) {
+        val message = text.trim().takeIf { it.isNotEmpty() } ?: return
+        main.post {
+            if (shown) {
+                canvasView.bubble(message.take(220), true, if (partial) 2_400L else 4_200L)
+            }
+        }
+    }
     fun agentText(text: String, holdMs: Long = 5500) {
         if (liveVoiceOnly()) return
         val message = text.trim().takeIf { it.isNotEmpty() } ?: return
