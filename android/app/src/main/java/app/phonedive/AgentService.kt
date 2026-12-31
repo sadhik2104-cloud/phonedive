@@ -526,6 +526,37 @@ class AgentService : AccessibilityService(), Voice.Listener {
         }
     }
 
+    /**
+     * Starts or upgrades a session with an explicit whole-display MediaProjection grant.
+     * The model is prompted only after the frame stream is live, so the first request cannot
+     * race ahead and receive a stale/empty screenshot.
+     */
+    fun attachScreenCast(projectionIntent: Intent, listenNow: Boolean, prompt: String) {
+        if (prefs.provider == "skydive") {
+            overlay.agentText("Screen Cast is currently supported with Gemini Live, OpenAI Realtime and turn-based providers.", 6500L)
+            return
+        }
+        if (!prefs.hasActiveCredentials) {
+            overlay.agentText("Connect an AI provider before starting Screen Cast.", 4500L)
+            return
+        }
+        startSession(listenNow = if (sessionOn) false else listenNow, projectionIntent = projectionIntent)
+        val id = sessionId
+        scope.launch {
+            val deadline = SystemClock.uptimeMillis() + 8_000L
+            while (sessionOn && sessionId == id && !projectionStream.isActive &&
+                SystemClock.uptimeMillis() < deadline
+            ) delay(100L)
+            if (!sessionOn || sessionId != id) return@launch
+            if (!projectionStream.isActive) {
+                overlay.agentText("Screen Cast could not start. Please try again and approve Android's screen-sharing prompt.", 6500L)
+                return@launch
+            }
+            agent.liveClient?.pushScreenIfChanged(force = true)
+            if (prompt.isNotBlank()) agent.handle(prompt)
+        }
+    }
+
     /** Sends the current in-app camera preview to the active JARVIS model for visual analysis. */
     fun askAboutCameraPreview(): Boolean {
         ensureCameraVoiceSession()
