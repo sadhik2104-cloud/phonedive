@@ -84,7 +84,7 @@ class Voice(private val context: Context, private val prefs: Prefs, private val 
     /** Starts listening. In SMART/WAKE mode [oneShot]=true closes the mic automatically once the utterance completes. */
     fun start(oneShot: Boolean = prefs.micMode == "smart" || prefs.micMode == "wake", followUpMs: Long = 0L) {
         onMain {
-            if (prefs.micMode == "type" && !oneShot && followUpMs <= 0L) { stop(); return@onMain }
+            if (prefs.micMode == "type" && !oneShot && followUpMs <= 0L && !prefs.dictationModeEnabled) { stop(); return@onMain }
             main.removeCallbacks(sleepTimer)
             cancelPendingRestart()
             wanted = true
