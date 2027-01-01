@@ -451,7 +451,12 @@ class AgentService : AccessibilityService(), Voice.Listener {
                 .putExtra(VoiceService.EXTRA_WITH_PROJECTION, withProjection)
             runCatching { startForegroundService(vsIntent) }
                 .onFailure { L.w(TAG, "foreground service failed: ${it.message}") }
-            agent.warm()
+            // Do not hold the first microphone/Live connection behind planner warm-up.
+            // Prepare the turn-based fallback after the initial voice path has had time to connect.
+            scope.launch {
+                delay(700L)
+                if (sessionOn) agent.warm()
+            }
             apps.preload()
             TileService.requestListeningState(this, ComponentName(this, StartTile::class.java))
             L.i(TAG, "session started (provider=${prefs.provider}, micMode=${prefs.micMode}, projection=$withProjection)")
