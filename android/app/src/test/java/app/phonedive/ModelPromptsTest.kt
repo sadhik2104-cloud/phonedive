@@ -180,6 +180,22 @@ class ModelPromptsTest {
     }
 
     @Test
+    fun explicitlyRequestedWhatsAppSendsDoNotAskForAnExtraConfirmation() {
+        for (profile in ModelPromptProfile.entries) {
+            val normal = ModelPrompts.systemPrompt(
+                profile, languageMode = "en", quietAfterActions = true, yoloMode = false
+            )
+            val yolo = ModelPrompts.systemPrompt(
+                profile, languageMode = "en", quietAfterActions = true, yoloMode = true
+            )
+            assertTrue(normal.contains("supplies both the recipient and exact message body"))
+            assertTrue(normal.contains("without confirm or a second permission question"))
+            assertTrue(normal.contains("messages sent through apps other than WhatsApp"))
+            assertTrue(yolo.contains("a WhatsApp send is already authorized"))
+        }
+    }
+
+    @Test
     fun yoloModeRemovesConfirmationRequirementsFromAllPrompts() {
         for (profile in ModelPromptProfile.entries) {
             val safe = ModelPrompts.systemPrompt(profile, languageMode = "en", quietAfterActions = true, yoloMode = false)
