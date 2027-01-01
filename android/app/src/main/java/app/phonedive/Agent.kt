@@ -1286,9 +1286,9 @@ class Agent(private val svc: AgentService) {
      */
     internal suspend fun authorizeExecutorAction(cmd: Cmd, suppliedObservation: Observation): ActionAuthorization {
         val auditId = UUID.randomUUID().toString()
-        val initialReason = Safety.risk(cmd, suppliedObservation, svc)
-        if (initialReason == null) return ActionAuthorization(true, false, auditId)
+        if (!cmd.mutating) return ActionAuthorization(true, false, auditId)
 
+        // Reject stale node IDs, targets or foreground windows before any mutating action.
         val freshBefore = runCatching { svc.screen.tree(forceFresh = true) }.getOrNull()
         if (freshBefore == null ||
             !ActionStateGuard.unchanged(
@@ -1302,8 +1302,8 @@ class Agent(private val svc: AgentService) {
 
         val reason = Safety.risk(cmd, freshBefore, svc)
         if (reason == null) {
-            recordActionAudit(auditId, cmd, freshBefore, "blocked_risk_context_changed")
-            return ActionAuthorization(false, false, auditId, "The action context changed. Nothing was executed; please retry.")
+            recordActionAudit(auditId, cmd, freshBefore, "state_validated")
+            return ActionAuthorization(true, false, auditId)
         }
 
         val description = Safety.describeAction(cmd, freshBefore)
