@@ -339,7 +339,10 @@ class TtsEngine(private val context: Context, private val prefs: Prefs) {
                     .put("type", "user_input")
                     .put("content", JSONArray().put(contentPart))
             ))
-            .put("response_format", JSONObject().put("type", "audio"))
+            .put("response_format", JSONObject()
+                .put("type", "audio")
+                .put("mime_type", "audio/l16")
+                .put("sample_rate", 24000))
             .put("generation_config", JSONObject().put(
                 "speech_config",
                 JSONArray().put(JSONObject().put("voice", voiceName))
