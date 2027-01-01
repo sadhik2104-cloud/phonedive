@@ -267,10 +267,17 @@ class Prefs(context: Context) {
 
     // ---- Natural Voice Output (TTS) ----
     // "off" (quiet, text card only) | "gemini_tts" (free Gemini neural Arabic+English) | "system" (Android / Sherpa-ONNX engine)
-    var ttsMode: String get() = str("tts_mode", if (bool("speak_replies", false)) "system" else "off"); set(v) {
-        put("tts_mode", v)
-        put("speak_replies", v != "off")
-    }
+    var ttsMode: String
+        get() {
+            val stored = str("tts_mode", if (bool("speak_replies", false)) "system" else "off")
+            // Gemini Live uses Gemini neural speech; migrate the old phone/offline voice choice.
+            return if (provider == "gemini_live" && stored == "system") "gemini_tts" else stored
+        }
+        set(v) {
+            val selected = if (provider == "gemini_live" && v == "system") "gemini_tts" else v
+            put("tts_mode", selected)
+            put("speak_replies", selected != "off")
+        }
     var speakReplies: Boolean get() = ttsMode != "off"; set(v) {
         if (!v) ttsMode = "off" else if (ttsMode == "off") ttsMode = if (geminiKey != null) "gemini_tts" else "system"
     }
