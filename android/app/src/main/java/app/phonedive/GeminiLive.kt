@@ -475,8 +475,9 @@ class GeminiLiveClient(
         val handle = resumptionHandle?.takeIf { SystemClock.uptimeMillis() - handleAt < HANDLE_MAX_AGE_MS }
         val setup = JSONObject()
             .put("model", "models/$model")
+            // Gemini 4 Live runs in its native low-latency mode. The Live API does not
+            // accept the generic thinkingConfig used by text-generation models.
             .put("generationConfig", JSONObject()
-                .put("thinkingConfig", JSONObject().put("thinkingLevel", reasoning))
                 .put("responseModalities", JSONArray().put("AUDIO"))
                 .put("speechConfig", JSONObject()
                     .put("voiceConfig", JSONObject()
