@@ -178,6 +178,7 @@ class GeminiLiveClient(
         if (micStreaming == active) return
         micStreaming = active
         lastActivityAt = SystemClock.uptimeMillis()
+        L.i(TAG, "live microphone state=$active (fgsReady=${VoiceService.micFgsReady.value}, permission=${svc.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED})")
         if (active) {
             // Prewarm audio playback in parallel with WebSocket setup and microphone capture.
             scope.launch { runCatching { initAudioOut() }.onFailure { L.w(TAG, "live: audio output warm-up failed: ${it.message}") } }
