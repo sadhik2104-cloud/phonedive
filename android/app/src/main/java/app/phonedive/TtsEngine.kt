@@ -318,23 +318,36 @@ class TtsEngine(private val context: Context, private val prefs: Prefs) {
 
     private fun requestGeminiPcm(text: String, key: String, voiceName: String): ByteArray? {
         val model = prefs.geminiTtsModel
-        val url = "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$key"
-        val speechPrompt = ExpressiveSpeech.instruction(
+        val style = ExpressiveSpeech.metadataStyle(
             text = text,
             responseStyle = prefs.responseStyle,
             adaptive = prefs.affectiveAdaptationEnabled,
             voiceSpeed = prefs.voiceSpeed,
         )
+        val contentPart = JSONObject()
+            .put("type", "text")
+            .put("text", text)
+            .put("annotations", JSONArray().put(
+                JSONObject()
+                    .put("type", "speech_metadata")
+                    .put("style", style)
+            ))
         val body = JSONObject()
-            .put("contents", JSONArray().put(JSONObject().put("parts", JSONArray().put(JSONObject().put("text", speechPrompt)))))
-            .put("generationConfig", JSONObject()
-                .put("responseModalities", JSONArray().put("AUDIO"))
-                .put("speechConfig", JSONObject()
-                    .put("voiceConfig", JSONObject()
-                        .put("prebuiltVoiceConfig", JSONObject().put("voiceName", voiceName)))))
+            .put("model", model)
+            .put("input", JSONArray().put(
+                JSONObject()
+                    .put("type", "user_input")
+                    .put("content", JSONArray().put(contentPart))
+            ))
+            .put("response_format", JSONObject().put("type", "audio"))
+            .put("generation_config", JSONObject().put(
+                "speech_config",
+                JSONArray().put(JSONObject().put("voice", voiceName))
+            ))
             .toString()
         val request = Request.Builder()
-            .url(url)
+            .url("https://generativelanguage.googleapis.com/v1beta/interactions")
+            .header("x-goog-api-key", key)
             .post(body.toRequestBody("application/json; charset=utf-8".toMediaType()))
             .build()
 
@@ -342,19 +355,43 @@ class TtsEngine(private val context: Context, private val prefs: Prefs) {
             Http.cloud.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) return null
                 val raw = response.body?.string() ?: return null
-                val parts = JSONObject(raw).getJSONArray("candidates").getJSONObject(0)
-                    .getJSONObject("content").getJSONArray("parts")
-                var encoded: String? = null
-                for (i in 0 until parts.length()) {
-                    val inline = parts.optJSONObject(i)?.optJSONObject("inlineData")
-                    if (inline != null && inline.has("data")) {
-                        encoded = inline.optString("data")
-                        if (!encoded.isNullOrBlank()) break
-                    }
-                }
-                if (encoded.isNullOrBlank()) null else Base64.decode(encoded, Base64.DEFAULT)
+                extractGeminiAudio(JSONObject(raw))
             }
         }.getOrNull()
+    }
+
+    /** Handles the Gemini Interactions API audio block and older generateContent replies. */
+    private fun extractGeminiAudio(root: JSONObject): ByteArray? {
+        fun decode(obj: JSONObject?): ByteArray? {
+            val encoded = obj?.optString("data")?.takeIf { it.isNotBlank() } ?: return null
+            return runCatching { Base64.decode(encoded, Base64.DEFAULT) }.getOrNull()
+        }
+
+        decode(root.optJSONObject("output_audio"))?.let { return it }
+
+        for (arrayName in listOf("steps", "outputs")) {
+            val items = root.optJSONArray(arrayName) ?: continue
+            for (i in 0 until items.length()) {
+                val item = items.optJSONObject(i) ?: continue
+                val content = item.optJSONArray("content") ?: continue
+                for (j in 0 until content.length()) {
+                    val part = content.optJSONObject(j) ?: continue
+                    if (part.optString("type") == "audio" || part.has("data")) {
+                        decode(part)?.let { return it }
+                    }
+                }
+            }
+        }
+
+        val candidates = root.optJSONArray("candidates")
+        val parts = candidates?.optJSONObject(0)?.optJSONObject("content")?.optJSONArray("parts")
+        if (parts != null) {
+            for (i in 0 until parts.length()) {
+                val inline = parts.optJSONObject(i)?.optJSONObject("inlineData")
+                decode(inline)?.let { return it }
+            }
+        }
+        return null
     }
 
     private fun playPcm24k(pcm: ByteArray, token: Long): Boolean {
