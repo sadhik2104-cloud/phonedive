@@ -217,7 +217,7 @@
     <string name="mic_hint_smart">Always listening while session is active · say Stop to stop a task</string>
     <string name="label_voice_language">Voice &amp; AI Language</string>
     <string name="lang_hint_locked_fmt">%1$s only · stays strictly in %1$s even when mentioning foreign app names</string>
-    <string name="lang_hint_auto">Auto-detects any language per turn without mixing languages in one reply</string>
+    <string name="lang_hint_auto">Follows the language you speak, including natural Tamil-English and other mixed-language conversation</string>
     <string name="dialog_voice_language_title">Voice &amp; AI Language</string>
     <string name="option_other_language">Other language…</string>
     <string name="dialog_other_language_title">Custom language code</string>
