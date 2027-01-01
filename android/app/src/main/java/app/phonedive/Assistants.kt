@@ -14,6 +14,7 @@ object Assistants {
         Provider("chatgpt", "ChatGPT", "ChatGPT", R.drawable.ic_ai_openai),
         Provider("gemini_flash", "Gemini Free", "Gemini", R.drawable.ic_ai_gemini),
         Provider("deepseek", "DeepSeek", "DeepSeek", R.drawable.ic_ai_deepseek),
+        Provider("groq", "Groq Fast", "Groq", R.drawable.ic_ai_deepseek),
         Provider("openrouter", "OpenRouter", "OpenRouter", R.drawable.ic_ai_openrouter),
         Provider("claude", "Claude", "Claude", R.drawable.ic_ai_claude),
     )
@@ -30,6 +31,7 @@ object Assistants {
         "openrouter" -> prefs.openrouterModel
         "chatgpt" -> prefs.chatGptModel
         "deepseek" -> prefs.deepseekModel
+        "groq" -> prefs.groqModel
         "gemini_flash" -> prefs.geminiFlashModel
         "claude" -> prefs.claudeModel
         else -> ""
@@ -64,6 +66,7 @@ object Assistants {
             "gemini_live" -> listOf("gemini-4-live", "gemini-live-1")
             "openai_realtime" -> listOf("gpt-realtime-2.1", "gpt-realtime-2.1-mini", "gpt-realtime-2")
             "deepseek" -> listOf("deepseek-flash", "deepseek-chat")
+            "groq" -> listOf("openai/gpt-oss-120b")
             "claude" -> listOf("sonnet", "opus", "haiku")
             "chatgpt" -> return prefs.chatGptModels.map { Model(it.id, it.name, it.description) }.let { list ->
                 if (list.any { it.id == current }) list else listOf(Model(current, displayName(provider, current))) + list
@@ -82,6 +85,7 @@ object Assistants {
             "openrouter" -> prefs.openrouterModel = model
             "chatgpt" -> prefs.chatGptModel = model
             "deepseek" -> prefs.deepseekModel = model
+            "groq" -> prefs.groqModel = model
             "gemini_flash" -> prefs.geminiFlashModel = model
             "claude" -> prefs.claudeModel = model
         }
