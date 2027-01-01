@@ -2200,11 +2200,12 @@ class MainActivity : Activity() {
         })
 
         ttsBar.removeAllViews()
-        listOf(
-            "off" to getString(R.string.tts_off),
-            "gemini_tts" to getString(R.string.tts_gemini),
-            "system" to getString(R.string.tts_system),
-        ).forEach { (id, label) ->
+        buildList {
+            add("off" to getString(R.string.tts_off))
+            add("gemini_tts" to getString(R.string.tts_gemini))
+            // Do not offer Android's offline/system voice while Gemini Live is selected.
+            if (prefs.provider != "gemini_live") add("system" to getString(R.string.tts_system))
+        }.forEach { (id, label) ->
             ttsBar.addView(segmentBtn(label, prefs.ttsMode == id) {
                 prefs.ttsMode = id
                 renderVoiceControls()
