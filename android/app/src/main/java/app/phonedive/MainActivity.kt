@@ -2186,7 +2186,7 @@ class MainActivity : Activity() {
         }
 
         pauseBar.removeAllViews()
-        val pauses = listOf(250, 300, 400, 500, 600, 800, 1200, 1800, 2500)
+        val pauses = listOf(200, 400, 500, 600, 800, 1200, 1800, 2500)
         (pauses + prefs.pauseMs).distinct().sorted().forEach { ms ->
             pauseBar.addView(segmentBtn(getString(R.string.pause_seconds_fmt, ms / 1000f), prefs.pauseMs == ms) {
                 prefs.pauseMs = ms
