@@ -426,11 +426,14 @@ class AgentService : AccessibilityService(), Voice.Listener {
             val permission = checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) ==
                 android.content.pm.PackageManager.PERMISSION_GRANTED
             if (!ready || !permission) {
+                voiceSessionActive = false
+                MainActivity.updateVoiceActivity(false, false)
                 L.w(TAG, "microphone activation blocked (foregroundReady=$ready, permission=$permission)")
-                overlay.agentText(
-                    "JARVIS microphone could not start. Check Microphone permission, then tap Activate again.",
-                    6500L
-                )
+                android.widget.Toast.makeText(
+                    this@AgentService,
+                    "JARVIS microphone could not start. Check Microphone permission and try Activate again.",
+                    android.widget.Toast.LENGTH_LONG
+                ).show()
                 overlay.state(AgentState.IDLE)
                 return@launch
             }
@@ -438,9 +441,12 @@ class AgentService : AccessibilityService(), Voice.Listener {
             wake.stop()
             if (useLiveClient && agent.liveClient != null) {
                 agent.liveClient?.setMicActive(true)
+                voiceSessionActive = true
             } else {
                 voice.start(oneShot = oneShot)
+                voiceSessionActive = voice.listening
             }
+            MainActivity.updateVoiceActivity(voiceSessionActive, false)
             L.i(TAG, "microphone activation requested (liveClient=${useLiveClient && agent.liveClient != null}, oneShot=$oneShot)")
             overlay.state(AgentState.LISTENING)
         }
@@ -588,6 +594,8 @@ class AgentService : AccessibilityService(), Voice.Listener {
     fun startLiveTextFallback(reason: String) {
         if (!sessionOn || agent.liveClient == null || liveTextFallbackActive) return
         liveTextFallbackActive = true
+        voiceSessionActive = true
+        MainActivity.updateVoiceActivity(true, false)
         prefs.sttEngine = "android"
         L.w(TAG, "live text-input fallback enabled: $reason")
         voice.start(oneShot = false)
@@ -713,6 +721,8 @@ class AgentService : AccessibilityService(), Voice.Listener {
         if (reason != "service destroyed") prefs.resumeUntil = 0
         if (!sessionOn) return
         sessionOn = false
+        voiceSessionActive = false
+        MainActivity.updateVoiceActivity(false, false)
         liveTextFallbackActive = false
         wakeAsrActive = false
         wakeGreetingActive = false
@@ -909,6 +919,7 @@ class AgentService : AccessibilityService(), Voice.Listener {
     }
 
     override fun onListening(on: Boolean, followUp: Boolean) {
+        voiceSessionActive = on
         MainActivity.updateVoiceActivity(on, voice.tts.speaking)
         if (!sessionOn || agent.busy || agent.waiting || memory.isRecording || wakeGreetingActive) return
         if (wakeAsrActive) {
