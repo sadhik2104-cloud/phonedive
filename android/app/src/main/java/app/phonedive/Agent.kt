@@ -118,6 +118,8 @@ class Agent(private val svc: AgentService) {
         val autoSleep = prefs.micMode != "live"
         val sleepAfterMs = prefs.followUpSeconds.coerceAtLeast(4) * 1000L
         val onStateCb: (AgentState, String?) -> Unit = { st, det ->
+            svc.voiceSessionActive = st != AgentState.IDLE && st != AgentState.DONE
+            MainActivity.updateVoiceActivity(svc.voiceSessionActive, false)
             svc.overlay.state(st)
             MainActivity.updateAvatarExpression(det ?: st.name.lowercase())
             if (det != null) svc.overlay.detail(det)
@@ -131,15 +133,22 @@ class Agent(private val svc: AgentService) {
             svc.overlay.agentText(txt, 7000L)
             MainActivity.updateAvatarExpression(txt)
         }
-        val onRmsCb: (Float) -> Unit = { rms -> svc.overlay.level(rms) }
+        val onRmsCb: (Float) -> Unit = { rms ->
+            svc.overlay.level(rms)
+            MainActivity.updateVoiceLevel(rms)
+        }
         val onMicSleepCb: () -> Unit = {
+            svc.voiceSessionActive = false
+            MainActivity.updateVoiceActivity(false, false)
             if (prefs.micMode == "wake") svc.armWakeIfEnabled() else svc.overlay.state(AgentState.IDLE)
         }
         val onErrCb: (String) -> Unit = { err ->
             AgentService.recordFault(providerDisplayName(), err)
-            // Always leave a transient diagnostic on screen; cloud speech itself may be the
-            // failing component, so speaking the error alone would hide the actual cause.
-            svc.overlay.agentText(err, 6000)
+            svc.voiceSessionActive = false
+            MainActivity.updateVoiceActivity(false, false)
+            // Overlay text is intentionally suppressed in voice-only mode; use a brief Toast
+            // so failed setup/auth/model selections do not look like a silent, frozen Activate.
+            android.widget.Toast.makeText(svc, err, android.widget.Toast.LENGTH_LONG).show()
             if (liveClient != null && prefs.micMode != "type") {
                 svc.voice.say(err, force = true)
             }
