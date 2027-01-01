@@ -95,6 +95,25 @@ class Prefs(context: Context) {
                 .putBoolean("gemini4_live_migrated", true)
                 .apply()
         }
+
+        // v1.9.37: use the selected Gemini neural voice by default when a Gemini key is saved.
+        // Android TTS remains the automatic fallback inside TtsEngine if the cloud request fails.
+        if (!sp.getBoolean("neural_voice_default_v1937", false)) {
+            val preferredTts = if (!geminiKey.isNullOrBlank()) "gemini_tts" else "system"
+            sp.edit()
+                .putString("tts_mode", preferredTts)
+                .putBoolean("speak_replies", true)
+                .putBoolean("neural_voice_default_v1937", true)
+                .apply()
+        }
+
+        // Remove the duplicate 0.3 s speech-end choices and use the requested 0.2 s default.
+        if (!sp.getBoolean("fast_pause_020_v1937", false)) {
+            sp.edit()
+                .putInt("pause_ms", 200)
+                .putBoolean("fast_pause_020_v1937", true)
+                .apply()
+        }
     }
 
     private fun str(name: String, default: String) = sp.getString(name, default) ?: default
@@ -244,7 +263,7 @@ class Prefs(context: Context) {
     var sttEngine: String get() = str("stt_engine", "gemini"); set(v) = put("stt_engine", v)
     var sttModel: String get() = str("stt_model", "gemini-transcribe-live-1"); set(v) = put("stt_model", v)
     /** Silence that ends an utterance, in milliseconds. Used by the Gemini speech-to-text. */
-    var pauseMs: Int get() = int("pause_ms", 300); set(v) = put("pause_ms", v.coerceIn(250, 5000))
+    var pauseMs: Int get() = int("pause_ms", 200); set(v) = put("pause_ms", v.coerceIn(200, 5000))
 
     // ---- Natural Voice Output (TTS) ----
     // "off" (quiet, text card only) | "gemini_tts" (free Gemini neural Arabic+English) | "system" (Android / Sherpa-ONNX engine)
