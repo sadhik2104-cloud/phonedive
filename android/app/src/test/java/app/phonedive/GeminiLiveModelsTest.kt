@@ -13,11 +13,12 @@ class GeminiLiveModelsTest {
     }
 
     @Test
-    fun legacyAndLowTierModelsAreNeverSelected() {
+    fun legacyLowTierAndUnverifiedModelsAreNeverSelected() {
         for (legacy in listOf(
             "gemini-3.8-live",
             "gemini-live-2.5-flash-native-audio",
-            "gemini-2.5-flash-native-audio-preview-12-2025",
+            "gemini-live-1",
+            "gemini-4-hydrogen",
             "unknown-model",
         )) {
             assertEquals("gemini-4-live", GeminiLiveModels.normalize(legacy))
@@ -26,11 +27,8 @@ class GeminiLiveModelsTest {
     }
 
     @Test
-    fun onlyGeminiFourAndNewerLiveModelsAreShown() {
-        assertEquals(
-            listOf("gemini-4-live", "gemini-live-1"),
-            GeminiLiveModels.options.map { it.id },
-        )
-        assertTrue(GeminiLiveModels.description("gemini-live-1").contains("paid", ignoreCase = true))
+    fun pickerOnlyContainsVerifiedGeminiFourLiveApiModel() {
+        assertEquals(listOf("gemini-4-live"), GeminiLiveModels.options.map { it.id })
+        assertTrue(GeminiLiveModels.description("gemini-4-live").contains("low-latency"))
     }
 }
