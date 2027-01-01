@@ -417,6 +417,39 @@ class AgentService : AccessibilityService(), Voice.Listener {
     }
 
     /**
+     * Open audio input only after Android confirms that the microphone foreground service is active.
+     * Android 14 can reject AudioRecord/SpeechRecognizer microphone access while the app is backgrounded
+     * if the microphone FGS has not completed startForeground() yet.
+     */
+    private fun activateMicrophoneAfterForeground(oneShot: Boolean, useLiveClient: Boolean) {
+        val id = sessionId
+        scope.launch {
+            val ready = VoiceService.awaitMicReady()
+            if (!sessionOn || sessionId != id) return@launch
+            val permission = checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) ==
+                android.content.pm.PackageManager.PERMISSION_GRANTED
+            if (!ready || !permission) {
+                L.w(TAG, "microphone activation blocked (foregroundReady=$ready, permission=$permission)")
+                overlay.agentText(
+                    "JARVIS microphone could not start. Check Microphone permission, then tap Activate again.",
+                    6500L
+                )
+                overlay.state(AgentState.IDLE)
+                return@launch
+            }
+
+            wake.stop()
+            if (useLiveClient && agent.liveClient != null) {
+                agent.liveClient?.setMicActive(true)
+            } else {
+                voice.start(oneShot = oneShot)
+            }
+            L.i(TAG, "microphone activation requested (liveClient=${useLiveClient && agent.liveClient != null}, oneShot=$oneShot)")
+            overlay.state(AgentState.LISTENING)
+        }
+    }
+
+    /**
      * Starts a PhoneDive session.
      * In SMART mode (default), mic starts OFF unless [listenNow]=true (e.g. triggered by Assistant/Widget)!
      * When [projectionIntent] is provided, upgrades the foreground service with `mediaProjection` so
@@ -447,10 +480,16 @@ class AgentService : AccessibilityService(), Voice.Listener {
                     screenOffRegistered = true
                 }
             }
+            // Reset readiness for this session; microphone capture must wait for onStartCommand/startForeground.
+            VoiceService.micFgsReady.value = false
+            if (!withProjection) VoiceService.projectionFgsReady.value = false
             val vsIntent = Intent(this, VoiceService::class.java)
                 .putExtra(VoiceService.EXTRA_WITH_PROJECTION, withProjection)
             runCatching { startForegroundService(vsIntent) }
-                .onFailure { L.w(TAG, "foreground service failed: ${it.message}") }
+                .onFailure {
+                    L.w(TAG, "foreground service failed: ${it.message}")
+                    VoiceService.micFgsReady.value = false
+                }
             // Do not hold the first microphone/Live connection behind planner warm-up.
             // Prepare the turn-based fallback after the initial voice path has had time to connect.
             scope.launch {
@@ -492,9 +531,16 @@ class AgentService : AccessibilityService(), Voice.Listener {
                 (prefs.provider == "gemini_live" && !prefs.geminiKey.isNullOrBlank()) ||
                 (prefs.provider == "openai_realtime" && !prefs.openaiKey.isNullOrBlank())
             )) {
-            if (agent.startLiveIfSelected()) {
-                if (prefs.micMode == "wake") armWakeIfEnabled()
-                else if (listenNow) agent.liveClient?.setMicActive(true)
+            if (agent.startLiveIfSelected(startMicOnStart = false)) {
+                val shouldListen = listenNow || prefs.micMode == "live" || prefs.dictationModeEnabled
+                if (shouldListen) {
+                    // The Live WebSocket/audio output can preconnect now; only the actual mic waits for FGS readiness.
+                    activateMicrophoneAfterForeground(oneShot = false, useLiveClient = true)
+                } else if (prefs.micMode == "wake") {
+                    // Legacy wake-word mode is disabled; keep the session idle rather than opening an always-on mic.
+                    voice.stop()
+                    overlay.state(AgentState.IDLE)
+                }
                 return
             }
         } else if (!prefs.dictationModeEnabled && prefs.provider == "skydive" && prefs.skydiveSignedIn) {
@@ -505,14 +551,10 @@ class AgentService : AccessibilityService(), Voice.Listener {
         }
         when {
             prefs.dictationModeEnabled -> {
-                wake.stop()
-                voice.start(oneShot = false)
-                overlay.state(AgentState.LISTENING)
+                activateMicrophoneAfterForeground(oneShot = false, useLiveClient = false)
             }
             prefs.micMode == "live" -> {
-                wake.stop()
-                voice.start(oneShot = false)
-                overlay.state(AgentState.LISTENING)
+                activateMicrophoneAfterForeground(oneShot = false, useLiveClient = false)
             }
             prefs.micMode == "type" -> {
                 wake.stop()
@@ -521,14 +563,15 @@ class AgentService : AccessibilityService(), Voice.Listener {
                 if (listenNow) overlay.showCommandBar()
             }
             prefs.micMode == "wake" -> {
-                // Wake mode always arms the Hey Nova recognizer, even when Start was tapped.
-                voice.stop()
-                armWakeIfEnabled()
+                // Always-on wake word is disabled; an explicit Activate still opens one voice turn.
+                if (listenNow) activateMicrophoneAfterForeground(oneShot = true, useLiveClient = false)
+                else {
+                    voice.stop()
+                    overlay.state(AgentState.IDLE)
+                }
             }
             listenNow -> {
-                wake.stop()
-                voice.start(oneShot = true)
-                overlay.state(AgentState.LISTENING)
+                activateMicrophoneAfterForeground(oneShot = true, useLiveClient = false)
             }
             else -> {
                 wake.stop()
