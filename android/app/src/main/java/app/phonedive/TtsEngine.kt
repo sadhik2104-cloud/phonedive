@@ -448,13 +448,36 @@ class TtsEngine(private val context: Context, private val prefs: Prefs) {
             }
             if (remaining < text.codePointCount(0, text.length)) return null
 
+            val profile = ExpressiveSpeech.profile(
+                text = text,
+                responseStyle = prefs.responseStyle,
+                adaptive = prefs.affectiveAdaptationEnabled,
+                voiceSpeed = prefs.voiceSpeed,
+            )
+            // Keep the same text-conditioned emotional/prosody policy across Gemini and ElevenLabs.
+            val stability = when (profile.emotion) {
+                "serious and alert" -> 0.62
+                "gentle and empathetic" -> 0.52
+                "calm, reassuring and warm" -> 0.48
+                "positive and warmly confident" -> 0.38
+                "curious and attentive" -> 0.42
+                else -> 0.45
+            }
+            val style = when (profile.emotion) {
+                "serious and alert" -> 0.22
+                "gentle and empathetic" -> 0.38
+                "calm, reassuring and warm" -> 0.40
+                "positive and warmly confident" -> 0.58
+                "curious and attentive" -> 0.48
+                else -> 0.35
+            }
             val body = JSONObject()
                 .put("text", text)
                 .put("model_id", prefs.elevenLabsModel)
                 .put("voice_settings", JSONObject()
-                    .put("stability", 0.45)
+                    .put("stability", stability)
                     .put("similarity_boost", 0.78)
-                    .put("style", 0.35)
+                    .put("style", style)
                     .put("use_speaker_boost", true))
             if (text.any { it.code in 0x0B80..0x0BFF }) body.put("language_code", "ta")
             else if (text.any { it.isLetter() }) body.put("language_code", "en")

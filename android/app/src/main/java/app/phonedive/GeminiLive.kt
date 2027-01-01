@@ -677,9 +677,11 @@ class GeminiLiveClient(
                 userTurn.append(piece)
                 val text = userTurn.toString().trim()
                 if (text.isNotEmpty()) {
-                    onUserTranscript(text)
-                    recorder.heard(text)
                     val box = confirmBox
+                    // A confirmation answer belongs to the pending authorization only; do not
+                    // feed "yes" or "no" back to the model as a fresh command.
+                    if (box == null) onUserTranscript(text)
+                    recorder.heard(text)
                     if (box != null && confirmHeardStart) spokenAnswer(text)?.let { box.complete(it) }
                 }
             }
@@ -973,14 +975,10 @@ class GeminiLiveClient(
                 }
                 "clear" -> { svc.overlay.clearMarks(); log += "cleared" }
                 else -> {
-                    val yolo = svc.prefs.yoloMode
-                    val risk = if (yolo) null else Safety.risk(cmd, currentObs, svc)
-                    if (risk != null && !confirmRisk(risk)) {
-                        log += "${cmd.raw} -> THE USER DECLINED. Do not try this action again."
-                        break
-                    }
+                    // Executor is the single source of truth for safety, fresh-state validation,
+                    // spoken confirmation and audit. Do not run a second Live-specific confirmation.
                     if (interrupted()) break
-                    val out = svc.executor.run(cmd, currentObs, allowSensitive = yolo || risk != null)
+                    val out = svc.executor.run(cmd, currentObs)
                     if (out.ok && !interrupted()) recorder.did(cmd.raw)
                     log += "${cmd.raw} -> ${out.note}"
                     if (!out.ok || interrupted()) break
@@ -1036,23 +1034,28 @@ class GeminiLiveClient(
      */
     private fun spokenAnswer(text: String): Boolean? = Words.strictSpokenConfirm(text)
 
-    private suspend fun confirmRisk(risk: String): Boolean {
-        val arabic = svc.prefs.languageMode == "ar" || (svc.prefs.languageMode == "auto" && svc.agent.userArabic)
-        val question = if (risk.startsWith("!")) Prompt.confirmQuestion(svc, arabic, risk.drop(1)) else Prompt.riskyTap(svc, arabic, risk)
+    /** Uses Gemini Live's existing microphone for a spoken yes/no; no popup or tap fallback. */
+    suspend fun confirmByVoice(question: String): Boolean {
+        if (svc.prefs.micMode == "type") return false
         val box = CompletableDeferred<Boolean>()
         confirmHeardStart = false
         confirmShownAt = SystemClock.uptimeMillis()
         confirmBox = box
-        if (!micStreaming && svc.prefs.micMode != "type") setMicActive(true)
         onState(AgentState.WAITING, null)
-        svc.overlay.showConfirm(question, Prompt.yes(svc, arabic), Prompt.no(svc, arabic), autoProceedSec = 0)
-        svc.voice.sayCue(question)
-        val ok = withTimeoutOrNull(CONFIRM_TIMEOUT_MS) { box.await() } ?: false
-        confirmBox = null
-        svc.overlay.hideConfirm()
-        lastActivityAt = SystemClock.uptimeMillis()
-        L.i(TAG, "live: confirm result: ${if (ok) "approved" else "cancelled"}")
-        return ok
+        // Avoid the model hearing its own confirmation question, then reopen the same Live mic.
+        if (micStreaming) setMicActive(false)
+        svc.voice.say(question, force = true) {
+            if (!closed && svc.prefs.micMode != "type") setMicActive(true)
+        }
+        val approved = try {
+            withTimeoutOrNull(CONFIRM_TIMEOUT_MS) { box.await() } ?: false
+        } finally {
+            if (confirmBox === box) confirmBox = null
+            lastActivityAt = SystemClock.uptimeMillis()
+            if (!closed) onState(if (micStreaming) AgentState.LISTENING else AgentState.IDLE, null)
+        }
+        L.i(TAG, "live: spoken confirmation result: ${if (approved) "approved" else "cancelled"}")
+        return approved
     }
 
     // ---- Audio out ----

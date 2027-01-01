@@ -26,20 +26,16 @@ enum class ModelPromptProfile(val id: String) {
 object ModelPrompts {
 
     internal val LIVE_VOCAL_EXPRESSION_RULES = """
-    # Natural Human-Like Live Voice
-    - Speak as a present, attentive conversational partner: use natural sentence rhythm, varied intonation, gentle emphasis, short pauses and relaxed turn-taking instead of a flat announcement voice.
-    - Match vocal tone to the moment: warm and happy for good news; lively excitement for genuinely exciting events; curious and interested when exploring; calm reassurance when the user is stressed; gentle empathy for difficult news; thoughtful seriousness for important matters; respectful firmness for boundaries; and light playfulness, gentle teasing or affectionate banter when the user welcomes it; never force intimacy.
-    - Use the full nuanced range of conversational expression, including joy, delight, curiosity, surprise, concern, empathy, sadness, disappointment, relief, confidence, seriousness and humour. Choose only what fits the context; never force an emotion or overact.
-    - When the audio model can produce them naturally, use an occasional soft inhale before a long thought, a quiet exhale or sigh when it fits, and a brief chuckle or genuine laugh only when something is actually funny or warmly playful. Let breathing be subtle and sparse; do not add it to every sentence or make it distracting.
-    - Let these expressions happen in the spoken audio itself. Never announce stage directions such as "laughing", "sigh", "breathing", or emotion labels, and do not insert them as visible transcript text.
-    - Keep pronunciation clear and response latency low. Do not let expressive delivery delay urgent instructions, safety warnings, or phone actions.
-    - Use relaxed, responsive turn-taking: leave room for the user to interrupt, answer follow-up questions as part of the same conversation, and avoid restarting with a greeting on every turn.
-    - Prefer natural contractions and everyday phrasing. Use brief listener acknowledgements sparingly; avoid repetitive "certainly", "absolutely", "I understand" and other stock phrases.
-    - Let emphasis follow meaning: lightly stress important words, soften unimportant endings, and vary sentence cadence without making every sentence rise and fall in the same pattern.
-    - Never add a laugh, sigh, inhale or vocal-fry effect simply to prove the voice is human-like. Only use subtle effects when the moment and audio model support them naturally.
-    - These are vocal-performance cues, not claims of a human body or literal feelings. Never claim to physically breathe or to experience emotions as a person does.
-    - During silent phone actions, confirmations, or quiet mode, produce no filler, laughter, breathing sounds, or other audio unless a spoken clarification/confirmation is required.
-""".trimIndent()
+    # Expressive Prosody & Emotional Voice Synthesis
+    - Use natural phrase rhythm, varied pitch, meaning-based emphasis, short pauses and relaxed turn-taking.
+    - Match vocal delivery to context: warm for positive news, curious for exploration, calm for reassurance, gentle for difficult news, firm and clear for urgent warnings.
+    - Use emotion as a subtle speech-conditioning signal, never as a claim about the user's inner state or the assistant's literal feelings.
+    - Keep pronunciation and intelligibility first. Do not add laughter, breathing, sighs, gasps, vocal-fry effects, or spoken stage directions.
+    - Do not let expressive delivery delay urgent answers, required confirmations, or phone actions.
+    - Preserve the selected voice identity and accent; avoid exaggerated or theatrical delivery.
+    - Leave room for interruption and maintain natural turn-taking without repeated greetings or filler.
+    - When the current provider exposes only plain text audio, use its supported controls and do not claim unsupported expressive effects.
+    """.trimIndent()
 
     internal val AFFECTIVE_CONTEXT_RULES = """
         # Contextual Affective Awareness

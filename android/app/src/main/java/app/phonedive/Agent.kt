@@ -68,6 +68,8 @@ class Agent(private val svc: AgentService) {
     private var pausedTaskText: String? = null
     private var lastTaskSummary: String = ""
     private val conversation = ConversationMemory(prefs)
+    private val preferenceFeedback = PreferenceFeedbackMemory(prefs)
+    private var liveFeedbackKey: String? = null
     private val taskJournal by lazy { TaskJournal(prefs) }
     private val actionAuditJournal by lazy { ActionAuditJournal(prefs) }
 
@@ -85,6 +87,7 @@ class Agent(private val svc: AgentService) {
     private fun contextMemoryBlock(query: String? = null): String {
         val blocks = ArrayList<String>()
         svc.memory.personalPromptBlock().takeIf { it.isNotBlank() }?.let(blocks::add)
+        preferenceFeedback.promptBlock().takeIf { it.isNotBlank() }?.let(blocks::add)
         conversation.promptBlock().takeIf { it.isNotBlank() }?.let(blocks::add)
         anticipatedIntent?.let { IntentAnticipator.promptHint(it) }?.takeIf { it.isNotBlank() }?.let(blocks::add)
         // A fresh Live voice session has no current query yet. Use the previous session's last
@@ -236,9 +239,43 @@ class Agent(private val svc: AgentService) {
      * Live providers stream a growing transcript. Exact Spotify requests are intercepted locally
      * after a short stability debounce, before the model can plan a second phone action.
      */
+    /** Stores only explicit feedback votes in an encrypted local preference summary. */
+    private fun handlePreferenceFeedback(text: String, fromLive: Boolean): Boolean {
+        val signal = PreferenceFeedbackCommandParser.parse(text)
+        if (signal == null) {
+            if (fromLive) liveFeedbackKey = null
+            return false
+        }
+        val key = if (signal.helpful) "feedback-helpful" else "feedback-correction"
+        if (!fromLive || liveFeedbackKey != key) {
+            preferenceFeedback.record(signal)
+            val response = if (signal.helpful) {
+                "சரி. இந்த response style-ஐ helpful preference-ஆ பதிவு செய்தேன்."
+            } else {
+                "சரி. இந்த correction-ஐ preference signal-ஆ பதிவு செய்தேன். அடுத்த பதில்களில் கவனிக்கிறேன்."
+            }
+            conversation.record(ConversationTurn(text, "SADHIK JARVIS", response))
+            if (fromLive) {
+                val active = liveClient
+                active?.suppressCurrentTurnForLocalCommand()
+                active?.setMicActive(false)
+                svc.voice.say(response, force = true) {
+                    if (active != null && liveClient === active && prefs.micMode != "type") {
+                        active.setMicActive(true)
+                    }
+                }
+            } else {
+                svc.voice.say(response, force = true)
+            }
+        }
+        if (fromLive) liveFeedbackKey = key
+        return true
+    }
+
     private fun onLiveUserTranscript(text: String) {
         if (Words.hasArabic(text)) userArabic = true
         svc.overlay.userText(text)
+        if (handlePreferenceFeedback(text, fromLive = true)) return
 
         // Route supported Home Assistant commands from the active Gemini Live transcript too.
         val haCommand = HomeAssistantVoiceCommand.parse(text)
@@ -540,6 +577,7 @@ class Agent(private val svc: AgentService) {
         earlyOpenName = null
         earlyOpened = null
         reply?.let { it.complete(text); return }
+        if (handlePreferenceFeedback(text, fromLive = false)) return
 
         val task = current
         if (busy) {
@@ -2764,23 +2802,24 @@ class Agent(private val svc: AgentService) {
         confirm: Boolean,
         confirmationId: String? = null,
     ): String? {
+        // Gemini Live already owns the microphone. Reuse its recognizer so the same action is
+        // authorized once, by the central Executor gate, without racing Android's second mic.
+        if (confirm && liveClient is GeminiLiveClient) {
+            return if ((liveClient as GeminiLiveClient).confirmByVoice(question)) "yes" else "no"
+        }
+        // A typed-only session cannot provide the spoken approval required for a sensitive action.
+        if (confirm && prefs.micMode == "type") return null
         svc.overlay.state(AgentState.WAITING)
         val box = CompletableDeferred<String>()
         val callbackId = if (confirm) confirmationId ?: UUID.randomUUID().toString() else null
         reply = box
         if (confirm) {
+            // Voice-only approval: no confirmation card or popup is displayed.
             pendingConfirmationId = callbackId
-            svc.overlay.showConfirm(
-                question,
-                Prompt.yes(svc, userArabic),
-                Prompt.no(svc, userArabic),
-                autoProceedSec = 0,
-                requestId = callbackId,
-            )
         } else svc.overlay.agentText(question, 30000)
         svc.wake.stop()
         try {
-            svc.voice.say(question) {
+            svc.voice.say(question, force = confirm) {
                 if (reply === box && prefs.micMode != "type") svc.voice.start(oneShot = false)
             }
             return withTimeoutOrNull(45_000L) { box.await() }

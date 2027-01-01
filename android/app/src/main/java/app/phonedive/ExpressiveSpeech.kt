@@ -3,7 +3,7 @@ package app.phonedive
 import java.util.Locale
 
 /**
- * Text-conditioned expressive speech controls for the Gemini neural TTS path.
+ * Text-conditioned expressive prosody and emotional voice synthesis controls for neural TTS paths.
  *
  * The compact affect vector is a deterministic prosody-control profile, not a trained
  * speaker/emotion embedding. It is translated into the natural-language conditioning supported
@@ -32,8 +32,8 @@ internal object ExpressiveSpeech {
             profile.prosodyDirective,
             profile.deliveryDirective,
             "preserve the selected speaker identity and accent consistently",
-            "natural human conversational delivery with subtle pitch movement, varied phrase rhythm and relaxed articulation; no theatrical overacting",
-            "vary cadence naturally across sentences; keep micro-pauses tied to meaning rather than a mechanical fixed rhythm",
+            "natural conversational voice with subtle pitch movement, varied phrase rhythm, relaxed articulation and no theatrical overacting",
+            "vary cadence naturally; keep micro-pauses tied to meaning rather than a mechanical fixed rhythm",
         ).joinToString("; ").take(780)
     }
 
@@ -132,16 +132,13 @@ internal object ExpressiveSpeech {
             voiceSpeed >= 1.18f -> "brisk but fully intelligible"
             else -> "moderate conversational speed"
         }
-        val explicitLaughter = containsAny(
-            lower, "haha", "ha ha", "lol", "that's funny", "thats funny", "hilarious",
-            "joke", "laugh", "சிரிப்பு", "ஹா ஹா", "நகைச்சுவை",
-        )
         val deliveryDirective = when {
-            urgent -> "steady breath support and crisp articulation; no laughter, no audible gasp, no vocal fry"
-            empathetic -> "soft breath-led phrase starts; discreet quiet breaths only at long pauses; no laughter unless explicitly present in the words; avoid vocal fry"
-            explicitLaughter -> "a brief restrained natural chuckle only around the humorous phrase; smiling voice, discreet phrase-group breathing and at most a very subtle low-register phrase-end vocal fry"
-            positive -> "a warm smiling voice with bright but controlled emphasis; discreet phrase-group breathing; do not add a chuckle unless the wording is genuinely humorous"
-            else -> "natural discreet breaths only between longer meaning groups, never noisy gasps; laughter only when explicitly invited by humorous wording; occasional very subtle low-register phrase-end vocal fry, never continuous"
+            urgent -> "firm controlled delivery, crisp articulation, stable volume and emphasis only on critical words"
+            empathetic -> "gentle falling contours, softer emphasis and a slower phrase cadence"
+            reassuring -> "warm, calm intonation with confident but restrained emphasis"
+            positive -> "bright but controlled pitch movement with a warm, confident tone"
+            question -> "attentive pitch movement with a natural rise on the key question"
+            else -> "natural phrase-level emphasis, balanced intonation and clear sentence endings"
         }
         val emotionalInflection = when {
             urgent -> "firm controlled pitch and emphasis on critical words; steady volume"
