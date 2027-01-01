@@ -109,7 +109,7 @@ class Agent(private val svc: AgentService) {
 
     // ---- Live Session Lifecycle (Gemini Live + OpenAI Realtime) ----
 
-    fun startLiveIfSelected(): Boolean {
+    fun startLiveIfSelected(startMicOnStart: Boolean = true): Boolean {
         val isSkydive = prefs.provider == "skydive"
         val isGemini = prefs.provider == "gemini_live"
         val isOpenAI = prefs.provider == "openai_realtime"
@@ -185,6 +185,7 @@ class Agent(private val svc: AgentService) {
                 onError = onErrCb,
                 conversationContext = { contextMemoryBlock() },
                 onTurnRecorded = conversation::record,
+                startMicOnStart = startMicOnStart,
             ).also { it.start() }
             return true
         }
@@ -213,6 +214,7 @@ class Agent(private val svc: AgentService) {
             onUserTurnEnded = { text ->
                 if (isLikelyAnswerOnlyQuestion(text)) answerWhileBusy(text)
             },
+            startMicOnStart = startMicOnStart,
         ).also { it.start() }
         return true
     }
