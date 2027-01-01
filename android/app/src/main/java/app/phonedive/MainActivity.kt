@@ -848,6 +848,7 @@ class MainActivity : Activity() {
             return
         }
         if (!prefs.hasActiveCredentials) {
+            Toast.makeText(this, R.string.toast_connect_ai_first, Toast.LENGTH_LONG).show()
             refresh()
             return
         }
