@@ -695,7 +695,8 @@ class Executor(private val svc: AgentService) {
      */
     private suspend fun type(cmd: Cmd, obs: Observation, allowSensitive: Boolean = false): Outcome {
         val text = cmd.text ?: return Outcome(false, "nothing to type")
-        if (!hasActiveObservationFocus(activeObs)) {
+        var activeObs = obs
+        if (!hasActiveObservationFocus(obs)) {
             return Outcome(false, "The active app or input focus changed; nothing was typed. Recheck the text field.")
         }
         val targetEl: Element? = when {
@@ -705,7 +706,6 @@ class Executor(private val svc: AgentService) {
                 ?: return Outcome(false, "target field \"${cmd.word}\" not found on current screen; nothing was typed. Tap the field first.")
             else -> null
         }
-        var activeObs = obs
         var node: AccessibilityNodeInfo? = targetEl?.node ?: focusedField()
         if (node != null) {
             node.refresh()
@@ -788,7 +788,7 @@ class Executor(private val svc: AgentService) {
             val imeAllowed = info != null && info.packageName == activeObs.pkg && (allowSensitive || !imeSensitive)
             val focusedNodeOrIme = (node?.isFocused == true) || (ime?.currentInputStarted == true && info?.packageName == activeObs.pkg)
             if (conn != null && imeAllowed && focusedNodeOrIme &&
-                InputFocusGuard.matchesObservation(obs.windowId, obs.windowSerial, obs.pkg, activeFocus) &&
+                InputFocusGuard.matchesObservation(activeObs.windowId, activeObs.windowSerial, activeObs.pkg, activeFocus) &&
                 (nodeAllowed || treeLessAllowed)
             ) {
                 if (!hasActiveObservationFocus(activeObs)) {
