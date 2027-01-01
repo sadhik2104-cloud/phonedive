@@ -87,7 +87,7 @@ object DynamicPersonalityAdapter {
             "seekiram", "udane", "அவசரம்", "உடனே", "விரைவாக",
         ).any(q::contains)
         val confused = listOf(
-            "i dont understand", "i don't understand", "dont understand", "explain simply",
+            "i dont understand", "i don't understand", "i don t understand", "dont understand", "explain simply",
             "confused", "puriyala", "puriyavillai", "theriyala", "eppadi", "epdi",
             "how does", "எனக்கு புரியல", "புரியவில்லை", "எப்படி",
         ).any(q::contains)
