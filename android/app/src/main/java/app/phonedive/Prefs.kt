@@ -160,6 +160,11 @@ class Prefs(context: Context) {
         get() = getSecret("autonomous_task_snapshot")
         set(v) = setSecret("autonomous_task_snapshot", v)
 
+    /** Bounded encrypted audit history for action approvals and execution results. */
+    var actionAuditTrail: String?
+        get() = getSecret("action_audit_trail")
+        set(v) = setSecret("action_audit_trail", v)
+
     /** Personal memory, app notes and recorded skills are encrypted with Android Keystore. */
     var savedPersonalMemory: String?
         get() = getSecret("personal_memory")
@@ -182,6 +187,7 @@ class Prefs(context: Context) {
             .put("skill_macros", savedSkillMacros ?: JSONObject.NULL)
             .put("conversation_turns", savedConversationTurns ?: JSONObject.NULL)
             .put("autonomous_task_snapshot", autonomousTaskSnapshot ?: JSONObject.NULL)
+            .put("action_audit_trail", actionAuditTrail ?: JSONObject.NULL)
         return encrypt(payload.toString())
     }
 
@@ -194,6 +200,7 @@ class Prefs(context: Context) {
         savedSkillMacros = read("skill_macros")
         savedConversationTurns = read("conversation_turns")
         autonomousTaskSnapshot = read("autonomous_task_snapshot")
+        actionAuditTrail = read("action_audit_trail")
     }
 
     /** Persist and recall recent conversation history between app sessions. */
