@@ -37,7 +37,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.sqrt
 
 /**
- * Live voice agent on the Gemini Live API (`gemini-live-1` or `gemini-4-live`, `BidiGenerateContent`).
+ * Live voice agent on Gemini 4 Live (`BidiGenerateContent`).
  * One model hears the audio, sees the screen, speaks, and calls the phone tools. It can act on the first part
  * of a sentence while the user still speaks.
  *
