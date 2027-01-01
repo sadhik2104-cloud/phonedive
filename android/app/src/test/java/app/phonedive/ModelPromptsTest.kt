@@ -190,7 +190,7 @@ class ModelPromptsTest {
             )
             assertTrue(normal.contains("supplies both the recipient and exact message body"))
             assertTrue(normal.contains("without confirm or a second permission question"))
-            assertTrue(normal.contains("messages sent through apps other than WhatsApp"))
+            assertTrue(normal.contains("Messages through apps other than WhatsApp still require their normal confirmation boundary."))
             assertTrue(yolo.contains("a WhatsApp send is already authorized"))
         }
     }
