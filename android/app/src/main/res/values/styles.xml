@@ -1,0 +1,20 @@
+<resources>
+    <style name="Theme.PhoneDive" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="colorPrimary">#A78BFA</item>
+        <item name="colorOnPrimary">#100B1F</item>
+        <item name="colorSecondary">#55D6FF</item>
+        <item name="colorSurface">#171027</item>
+        <item name="colorOnSurface">#F4EEFF</item>
+        <item name="android:windowBackground">#090615</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+    </style>
+
+    <style name="Theme.PhoneDive.Dialog" parent="Theme.Material3.Light.Dialog">
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowNoTitle">true</item>
+    </style>
+</resources>

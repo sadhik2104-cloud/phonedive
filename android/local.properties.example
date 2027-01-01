@@ -1,0 +1,7 @@
+# Copy to android/local.properties (gitignored).
+# sdk.dir is populated automatically by Android Studio.
+# Optional: seed API keys locally into Debug builds (never commit real keys).
+# phonedive.gemini.key=
+# phonedive.deepseek.key=
+# Public HTTPS endpoint for the SpatialReal token Worker (not an API key).
+# phonedive.spatialreal.token_url=https://YOUR-WORKER.workers.dev/session-token
