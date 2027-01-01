@@ -468,19 +468,6 @@ class MainActivity : Activity() {
         voiceCard.addView(micBar, lp(bottom = 6))
         micHint = mutedText("")
         voiceCard.addView(micHint, lp(bottom = 6))
-        voiceCard.addView(
-            switchRow(
-                "Voice typing",
-                prefs.dictationModeEnabled,
-                "Types speech into the focused text field. It does not send messages."
-            ) { enabled ->
-                prefs.dictationModeEnabled = enabled
-                if (enabled) prefs.micMode = "live"
-                AgentService.instance?.applySettings()
-                refresh()
-            },
-            lp(bottom = 14)
-        )
         voiceCard.addView(rowLabel(getString(R.string.busy_label)), lp(bottom = 6))
         busyBar = segmentedContainer()
         voiceCard.addView(busyBar, lp(bottom = 6))
@@ -864,14 +851,17 @@ class MainActivity : Activity() {
             refresh()
             return
         }
-        val wantVoice = (prefs.dictationModeEnabled || prefs.micMode != "type")
+        // Activate is a voice conversation action. Never let a saved Type/Dictation setting
+        // silently start an idle session or divert speech away from Gemini Live.
+        prefs.micMode = "live"
+        prefs.dictationModeEnabled = false
         val hasMic = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-        if (wantVoice && !hasMic) {
+        if (!hasMic) {
             pendingStartAfterMicGrant = true
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQ_MIC_AND_START)
             return
         }
-        launchSessionWithOptionalProjection(svc, wantVoice)
+        launchSessionWithOptionalProjection(svc, true)
     }
 
     private fun submitRequest(svc: AgentService, text: String) {
@@ -945,7 +935,7 @@ class MainActivity : Activity() {
         // Use the AccessibilityService UI tree for screen context. Full-display capture is an
         // explicit, separate capability and is never started by the ordinary Start button.
         svc.startSession(listenNow = wantVoice)
-        moveTaskToBack(true)
+        // Keep the home screen visible so the voice-flow indicator can animate while Live listens.
         deliverPending(svc)
         refresh()
     }
@@ -1975,16 +1965,16 @@ class MainActivity : Activity() {
             }
             "gemini_live", "gemini_flash" -> {
                 if (prefs.provider == "gemini_live") {
-                    val models = listOf("gemini-3.8-live", "gemini-live-2.5-flash-native-audio")
                     val bar = segmentedContainer()
-                    (models + prefs.geminiLiveModel).distinct().forEach { m ->
-                        bar.addView(segmentBtn(m, prefs.geminiLiveModel == m) {
-                            prefs.geminiLiveModel = m
+                    GeminiLiveModels.options.forEach { model ->
+                        bar.addView(segmentBtn(model.label, prefs.geminiLiveModel == model.id) {
+                            prefs.geminiLiveModel = model.id
                             AgentService.instance?.applySettings()
                             refresh()
                         })
                     }
                     providerConfig.addView(bar, lp(bottom = 6))
+                    providerConfig.addView(mutedText(GeminiLiveModels.description(prefs.geminiLiveModel)), lp(bottom = 8))
                     providerConfig.addView(mutedText(getString(R.string.live_reasoning)))
                     val reasoning = segmentedContainer()
                     listOf("MINIMAL" to R.string.live_minimal, "LOW" to R.string.live_low, "MEDIUM" to R.string.live_medium).forEach { (level, label) ->
@@ -2127,7 +2117,6 @@ class MainActivity : Activity() {
         listOf(
             "smart" to getString(R.string.mic_smart),
             "live" to getString(R.string.mic_live),
-            "type" to getString(R.string.mic_type),
         ).forEach { (id, label) ->
             micBar.addView(segmentBtn(label, prefs.micMode == id) {
                 prefs.micMode = id
@@ -2135,11 +2124,7 @@ class MainActivity : Activity() {
                 refresh()
             })
         }
-        micHint.text = getString(when (prefs.micMode) {
-            "live" -> R.string.mic_hint_live
-            "type" -> R.string.mic_hint_type
-            else -> R.string.mic_hint_smart
-        })
+        micHint.text = getString(if (prefs.micMode == "live") R.string.mic_hint_live else R.string.mic_hint_smart)
 
         busyBar.removeAllViews()
         listOf("steer" to getString(R.string.busy_steer), "queue" to getString(R.string.busy_queue)).forEach { (id, label) ->
