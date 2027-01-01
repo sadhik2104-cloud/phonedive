@@ -13,6 +13,7 @@ import org.jsoup.Jsoup
 import org.xmlpull.v1.XmlPullParser
 import java.io.StringReader
 import java.net.URI
+import java.net.URLDecoder
 import java.text.SimpleDateFormat
 import java.time.Instant
 import java.time.LocalDateTime
@@ -171,6 +172,20 @@ object WebResearch {
         }
     }.getOrDefault(emptyList())
 
+    /** Decode DuckDuckGo redirect links with java.net APIs so JVM unit tests don't depend on Android Uri stubs. */
+    private fun unwrapDuckDuckGoRedirect(raw: String): String {
+        val query = runCatching { URI(raw).rawQuery }.getOrNull() ?: return raw
+        val destination = query.split('&').firstNotNullOfOrNull { pair ->
+            val key = runCatching { URLDecoder.decode(pair.substringBefore("="), "UTF-8") }.getOrNull()
+            if (key == "uddg" && pair.contains('=')) {
+                runCatching { URLDecoder.decode(pair.substringAfter("="), "UTF-8") }.getOrNull()
+            } else null
+        }
+        return destination?.takeIf {
+            it.startsWith("https://", true) || it.startsWith("http://", true)
+        } ?: raw
+    }
+
     internal fun parseDuckDuckGoResults(html: String): List<WebResearchItem> {
         if (html.isBlank()) return emptyList()
         val document = Jsoup.parse(html, "https://html.duckduckgo.com/")
@@ -178,8 +193,7 @@ object WebResearch {
             .take(MAX_RESULTS * 2)
             .mapNotNull { anchor ->
                 val raw = anchor.absUrl("href").ifBlank { anchor.attr("href") }
-                val wrapped = runCatching { Uri.parse(raw).getQueryParameter("uddg") }.getOrNull()
-                val target = wrapped?.takeIf { it.startsWith("https://") || it.startsWith("http://") } ?: raw
+                val target = unwrapDuckDuckGoRedirect(raw)
                 val title = anchor.text().trim()
                 val targetHost = host(target)
                 if (title.isBlank() || !target.startsWith("http") ||
