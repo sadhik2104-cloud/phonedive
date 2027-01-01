@@ -1189,17 +1189,33 @@ class Executor(private val svc: AgentService) {
             while (svc.frontApp()?.let { it in supported } != true && SystemClock.uptimeMillis() < until) delay(75)
             val chat = svc.screen.tree(forceFresh = true)
             if (chat.pkg !in supported) {
-                return Outcome(true, "WhatsApp did not open a verifiable chat. The prepared message was not sent.")
+                return Outcome(false, "WhatsApp did not open a chat screen. The prepared message was not sent.")
             }
             val suffix = digits.takeLast(7)
-            val recipientVerified: (Observation) -> Boolean = { screen ->
-                screen.pkg == chat.pkg && screen.elements.any { el ->
-                    !el.editable && screen.gridY(el.bounds.centerY()) <= 320 &&
-                        el.label.filter { it.isDigit() }.contains(suffix)
-                }
+            fun hasChatHeader(screen: Observation): Boolean = screen.elements.any { el ->
+                !el.editable && screen.gridY(el.bounds.centerY()) <= 320 && el.label.isNotBlank()
             }
-            if (!recipientVerified(chat)) {
-                return Outcome(true, "I could not verify that the WhatsApp chat belongs to $target. The draft was left unsent.")
+            fun hasMessageComposer(screen: Observation): Boolean = screen.elements.any { el ->
+                el.editable && "disabled" !in el.flags &&
+                    (el.viewId.contains("message", true) || Words.norm(el.label).contains("message") ||
+                        screen.gridY(el.bounds.centerY()) >= 520)
+            }
+            // wa.me is an explicit recipient deep link. A saved contact is normally shown by
+            // display name, not by phone number, so require the opened WhatsApp chat UI rather
+            // than insisting that the number itself is rendered in the title.
+            val hasNumberInHeader = chat.elements.any { el ->
+                !el.editable && chat.gridY(el.bounds.centerY()) <= 320 &&
+                    el.label.filter { it.isDigit() }.contains(suffix)
+            }
+            if (!hasChatHeader(chat) || !hasMessageComposer(chat)) {
+                return Outcome(false, "WhatsApp opened, but the expected conversation and message box were not both visible. Nothing was sent.")
+            }
+            val recipientVerified: (Observation) -> Boolean = { screen ->
+                screen.pkg == chat.pkg && hasChatHeader(screen) && hasMessageComposer(screen) &&
+                    (hasNumberInHeader || screen.elements.any { el ->
+                        !el.editable && screen.gridY(el.bounds.centerY()) <= 320 &&
+                            el.label.filter { it.isDigit() }.contains(suffix)
+                    })
             }
             return sendWhatsAppDraft(chat.pkg, message, recipientVerified)
         }
@@ -1316,56 +1332,124 @@ class Executor(private val svc: AgentService) {
         recipientVerified: (Observation) -> Boolean,
     ): Outcome {
         val body = message.trim()
-        if (body.isEmpty()) return Outcome(true, "No message text was supplied; nothing was sent.")
-        val before = svc.screen.tree(forceFresh = true)
-        if (before.pkg != expectedPackage || !recipientVerified(before)) {
-            return Outcome(true, "The WhatsApp recipient changed before sending. The message was left unsent.")
-        }
+        if (body.isEmpty()) return Outcome(false, "No message text was supplied; nothing was sent.")
+
         fun isComposer(el: Element): Boolean =
             el.editable && (Words.norm(el.label).contains("message") ||
                 el.viewId.contains("message", true) || el.viewId.contains("chat_message_edit_text", true))
-        val composer = before.elements.filter(::isComposer).singleOrNull()
-            ?: before.elements.filter { it.editable && "disabled" !in it.flags }.singleOrNull()
-        if (composer == null || composer.value.trim() != body) {
-            return Outcome(true, "The exact message draft could not be re-verified. I left it unsent.")
-        }
+
+        fun composerOf(screen: Observation): Element? =
+            screen.elements.filter(::isComposer).singleOrNull()
+                ?: screen.elements.filter { it.editable && "disabled" !in it.flags &&
+                    screen.gridY(it.bounds.centerY()) >= 520 }.singleOrNull()
 
         fun bodyCount(screen: Observation): Int = screen.elements.count { el ->
             !el.editable && Words.norm(el.label).trim() == Words.norm(body).trim()
         }
-        val previousBodyCount = bodyCount(before)
-        val sendIds = before.elements.filter { el ->
-            val id = el.viewId.substringAfterLast('/').lowercase()
-            id.contains("send") && el.node.isEnabled && el.node.isVisibleToUser &&
-                "disabled" !in el.flags && (el.node.isClickable || clickable(el.node) != null) &&
-                before.gridY(el.bounds.centerY()) >= 600
-        }
-        val sendLabels = before.elements.filter { el ->
-            val label = Words.norm(el.label)
-            label in setOf("send", "send message", "anupu", "anuppu", "அனுப்பு", "அனுப்ப") &&
+
+        fun sendControl(screen: Observation, composer: Element): Element? {
+            fun eligible(el: Element): Boolean =
                 el.node.isEnabled && el.node.isVisibleToUser && "disabled" !in el.flags &&
-                (el.node.isClickable || clickable(el.node) != null) &&
-                before.gridY(el.bounds.centerY()) >= 600
-        }
-        val candidates = (sendIds.ifEmpty { sendLabels }).distinctBy { it.id }
-        val sendButton = candidates.singleOrNull()
-            ?: return Outcome(true, "The message is ready in the verified WhatsApp chat, but its Send button was not uniquely identifiable. I left it unsent.")
-        val tapped = pointer(Cmd("tap", ref = sendButton.id, raw = "tap verified WhatsApp Send control"), before)
-        if (!tapped.ok) {
-            return Outcome(true, "WhatsApp did not activate its Send control. The draft remains available; I did not retry.")
+                    (el.node.isClickable || clickable(el.node) != null) &&
+                    kotlin.math.abs(el.bounds.centerY() - composer.bounds.centerY()) <=
+                        maxOf(composer.bounds.height() * 2, screen.height / 20)
+
+            val sendIds = screen.elements.filter { el ->
+                val id = el.viewId.substringAfterLast('/').lowercase()
+                eligible(el) && id.contains("send") && screen.gridY(el.bounds.centerY()) >= 520
+            }
+            if (sendIds.size == 1) return sendIds.single()
+
+            val sendLabels = screen.elements.filter { el ->
+                val label = Words.norm(el.label)
+                eligible(el) && label in setOf(
+                    "send", "send message", "send a message", "send now",
+                    "anupu", "anuppu", "anupidu", "அனுப்பு", "அனுப்ப",
+                    "ارسال", "ارسل", "bhejo", "bhej"
+                ) && screen.gridY(el.bounds.centerY()) >= 520
+            }
+            if (sendLabels.size == 1) return sendLabels.single()
+
+            // Some WhatsApp builds expose the paper-plane as an unlabeled ImageButton.
+            // Only accept one small, clickable control at the right edge of the composer row.
+            val iconCandidates = screen.elements.filter { el ->
+                eligible(el) && el.role in setOf("icon", "button", "item") &&
+                    screen.gridY(el.bounds.centerY()) >= 520 &&
+                    el.bounds.centerX() >= screen.width * 0.70f &&
+                    el.bounds.width() <= screen.width * 0.34f &&
+                    el.bounds.height() <= screen.height * 0.12f &&
+                    !el.viewId.contains("attach", true) &&
+                    !el.viewId.contains("camera", true)
+            }
+            return iconCandidates.singleOrNull()
         }
 
-        svc.awaitIdle(quietMs = 250, maxMs = 1300)
-        delay(350L)
-        val after = svc.screen.tree(forceFresh = true)
-        val sentBubbleAppeared = bodyCount(after) > previousBodyCount
-        val composerAfter = after.elements.filter(::isComposer).singleOrNull()
-        val composerCleared = composerAfter == null || composerAfter.value.isBlank()
-        if (after.pkg == expectedPackage && recipientVerified(after) && sentBubbleAppeared && composerCleared) {
-            return Outcome(true, "WhatsApp message sent to the verified recipient and the sent message is visible in the chat.")
+        val before = svc.screen.tree(forceFresh = true)
+        if (before.pkg != expectedPackage || !recipientVerified(before)) {
+            return Outcome(false, "The WhatsApp recipient or chat screen changed before sending. The message was left unsent.")
         }
-        // Do not retry: the button may have sent the message even if WhatsApp exposes no accessible bubble.
-        return Outcome(true, "I activated WhatsApp Send once, but could not verify the final sent state. I will not tap again to avoid a duplicate; please check the chat.")
+        val composer = composerOf(before)
+        if (composer == null || composer.value.trim() != body) {
+            return Outcome(false, "The exact message draft could not be re-verified in the chat. Nothing was sent.")
+        }
+
+        val previousBodyCount = bodyCount(before)
+        val sendButton = sendControl(before, composer)
+            ?: return Outcome(false, "The message is ready, but WhatsApp's Send control could not be identified safely. Nothing was sent.")
+
+        // Try the semantic accessibility click first.
+        val semanticTap = pointer(
+            Cmd("tap", ref = sendButton.id, raw = "tap verified WhatsApp Send control"),
+            before,
+        )
+        var activated = semanticTap.ok
+
+        if (!activated) {
+            // A few WhatsApp/OEM builds expose a clickable icon whose ACTION_CLICK is ignored.
+            // Before a coordinate fallback, re-read the screen and prove the recipient and draft
+            // are still identical. Never retry when the draft cleared or a sent bubble appeared.
+            val retryScreen = svc.screen.tree(forceFresh = true)
+            val retryComposer = composerOf(retryScreen)
+            if (retryScreen.pkg != expectedPackage || !recipientVerified(retryScreen) ||
+                retryComposer == null || retryComposer.value.trim() != body ||
+                bodyCount(retryScreen) > previousBodyCount
+            ) {
+                return Outcome(false, "WhatsApp's Send control did not activate and the screen changed. I did not retry to avoid a duplicate.")
+            }
+            val retryButton = sendControl(retryScreen, retryComposer)
+                ?: return Outcome(false, "The message remains in the chat, but no safe Send control was found on the refreshed screen.")
+            val gridX = retryScreen.gridX(retryButton.bounds.centerX())
+            val gridY = retryScreen.gridY(retryButton.bounds.centerY())
+            val coordinateTap = pointer(
+                Cmd("tap", nums = listOf(gridX, gridY), raw = "tap verified WhatsApp Send icon coordinates"),
+                retryScreen,
+            )
+            activated = coordinateTap.ok
+        }
+
+        if (!activated) {
+            return Outcome(false, "WhatsApp did not activate its Send control. The message remains unsent in the composer.")
+        }
+
+        // Wait briefly for WhatsApp to commit the outgoing bubble. Never tap a second time:
+        // a slow network must not turn a delayed send into a duplicate message.
+        val verifyUntil = SystemClock.uptimeMillis() + 3200L
+        var after = svc.screen.tree(forceFresh = true)
+        fun sentVerified(screen: Observation): Boolean {
+            val composerAfter = composerOf(screen)
+            val composerCleared = composerAfter == null || composerAfter.value.isBlank()
+            return screen.pkg == expectedPackage && recipientVerified(screen) &&
+                bodyCount(screen) > previousBodyCount && composerCleared
+        }
+        while (!sentVerified(after) && SystemClock.uptimeMillis() < verifyUntil) {
+            svc.awaitIdle(quietMs = 180, maxMs = 450)
+            delay(180L)
+            after = svc.screen.tree(forceFresh = true)
+        }
+        if (sentVerified(after)) {
+            return Outcome(true, "WhatsApp message sent and the outgoing message is visible in the verified chat.")
+        }
+        return Outcome(false, "WhatsApp Send was activated, but the outgoing message could not be verified. I did not retry, to prevent duplicate messages; check the chat before sending again.")
     }
 
     private fun isExactContactHeader(label: String, target: String): Boolean =
