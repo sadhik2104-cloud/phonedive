@@ -125,15 +125,12 @@ class AgentService : AccessibilityService(), Voice.Listener {
         if (!prefs.hasActiveCredentials ||
             checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED
         ) return
-        if (!sessionOn) startSession(listenNow = true)
-        if (!sessionOn || prefs.micMode == "type") return
-        wake.stop()
-        if (agent.liveClient != null) {
-            agent.liveClient?.setMicActive(true)
-        } else {
-            voice.start(oneShot = false)
+        if (!sessionOn) {
+            startSession(listenNow = true)
+            return
         }
-        if (!agent.busy) overlay.state(AgentState.LISTENING)
+        if (prefs.micMode == "type") return
+        activateMicrophoneAfterForeground(oneShot = false, useLiveClient = true)
     }
 
     /** Launch PhoneDive's native tools from voice, AI tool calls, or task commands. */
