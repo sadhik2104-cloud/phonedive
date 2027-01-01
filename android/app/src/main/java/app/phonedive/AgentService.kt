@@ -506,10 +506,8 @@ class AgentService : AccessibilityService(), Voice.Listener {
             }
             prefs.micMode == "live" -> {
                 wake.stop()
-                runAfterActivationCue {
-                    voice.start(oneShot = false)
-                    overlay.state(AgentState.LISTENING)
-                }
+                voice.start(oneShot = false)
+                overlay.state(AgentState.LISTENING)
             }
             prefs.micMode == "type" -> {
                 wake.stop()
