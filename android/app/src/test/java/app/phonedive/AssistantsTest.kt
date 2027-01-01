@@ -21,5 +21,4 @@ class AssistantsTest {
         assertEquals("gemini_live", Assistants.normalizeProviderId("freemodel"))
         assertEquals(false, Assistants.all.any { it.id == "freemodel" })
     }
-    }
 }
