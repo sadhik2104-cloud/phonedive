@@ -356,6 +356,25 @@ class GeminiLiveClient(
             while (isActive && !closed) {
                 delay(400)
                 val now = SystemClock.uptimeMillis()
+
+                // Fail fast if the WebSocket opens but the server never completes Live setup.
+                // Without this guard the mic could stay open forever while the blue flow stays idle.
+                if (!setupReady && ws != null && now - connectStartedAt > SETUP_TIMEOUT_MS && micStreaming) {
+                    val detail = "No setupComplete response from Gemini Live within ${SETUP_TIMEOUT_MS / 1000} seconds."
+                    L.w(TAG, "live: setup handshake timed out ($model)")
+                    resumptionHandle = null
+                    disconnect()
+                    main.post {
+                        if (closed) return@post
+                        micStreaming = false
+                        recorderJob?.cancel()
+                        recorderJob = null
+                        onState(AgentState.IDLE, null)
+                        onError("Gemini Live connection timed out. Check internet, API key access, and selected model.")
+                    }
+                    continue
+                }
+
                 // A lost "end of activity" message must not keep the microphone open for all time.
                 if (userSpeaking && now - userSpeakingSince > 60_000) userSpeaking = false
                 val idleFor = now - maxOf(lastActivityAt, playbackEndsAt)
@@ -493,6 +512,33 @@ class GeminiLiveClient(
             if (id != sockId) return
             val msg = runCatching { JSONObject(raw) }.getOrNull() ?: return
             val now = SystemClock.uptimeMillis()
+
+            // The Live API reports rejected setup frames as JSON error envelopes. Previously these
+            // were ignored, leaving the app looking active while no session or audio could start.
+            val apiError = msg.optJSONObject("error") ?: msg.optJSONObject("setupError")
+            if (apiError != null) {
+                val code = apiError.optInt("code", 0)
+                val status = apiError.optString("status").takeIf { it.isNotBlank() }
+                val message = apiError.optString("message").ifBlank { "The Live API rejected the session setup." }
+                val detail = buildString {
+                    if (code > 0) append("HTTP ").append(code).append(": ")
+                    if (status != null) append(status).append(" — ")
+                    append(message.take(240))
+                }
+                L.w(TAG, "live: server rejected setup: $detail")
+                resumptionHandle = null
+                disconnect()
+                main.post {
+                    if (closed) return@post
+                    micStreaming = false
+                    recorderJob?.cancel()
+                    recorderJob = null
+                    onState(AgentState.IDLE, null)
+                    onError("Gemini Live setup failed: $detail")
+                }
+                return
+            }
+
             if (msg.has("setupComplete")) {
                 failures = 0
                 lastKeepAliveAt = now
@@ -1225,6 +1271,7 @@ class GeminiLiveClient(
 
     companion object {
         private const val TAG = "PhoneDiveLive"
+        private const val SETUP_TIMEOUT_MS = 12_000L
         private const val DISCONNECT_IDLE_MS = 10 * 60_000L
         private const val HANDLE_MAX_AGE_MS = 30 * 60_000L
         private const val CONFIRM_TIMEOUT_MS = 30_000L
