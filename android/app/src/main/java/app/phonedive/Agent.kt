@@ -2819,7 +2819,58 @@ object Safety {
                 val num = cmd.text.orEmpty()
                 return "!" + res.getString(R.string.risk_call_fmt, num)
             }
+            "whatsapp" -> if (!cmd.word.isNullOrBlank()) {
+                return "!Prepare a WhatsApp message draft for ${cmd.text.orEmpty()}; it will not be sent automatically."
+            }
+            "sms" -> if (!cmd.word.isNullOrBlank()) {
+                return "!Prepare an SMS draft for ${cmd.text.orEmpty()}; it will not be sent automatically."
+            }
+            "mail" -> if (!cmd.extra.isNullOrBlank() || !cmd.word.isNullOrBlank()) {
+                return "!Prepare an email draft to ${cmd.text.orEmpty()}; it will not be sent automatically."
+            }
         }
         return null
     }
+
+    /** Fast-path verbs needing a screen snapshot before they can be authorized. */
+    fun requiresFastPreflight(cmd: Cmd): Boolean = when (cmd.verb) {
+        "call" -> true
+        "whatsapp" -> cmd.text.orEmpty().filter { it.isDigit() }.length >= 7 && !cmd.word.isNullOrBlank()
+        "sms" -> !cmd.word.isNullOrBlank()
+        "mail" -> !cmd.text.isNullOrBlank() && (!cmd.extra.isNullOrBlank() || !cmd.word.isNullOrBlank())
+        else -> false
+    }
+
+    /** Description shown to the user; message bodies and typed secrets are intentionally omitted. */
+    fun describeAction(cmd: Cmd, obs: Observation): String {
+        val app = obs.app.ifBlank { obs.pkg.ifBlank { "current app" } }
+        val target = cmd.ref?.let { obs.element(it)?.label }?.takeIf { it.isNotBlank() }
+        return when (cmd.verb) {
+            "call" -> "Place a phone call to ${cmd.text.orEmpty()}?"
+            "whatsapp" -> "Prepare a WhatsApp message draft for ${cmd.text.orEmpty()}? It will not be sent automatically."
+            "sms" -> "Prepare an SMS draft for ${cmd.text.orEmpty()}? It will not be sent automatically."
+            "mail" -> "Prepare an email draft to ${cmd.text.orEmpty()}? It will not be sent automatically."
+            "type", "replace" -> "Enter text into a sensitive field in $app?"
+            "type_enter", "enter" -> "Submit or send the current content in $app?"
+            "tap", "long", "double" -> "Activate ${target ?: cmd.text.orEmpty().ifBlank { "the selected control" }} in $app?"
+            else -> "Execute ${cmd.verb} in $app?"
+        }
+    }
+
+    /** Audit target contains only a UI label or a privacy-preserving recipient hint. */
+    fun auditTarget(cmd: Cmd, obs: Observation): String = when (cmd.verb) {
+        "tap", "long", "double" -> cmd.ref?.let { obs.element(it)?.label }.orEmpty().take(120)
+        "call" -> cmd.text.orEmpty().filter { it.isDigit() }.takeLast(4).let { if (it.isBlank()) "number supplied" else "ending $it" }
+        "whatsapp", "sms", "mail" -> "recipient supplied"
+        "type", "replace", "type_enter" -> cmd.word?.take(80).orEmpty().ifBlank { "input field" }
+        else -> ""
+    }
 }
+
+/** Result of the central action authorization boundary. */
+internal data class ActionAuthorization(
+    val approved: Boolean,
+    val allowSensitive: Boolean,
+    val auditId: String,
+    val message: String = "",
+)
