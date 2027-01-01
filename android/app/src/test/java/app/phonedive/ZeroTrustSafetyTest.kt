@@ -29,12 +29,12 @@ class ZeroTrustSafetyTest {
     }
 
     @Test fun stateGuardRejectsAppWindowOrContentChanges() {
-        val before = ActionStateSnapshot("com.example.app", "Example", 7, "screen-a")
+        val before = ActionStateSnapshot("com.example.app", "Example", 7, 101)
         assertTrue(ActionStateGuard.unchanged(before, before))
         assertFalse(ActionStateGuard.unchanged(before, before.copy(packageName = "com.other.app")))
         assertFalse(ActionStateGuard.unchanged(before, before.copy(windowSerial = 8)))
-        assertFalse(ActionStateGuard.unchanged(before, before.copy(fingerprint = "screen-b")))
-        assertFalse(ActionStateGuard.unchanged(before, before.copy(fingerprint = "")))
+        assertFalse(ActionStateGuard.unchanged(before, before.copy(fingerprint = 202)))
+        assertFalse(ActionStateGuard.unchanged(before, before.copy(fingerprint = 0)))
     }
 
     @Test fun auditTrailIsBoundedAndStoresNoMessageBodyByDefault() {
