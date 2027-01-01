@@ -70,6 +70,7 @@ class CameraVisionActivity : ComponentActivity() {
     @Volatile private var latestCameraFrameTimestampNs = 0L
     private var fpsWindowStartedAtMs = 0L
     private var fpsSamples = 0
+    private var fpsInitialized = false
     @Volatile private var inferenceFps = 0f
     private var cameraProvider: ProcessCameraProvider? = null
     private var analysisUseCase: ImageAnalysis? = null
@@ -402,6 +403,10 @@ class CameraVisionActivity : ComponentActivity() {
                     lastCameraFrameAtMs = SystemClock.elapsedRealtime()
                     lastRenderedFrameTimestampNs = 0L
                     lastDetectionStartedAt = 0L
+                    fpsWindowStartedAtMs = 0L
+                    fpsSamples = 0
+                    fpsInitialized = false
+                    inferenceFps = 0f
                     postProcessor.reset()
                     status.text = if (yoloDetector != null) {
                         "CAMERA ACTIVE · YOLO11n ${yoloDetector?.providerLabel}"
@@ -479,7 +484,7 @@ class CameraVisionActivity : ComponentActivity() {
         if (model != null) {
             try {
                 val candidates = model.detect(proxy, threshold)
-                val stable = postProcessor.process(candidates)
+                val stable = postProcessor.process(candidates, timestampNs)
                 showDetectionResult(stable, transform, timestampNs, generation, sourceWidth, sourceHeight, "YOLO11n · ${model.providerLabel}")
             } catch (error: Exception) {
                 L.w("CameraVision", "YOLO11n inference failed; switching to ML Kit fallback: ${error.message}")
@@ -515,7 +520,7 @@ class CameraVisionActivity : ComponentActivity() {
                             bottom = box.bottom.toFloat(),
                         )
                     }
-                    val stable = postProcessor.process(candidates)
+                    val stable = postProcessor.process(candidates, timestampNs)
                     showDetectionResult(stable, transform, timestampNs, generation, sourceWidth, sourceHeight, "ML Kit fallback")
                 }
                 .addOnFailureListener { error -> disableObjectDetection(error) }
@@ -588,7 +593,13 @@ class CameraVisionActivity : ComponentActivity() {
         fpsSamples++
         val elapsed = now - fpsWindowStartedAtMs
         if (elapsed >= 1_000L) {
-            inferenceFps = fpsSamples * 1_000f / elapsed
+            val measuredFps = fpsSamples * 1_000f / elapsed
+            inferenceFps = if (fpsInitialized) {
+                inferenceFps * FPS_SMOOTHING_HISTORY + measuredFps * (1f - FPS_SMOOTHING_HISTORY)
+            } else {
+                fpsInitialized = true
+                measuredFps
+            }
             fpsSamples = 0
             fpsWindowStartedAtMs = now
         }
@@ -794,6 +805,7 @@ class CameraVisionActivity : ComponentActivity() {
         const val YOLO_MIN_FRAME_INTERVAL_MS = 250L
         const val MLKIT_MIN_FRAME_INTERVAL_MS = 180L
         const val MAX_DETECTION_STALENESS_NS = 600_000_000L
+        const val FPS_SMOOTHING_HISTORY = 0.72f
     }
 
     private fun Int.dp(): Int = (this * resources.displayMetrics.density).toInt()

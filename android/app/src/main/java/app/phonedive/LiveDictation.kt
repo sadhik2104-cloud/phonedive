@@ -19,6 +19,8 @@ class LiveDictation(private val service: AgentService) {
 
     private var lastHypothesis = ""
     private var inputEditorKey: String? = null
+    private var inputFocusSnapshot: InputFocusSnapshot? = null
+    private var fallbackFocusSnapshot: InputFocusSnapshot? = null
     private var fallbackPrefix: String? = null
     private var fallbackPackage: String? = null
     private var fallbackViewId: String? = null
@@ -72,6 +74,16 @@ class LiveDictation(private val service: AgentService) {
         val connection = (if (runCatching { ime.currentInputStarted }.getOrDefault(false)) {
             runCatching { ime.currentInputConnection }.getOrNull()
         } else null) ?: return ConnectionWrite.UNAVAILABLE
+        val focus = InputFocusGuard.capture(service)
+        if (!InputFocusGuard.isUsable(focus) || info.packageName != focus.packageName) {
+            return ConnectionWrite.FOCUS_CHANGED
+        }
+        val expectedFocus = inputFocusSnapshot
+        if (expectedFocus == null) {
+            inputFocusSnapshot = focus
+        } else if (!InputFocusGuard.stillSame(expectedFocus, focus)) {
+            return ConnectionWrite.FOCUS_CHANGED
+        }
 
         val cues = listOfNotNull(info.hintText, info.label, info.fieldName)
             .map { it.toString().trim() }
@@ -82,6 +94,8 @@ class LiveDictation(private val service: AgentService) {
         if (sensitive) return ConnectionWrite.SENSITIVE
 
         val editorKey = listOf(
+            focus.windowId.toString(),
+            focus.windowSerial.toString(),
             info.packageName.orEmpty(),
             info.fieldId.toString(),
             info.fieldName?.toString().orEmpty(),
@@ -104,6 +118,10 @@ class LiveDictation(private val service: AgentService) {
                 .onFailure { return ConnectionWrite.FOCUS_CHANGED }
         }
 
+        val beforeCommit = InputFocusGuard.capture(service)
+        if (expectedFocus != null && !InputFocusGuard.stillSame(expectedFocus, beforeCommit)) {
+            return ConnectionWrite.FOCUS_CHANGED
+        }
         val committed = runCatching {
             connection.commitText(text, 1, null)
             true
@@ -114,7 +132,19 @@ class LiveDictation(private val service: AgentService) {
     private fun writeWithAccessibilityNode(text: String): String? {
         val node = focusedEditable()
             ?: return "Tap a message box, search field, or other text box first, then speak."
-        runCatching { node.refresh() }
+        val focus = InputFocusGuard.capture(service)
+        if (!InputFocusGuard.isUsable(focus) || node.packageName?.toString() != focus.packageName || !node.isFocused) {
+            return "The active window lost input focus. Tap the text field again, then restart dictation."
+        }
+        val expectedFocus = fallbackFocusSnapshot
+        if (expectedFocus == null) {
+            fallbackFocusSnapshot = focus
+        } else if (!InputFocusGuard.stillSame(expectedFocus, focus)) {
+            return "The active text field changed. Tap the new field and restart dictation."
+        }
+        if (!runCatching { node.refresh() }.getOrDefault(false)) {
+            return "The text field is no longer active. Tap it again and restart dictation."
+        }
         val cues = listOfNotNull(node.hintText, node.contentDescription, node.viewIdResourceName)
         val sensitive = node.isPassword || runCatching {
             service.executor.isPasswordInput(node.inputType, *cues.toTypedArray())
@@ -142,8 +172,12 @@ class LiveDictation(private val service: AgentService) {
         val args = Bundle().apply {
             putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, combined)
         }
+        val beforeWrite = InputFocusGuard.capture(service)
+        if (expectedFocus != null && !InputFocusGuard.stillSame(expectedFocus, beforeWrite)) {
+            return "The active window changed before text entry. Nothing else was typed."
+        }
         val ok = runCatching {
-            node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+            node.isFocused && node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
         }.getOrDefault(false)
         if (ok) {
             fallbackLastHypothesis = text
@@ -176,6 +210,8 @@ class LiveDictation(private val service: AgentService) {
     private fun resetUtterance() {
         lastHypothesis = ""
         inputEditorKey = null
+        inputFocusSnapshot = null
+        fallbackFocusSnapshot = null
         fallbackPrefix = null
         fallbackPackage = null
         fallbackViewId = null

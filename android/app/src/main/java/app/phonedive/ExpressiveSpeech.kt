@@ -16,6 +16,7 @@ internal object ExpressiveSpeech {
         val styleDirective: String,
         val prosodyDirective: String,
         val affectiveDescriptor: String,
+        val deliveryDirective: String,
     )
 
     fun metadataStyle(
@@ -29,9 +30,10 @@ internal object ExpressiveSpeech {
             profile.styleDirective,
             profile.affectiveDescriptor,
             profile.prosodyDirective,
+            profile.deliveryDirective,
             "preserve the selected speaker identity and accent consistently",
             "natural human conversational delivery; no theatrical overacting",
-        ).joinToString("; ").take(480)
+        ).joinToString("; ").take(720)
     }
 
     fun profile(
@@ -129,6 +131,25 @@ internal object ExpressiveSpeech {
             voiceSpeed >= 1.18f -> "brisk but fully intelligible"
             else -> "moderate conversational speed"
         }
+        val explicitLaughter = containsAny(
+            lower, "haha", "ha ha", "lol", "that's funny", "thats funny", "hilarious",
+            "joke", "laugh", "சிரிப்பு", "ஹா ஹா", "நகைச்சுவை",
+        )
+        val deliveryDirective = when {
+            urgent -> "steady breath support and crisp articulation; no laughter, no audible gasp, no vocal fry"
+            empathetic -> "soft breath-led phrase starts; discreet quiet breaths only at long pauses; no laughter unless explicitly present in the words; avoid vocal fry"
+            explicitLaughter || positive -> "smiling voice with a brief restrained natural chuckle only where the wording invites it; discreet phrase-group breathing; occasional very subtle low-register phrase-end vocal fry"
+            else -> "natural discreet breaths between longer meaning groups, never noisy gasps; laughter only when explicitly invited by humorous wording; occasional very subtle low-register phrase-end vocal fry, never continuous"
+        }
+        val emotionalInflection = when {
+            urgent -> "firm controlled pitch and emphasis on critical words; steady volume"
+            empathetic -> "gentle falling contours, warm resonance and slower emphasis on reassuring words"
+            reassuring -> "warm rising-falling contours with calm, confident emphasis"
+            positive -> "bright but controlled pitch movement and a light smile in the voice"
+            question -> "attentive pitch movement with a natural rise only on the key question"
+            else -> "vary pitch, stress and phrase rhythm naturally; emphasize meaning-bearing words without sounding theatrical"
+        }
+
         val emotionVector = listOf(
             "valence" to valence,
             "arousal" to arousal,
@@ -158,6 +179,7 @@ internal object ExpressiveSpeech {
             styleDirective = style,
             prosodyDirective = "$rate; $punctuation; keep rhythm varied but consistent across sentences",
             affectiveDescriptor = affectiveDescriptor,
+            deliveryDirective = "$deliveryDirective; $emotionalInflection",
         )
     }
 

@@ -533,6 +533,14 @@ class Executor(private val svc: AgentService) {
 
     private fun findElementByLabel(query: String, obs: Observation): Element? = obs.findByLabel(query)
 
+    private fun hasActiveObservationFocus(obs: Observation): Boolean =
+        InputFocusGuard.matchesObservation(
+            expectedWindowId = obs.windowId,
+            expectedWindowSerial = obs.windowSerial,
+            expectedPackage = obs.pkg,
+            actual = InputFocusGuard.capture(svc),
+        )
+
     private fun refreshPoint(cmd: Cmd, obs: Observation): Pair<Float, Float>? {
         if (svc.windowSerial != obs.windowSerial || svc.screen.activeWindowId() != obs.windowId) return null
         if (cmd.ref == null && cmd.nums.size == 2) {
@@ -668,6 +676,9 @@ class Executor(private val svc: AgentService) {
      */
     private suspend fun type(cmd: Cmd, obs: Observation, allowSensitive: Boolean = false): Outcome {
         val text = cmd.text ?: return Outcome(false, "nothing to type")
+        if (!hasActiveObservationFocus(obs)) {
+            return Outcome(false, "The active app or input focus changed; nothing was typed. Recheck the text field.")
+        }
         val targetEl: Element? = when {
             cmd.ref != null -> obs.element(cmd.ref)
                 ?: return Outcome(false, "target field #${cmd.ref} not found on current screen; nothing was typed. Tap the field first.")
@@ -680,11 +691,18 @@ class Executor(private val svc: AgentService) {
             node.refresh()
             if (!node.isEditable) node = editableInside(node)
         }
-        // Focus target field first if needed.
-        if (node != null && !node.isFocused) {
-            node.performAction(AccessibilityNodeInfo.ACTION_CLICK) || node.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
-            delay(140)
-            node.refresh()
+        // Recheck the foreground window before focusing or writing into a candidate editor.
+        if (node != null) {
+            if (node.packageName?.toString() != obs.pkg || !node.isVisibleToUser) {
+                return Outcome(false, "The target field belongs to a different or inactive app; nothing was typed.")
+            }
+            if (!node.isFocused) {
+                node.performAction(AccessibilityNodeInfo.ACTION_CLICK) || node.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+                delay(140)
+                if (!node.refresh() || !hasActiveObservationFocus(obs)) {
+                    return Outcome(false, "Input focus changed during the screen transition; nothing was typed.")
+                }
+            }
         }
         val shouldReplace = cmd.verb == "replace"
         val shouldSubmit = cmd.verb == "type_enter"
@@ -693,7 +711,8 @@ class Executor(private val svc: AgentService) {
             val ime = svc.inputMethod
             val info = ime?.currentInputEditorInfo
             val conn = if (ime != null && ime.currentInputStarted) ime.currentInputConnection else null
-            val activeWinId = svc.screen.activeWindowId()
+            val activeFocus = InputFocusGuard.capture(svc)
+            val activeWinId = activeFocus.windowId
             val imeCues = info?.let {
                 listOfNotNull(it.hintText, it.label, it.fieldName)
                     .map { s -> s.toString().trim() }
@@ -719,14 +738,26 @@ class Executor(private val svc: AgentService) {
                 node?.contentDescription,
                 node?.viewIdResourceName,
             )
-            val treeLessAllowed = node == null && info != null &&
+            val treeLessAllowed = node == null && info != null && info.packageName == obs.pkg &&
                 (allowSensitive || svc.editorBinding?.matches(activeWinId, info.packageName, info.inputType, imeCues) == true)
             val nodeAllowed = node != null && (allowSensitive || !nodeSensitive)
-            val imeAllowed = info != null && (allowSensitive || !imeSensitive)
-            if (conn != null && imeAllowed && (nodeAllowed || treeLessAllowed)) {
+            val imeAllowed = info != null && info.packageName == obs.pkg && (allowSensitive || !imeSensitive)
+            val focusedNodeOrIme = (node?.isFocused == true) || (ime?.currentInputStarted == true && info?.packageName == obs.pkg)
+            if (conn != null && imeAllowed && focusedNodeOrIme &&
+                InputFocusGuard.matchesObservation(obs.windowId, obs.windowSerial, obs.pkg, activeFocus) &&
+                (nodeAllowed || treeLessAllowed)
+            ) {
+                if (!hasActiveObservationFocus(obs)) {
+                    return Outcome(false, "Input focus changed before text entry; nothing was typed.")
+                }
                 val existing = node?.let { if (it.isShowingHintText) "" else it.text?.toString().orEmpty() } ?: ""
                 if (shouldReplace && existing.isNotEmpty()) {
                     conn.performContextMenuAction(android.R.id.selectAll)
+                }
+                if (!hasActiveObservationFocus(obs) ||
+                    (node != null && !node.isFocused && !(ime.currentInputStarted && info?.packageName == obs.pkg))
+                ) {
+                    return Outcome(false, "Input focus changed before text commit; nothing was typed.")
                 }
                 conn.commitText(text, 1, null)
                 node?.let {
@@ -735,13 +766,21 @@ class Executor(private val svc: AgentService) {
                 }
                 if (shouldSubmit) {
                     delay(100)
+                    if (!hasActiveObservationFocus(obs)) {
+                        return Outcome(false, "Text was entered, but focus changed before submit; the message was not submitted.")
+                    }
                     val sub = enter()
-                    return Outcome(true, "typed via IME and ${sub.note}")
+                    return Outcome(sub.ok, "typed via IME and ${sub.note}")
                 }
                 return Outcome(true, if (shouldReplace) "replaced via IME" else "typed via IME")
             }
         }
         node ?: return Outcome(false, "no text field is focused; tap a field first")
+        if (!hasActiveObservationFocus(obs) || !node.refresh() || !node.isFocused ||
+            node.packageName?.toString() != obs.pkg || !node.isVisibleToUser
+        ) {
+            return Outcome(false, "The active window no longer owns the text cursor; nothing was typed.")
+        }
         val fallbackSensitive = node.isPassword || EditorSecurity.isSensitiveInputType(
             node.inputType,
             node.hintText,
@@ -763,6 +802,9 @@ class Executor(private val svc: AgentService) {
         }
         rememberEdit(node)
         val args = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, finalText) }
+        if (!hasActiveObservationFocus(obs) || !node.isFocused) {
+            return Outcome(false, "Input focus changed before text commit; nothing was typed.")
+        }
         val ok = node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
         if (ok) {
             val end = Bundle().apply {
