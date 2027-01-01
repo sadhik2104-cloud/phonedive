@@ -154,6 +154,8 @@ class ModelPromptsTest {
         // Think early for complex/multi-step requests, while single quick commands remain fast.
         assertFalse(AdaptiveThinking.shouldThink("auto", turnNumber = 1, stuckCount = 0, elementCount = 15, lastLog = null, taskContext = "open YouTube"))
         assertTrue(AdaptiveThinking.shouldThink("auto", turnNumber = 1, stuckCount = 0, elementCount = 15, lastLog = null, taskContext = "research and compare three laptop models"))
+        assertTrue(AdaptiveThinking.shouldThink("auto", turnNumber = 1, stuckCount = 0, elementCount = 15, lastLog = null, taskContext = "Explain how a transformer works"))
+        assertTrue(AdaptiveThinking.shouldThink("auto", turnNumber = 1, stuckCount = 0, elementCount = 15, lastLog = null, taskContext = "Why does this machine vibrate?"))
         assertTrue(AdaptiveThinking.shouldThink("auto", turnNumber = 1, stuckCount = 0, elementCount = 15, lastLog = null, taskContext = "Open Settings and then enable Bluetooth"))
         assertTrue(AdaptiveThinking.shouldThink("auto", turnNumber = 1, stuckCount = 0, elementCount = 15, lastLog = null, taskContext = "YouTube திறந்து search பண்ணிட்டு video play பண்ணு"))
 
