@@ -10,6 +10,7 @@ import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
+import org.json.JSONObject
 
 /**
  * Encrypted settings & preferences.
@@ -172,6 +173,29 @@ class Prefs(context: Context) {
     var savedConversationTurns: String?
         get() = getSecret("conversation_turns")
         set(v) = setSecret("conversation_turns", v)
+
+    /** Export memory into one AES-GCM ciphertext for same-device LAN backup. */
+    fun createEncryptedMemoryBackup(): String {
+        val payload = JSONObject()
+            .put("personal_memory", savedPersonalMemory ?: JSONObject.NULL)
+            .put("app_notes", savedAppNotes ?: JSONObject.NULL)
+            .put("skill_macros", savedSkillMacros ?: JSONObject.NULL)
+            .put("conversation_turns", savedConversationTurns ?: JSONObject.NULL)
+            .put("autonomous_task_snapshot", autonomousTaskSnapshot ?: JSONObject.NULL)
+        return encrypt(payload.toString())
+    }
+
+    /** Restore only a snapshot encrypted by this phone's Android Keystore key. */
+    fun restoreEncryptedMemoryBackup(blob: String) {
+        val payload = JSONObject(decrypt(blob))
+        fun read(name: String): String? = if (payload.isNull(name)) null else payload.optString(name)
+        savedPersonalMemory = read("personal_memory")
+        savedAppNotes = read("app_notes")
+        savedSkillMacros = read("skill_macros")
+        savedConversationTurns = read("conversation_turns")
+        autonomousTaskSnapshot = read("autonomous_task_snapshot")
+    }
+
     /** Persist and recall recent conversation history between app sessions. */
     var conversationMemoryEnabled: Boolean
         get() = bool("conversation_memory_enabled", true)
@@ -237,6 +261,7 @@ class Prefs(context: Context) {
     }
     var chatGptModelsCache: String get() = str("chatgpt_models_cache", ""); set(v) = put("chatgpt_models_cache", v)
     var deepseekModel: String get() = str("deepseek_model", "deepseek-flash"); set(v) = put("deepseek_model", v)
+    var groqModel: String get() = str("groq_model", "openai/gpt-oss-120b"); set(v) = put("groq_model", v.trim().ifBlank { "openai/gpt-oss-120b" })
     var freeModelModel: String get() = str("freemodel_model", "deepseek-v4.1-flash-1017"); set(v) = put("freemodel_model", v)
     var openrouterModel: String get() = str("openrouter_model", OpenRouterCatalog.DEFAULT_MODEL); set(v) = put("openrouter_model", v)
     var openrouterBackupModel: String get() = str("openrouter_backup_model", ""); set(v) = put("openrouter_backup_model", v)
@@ -371,6 +396,7 @@ class Prefs(context: Context) {
             "openrouter" -> !openrouterKey.isNullOrBlank()
             "chatgpt" -> chatGptSignedIn
             "deepseek" -> !deepseekKey.isNullOrBlank()
+            "groq" -> !groqKey.isNullOrBlank()
             "claude" -> bridgeUrl.isNotBlank()
             else -> true
         }
@@ -382,6 +408,7 @@ class Prefs(context: Context) {
         "openrouter" -> !openrouterKey.isNullOrBlank()
         "chatgpt" -> chatGptSignedIn
         "deepseek" -> !deepseekKey.isNullOrBlank()
+        "groq" -> !groqKey.isNullOrBlank()
         "claude" -> bridgeUrl.isNotBlank()
         else -> false
     }
@@ -395,6 +422,29 @@ class Prefs(context: Context) {
     var deepseekKey: String?
         get() = getSecret("dsk") ?: BuildConfig.SEED_DEEPSEEK_KEY.takeIf { it.isNotBlank() }?.also { setSecret("dsk", it) }
         set(v) = setSecret("dsk", v)
+
+    // Optional third-party credentials, encrypted with Android Keystore AES-GCM.
+    var groqKey: String? get() = getSecret("groq_api_key"); set(v) = setSecret("groq_api_key", v)
+    var homeAssistantToken: String? get() = getSecret("ha_token"); set(v) = setSecret("ha_token", v)
+    var pushbulletToken: String? get() = getSecret("pushbullet_token"); set(v) = setSecret("pushbullet_token", v)
+    var pushoverAppToken: String? get() = getSecret("pushover_app"); set(v) = setSecret("pushover_app", v)
+    var pushoverUserKey: String? get() = getSecret("pushover_user"); set(v) = setSecret("pushover_user", v)
+    var notificationWebhookSecret: String? get() = getSecret("notification_webhook_secret"); set(v) = setSecret("notification_webhook_secret", v)
+    var lanBackupToken: String? get() = getSecret("lan_backup_token"); set(v) = setSecret("lan_backup_token", v)
+    var graylogToken: String? get() = getSecret("graylog_token"); set(v) = setSecret("graylog_token", v)
+    var twilioAccountSid: String? get() = getSecret("twilio_sid"); set(v) = setSecret("twilio_sid", v)
+    var twilioAuthToken: String? get() = getSecret("twilio_auth"); set(v) = setSecret("twilio_auth", v)
+
+    var homeAssistantUrl: String get() = str("ha_url", ""); set(v) = put("ha_url", v.trim().trimEnd('/'))
+    var notificationWebhookUrl: String get() = str("notification_webhook_url", ""); set(v) = put("notification_webhook_url", v.trim())
+    var lanBackupUrl: String get() = str("lan_backup_url", ""); set(v) = put("lan_backup_url", v.trim())
+    var graylogGelfUrl: String get() = str("graylog_gelf_url", ""); set(v) = put("graylog_gelf_url", v.trim())
+    var twilioFrom: String get() = str("twilio_from", ""); set(v) = put("twilio_from", v.trim())
+    var twilioTo: String get() = str("twilio_to", ""); set(v) = put("twilio_to", v.trim())
+    var notificationsEnabled: Boolean get() = bool("notifications_enabled", false); set(v) = put("notifications_enabled", v)
+    var autoLanBackupEnabled: Boolean get() = bool("auto_lan_backup_enabled", false); set(v) = put("auto_lan_backup_enabled", v)
+    var remoteLoggingEnabled: Boolean get() = bool("remote_logging_enabled", false); set(v) = put("remote_logging_enabled", v)
+
     var geminiKey: String?
         get() = getSecret("gmk") ?: BuildConfig.SEED_GEMINI_KEY.takeIf { it.isNotBlank() }?.also { setSecret("gmk", it) }
         set(v) = setSecret("gmk", v)
