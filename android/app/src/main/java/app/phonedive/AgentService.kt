@@ -423,18 +423,6 @@ class AgentService : AccessibilityService(), Voice.Listener {
      * Skydive gets 30 FPS hardware WebRTC video and all other providers get ~5 ms GPU screenshots.
      */
     fun startSession(listenNow: Boolean = false, projectionIntent: Intent? = null) {
-        val speakActivationCue = listenNow && !sessionOn
-        var activationCueHandled = false
-        fun runAfterActivationCue(action: () -> Unit) {
-            if (speakActivationCue && !activationCueHandled) {
-                activationCueHandled = true
-                // The short acknowledgement is local Android TTS, so it does not wait for AI/network startup.
-                // Start the microphone after the cue to avoid feeding the greeting back into speech recognition.
-                voice.tts.speakCue("Sadhik", action)
-            } else {
-                action()
-            }
-        }
         if (!prefs.hasActiveCredentials) {
             if (sessionOn) endSession("sharing permission needed")
             val intent = Intent(this, MainActivity::class.java)
@@ -499,9 +487,9 @@ class AgentService : AccessibilityService(), Voice.Listener {
                 (prefs.provider == "gemini_live" && !prefs.geminiKey.isNullOrBlank()) ||
                 (prefs.provider == "openai_realtime" && !prefs.openaiKey.isNullOrBlank())
             )) {
-            if (agent.startLiveIfSelected(startMicOnStart = !speakActivationCue)) {
-                if (prefs.micMode == "wake") runAfterActivationCue { armWakeIfEnabled() }
-                else if (listenNow) runAfterActivationCue { agent.liveClient?.setMicActive(true) }
+            if (agent.startLiveIfSelected()) {
+                if (prefs.micMode == "wake") armWakeIfEnabled()
+                else if (listenNow) agent.liveClient?.setMicActive(true)
                 return
             }
         } else if (!prefs.dictationModeEnabled && prefs.provider == "skydive" && prefs.skydiveSignedIn) {
@@ -513,10 +501,8 @@ class AgentService : AccessibilityService(), Voice.Listener {
         when {
             prefs.dictationModeEnabled -> {
                 wake.stop()
-                runAfterActivationCue {
-                    voice.start(oneShot = false)
-                    overlay.state(AgentState.LISTENING)
-                }
+                voice.start(oneShot = false)
+                overlay.state(AgentState.LISTENING)
             }
             prefs.micMode == "live" -> {
                 wake.stop()
@@ -534,14 +520,12 @@ class AgentService : AccessibilityService(), Voice.Listener {
             prefs.micMode == "wake" -> {
                 // Wake mode always arms the Hey Nova recognizer, even when Start was tapped.
                 voice.stop()
-                runAfterActivationCue { armWakeIfEnabled() }
+                armWakeIfEnabled()
             }
             listenNow -> {
-                runAfterActivationCue {
-                    wake.stop()
-                    voice.start(oneShot = true)
-                    overlay.state(AgentState.LISTENING)
-                }
+                wake.stop()
+                voice.start(oneShot = true)
+                overlay.state(AgentState.LISTENING)
             }
             else -> {
                 wake.stop()
