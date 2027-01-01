@@ -329,7 +329,10 @@ object NetworkAutomation {
                 .header("Accept", "application/json, application/ld+json, text/html, application/xml, text/plain;q=0.9, */*;q=0.5")
                 .header("Accept-Language", "en-IN,en;q=0.8,ta;q=0.6")
                 .get()
-            if (bearer != null && current.scheme.equals("https", true)) {
+            // Never forward an API bearer token to a different host after a redirect.
+            if (bearer != null && current.scheme.equals("https", true) &&
+                current.host.equals(initial.host, true)
+            ) {
                 requestBuilder.header("Authorization", "Bearer " + bearer)
             }
             client.newCall(requestBuilder.build()).execute().use { response ->
@@ -338,10 +341,16 @@ object NetworkAutomation {
                         ?: return FetchResult(response.code, "", "", current.toString(), null, null, "Redirect had no Location header.")
                     val next = runCatching { current.resolve(location) }.getOrNull()
                         ?: return FetchResult(response.code, "", "", current.toString(), null, null, "Invalid redirect target.")
-                    if (!next.host.equals(initial.host, true) ||
-                        (initial.scheme.equals("https", true) && !next.scheme.equals("https", true))
-                    ) {
-                        return FetchResult(response.code, "", "", current.toString(), null, null, "Cross-host or HTTPS downgrade redirect blocked.")
+                    // Search providers often redirect result links to publishers. Permit public
+                    // cross-host redirects only after validating every redirect target independently.
+                    val redirectRejection = validatePublicUrl(next.toString())
+                    if (redirectRejection != null) {
+                        return FetchResult(response.code, "", "", current.toString(), null, null,
+                            "Unsafe redirect target blocked: " + redirectRejection)
+                    }
+                    if (current.scheme.equals("https", true) && !next.scheme.equals("https", true)) {
+                        return FetchResult(response.code, "", "", current.toString(), null, null,
+                            "HTTPS downgrade redirect blocked.")
                     }
                     current = next
                     return@use
