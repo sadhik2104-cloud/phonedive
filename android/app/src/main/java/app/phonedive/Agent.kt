@@ -1335,25 +1335,25 @@ class Agent(private val svc: AgentService) {
     }
 
     /** Persist decision and result events without storing message bodies, passwords or typed text. */
-    private fun recordActionAudit(id: String, cmd: Cmd, obs: Observation, decision: String) {
+    private fun recordActionAudit(id: String, cmd: Cmd, obs: Observation?, decision: String) {
         val record = ActionAuditRecord(
             id = id,
             timestamp = System.currentTimeMillis(),
             action = cmd.verb,
-            target = Safety.auditTarget(cmd, obs),
-            app = obs.app,
-            packageName = obs.pkg,
+            target = obs?.let { Safety.auditTarget(cmd, it) }.orEmpty(),
+            app = obs?.app.orEmpty(),
+            packageName = obs?.pkg ?: svc.rootInActiveWindow?.packageName?.toString().orEmpty(),
             decision = decision,
         )
         runCatching { actionAuditJournal.record(record) }
             .onFailure { L.w(TAG, "action audit write failed: ${it.javaClass.simpleName}") }
-        L.i(TAG, "ACTION_AUDIT id=${id.take(8)} action=${cmd.verb} decision=$decision app=${obs.app.take(60)}")
+        L.i(TAG, "ACTION_AUDIT id=${id.take(8)} action=${cmd.verb} decision=$decision app=${obs?.app.orEmpty().take(60)}")
     }
 
     internal fun recordExecutorActionResult(
         auditId: String,
         cmd: Cmd,
-        obs: Observation,
+        obs: Observation?,
         outcome: Outcome,
         path: String,
     ) {
@@ -2601,7 +2601,7 @@ class Agent(private val svc: AgentService) {
             val (taProgress, enProgress) = progressForCommand(cmd)
             sayTaskProgress(taProgress, enProgress)
         }
-        val out = svc.executor.run(cmd, obs, allowSensitive = allowSensitive)
+        val out = svc.executor.run(cmd, obs)
         task.pendingAction = null
         task.log += "${cmd.raw} -> ${out.note}"
         lastTaskSummary = "${cmd.raw} -> ${out.note}"
