@@ -699,6 +699,23 @@ class Agent(private val svc: AgentService) {
         svc.overlay.hideAnswer()
         svc.overlay.hideCommandBar()
 
+        // Smart-home commands are routed locally before Live voice or the phone-task planner.
+        HomeAssistantVoiceCommand.parse(trimmed)?.let { haCommand ->
+            if (prefs.homeAssistantUrl.isBlank() || prefs.homeAssistantToken.isNullOrBlank()) {
+                val message = "Home Assistant is not configured. Add its HTTPS URL and long-lived access token in JARVIS Settings > Integrations."
+                svc.overlay.agentText(message, 6500L)
+                svc.voice.say(message, force = true)
+            } else {
+                scope.launch {
+                    val result = JARVISIntegrations.controlHomeAssistant(prefs, haCommand)
+                    svc.overlay.agentText(result, 6500L)
+                    svc.voice.say(result, force = true)
+                    conversation.record(ConversationTurn(trimmed, "Home Assistant", result))
+                }
+            }
+            return
+        }
+
         // Explicit Local Brain requests bypass cloud/live providers, even when internet is available.
         LocalBrainVoiceCommand.parse(trimmed)?.let { question ->
             val available = runCatching { LocalBrain.deviceSupported(svc) }.getOrDefault(false)
@@ -858,6 +875,7 @@ class Agent(private val svc: AgentService) {
                 "chatgpt" -> uiRes.getString(R.string.err_signin_chatgpt)
                 "gemini_flash", "gemini_live" -> uiRes.getString(R.string.err_add_gemini_key)
                 "openrouter" -> uiRes.getString(R.string.err_add_openrouter_key)
+                "groq" -> uiRes.getString(R.string.err_add_groq_key)
                 else -> uiRes.getString(R.string.err_add_deepseek_key)
             }
             svc.overlay.agentText(hint, 4500L)
@@ -1496,6 +1514,7 @@ class Agent(private val svc: AgentService) {
         "openrouter" -> prefs.openrouterKey?.let { OpenRouterPlanner(it, prefs.openrouterModel) }
         "chatgpt" -> if (prefs.chatGptSignedIn) ChatGptPlanner(chatGptAuth, prefs.chatGptModel, prefs.chatGptEffectiveEffort(prefs.chatGptModel)) else null
         "deepseek" -> prefs.deepseekKey?.let { DeepSeekPlanner(it, prefs.deepseekModel) }
+        "groq" -> prefs.groqKey?.let { GroqPlanner(it, prefs.groqModel) }
         "gemini_flash", "gemini_live" -> prefs.geminiKey?.let { GeminiFlashPlanner(it, prefs.geminiFlashModel) }
         "claude" -> prefs.bridgeUrl.takeIf { it.isNotBlank() }?.let { BridgePlanner(it, prefs.claudeModel, prefs.claudeEffort) }
         else -> null
@@ -1516,7 +1535,7 @@ class Agent(private val svc: AgentService) {
         val bp = prefs.backupProvider
         if (bp != "off") {
             if (bp == "auto") {
-                val order = listOf("openrouter", "gemini_flash", "deepseek", "chatgpt")
+                val order = listOf("groq", "openrouter", "gemini_flash", "deepseek", "chatgpt")
                 for (cand in order) {
                     if (cand == prefs.provider) continue
                     makeSinglePlanner(cand)?.let { backups += it }
@@ -1540,6 +1559,7 @@ class Agent(private val svc: AgentService) {
         prefs.geminiKey?.hashCode(), prefs.geminiFlashModel,
         prefs.openrouterKey?.hashCode(), prefs.openrouterModel, prefs.openrouterBackupModel,
         prefs.deepseekKey?.hashCode(), prefs.deepseekModel,
+        prefs.groqKey?.hashCode(), prefs.groqModel,
         prefs.chatGptSignedIn, prefs.chatGptModel, prefs.chatGptEffectiveEffort(prefs.chatGptModel),
         prefs.claudeModel, prefs.claudeEffort, prefs.bridgeUrl
     ).joinToString("|")
@@ -1796,6 +1816,7 @@ class Agent(private val svc: AgentService) {
                 "chatgpt" -> uiRes.getString(R.string.err_signin_chatgpt)
                 "gemini_flash", "gemini_live" -> uiRes.getString(R.string.err_add_gemini_key)
                 "openrouter" -> uiRes.getString(R.string.err_add_openrouter_key)
+                "groq" -> uiRes.getString(R.string.err_add_groq_key)
                 else -> uiRes.getString(R.string.err_add_deepseek_key)
             }
             svc.overlay.agentText(hint, 4500)
@@ -1977,6 +1998,13 @@ class Agent(private val svc: AgentService) {
                     }
                 }
                 val outcomeSummary = task.log.takeLast(3).joinToString("; ")
+                if (!ignored && !cancelledBeforeFinish && (finished || !task.blockedReason.isNullOrBlank())) {
+                    val succeeded = finished
+                    scope.launch(Dispatchers.IO) {
+                        runCatching { JARVISIntegrations.onTaskFinished(prefs, succeeded) }
+                            .onFailure { L.w(TAG, "integration event delivery failed: " + (it.message ?: it.javaClass.simpleName)) }
+                    }
+                }
                 if (ignored) {
                     taskJournal.finish(task, "cancelled", "Ignored unrelated background speech.")
                 }
@@ -2064,6 +2092,7 @@ class Agent(private val svc: AgentService) {
         "openrouter" -> "OpenRouter"
         "chatgpt" -> "ChatGPT"
         "deepseek" -> "DeepSeek"
+        "groq" -> "Groq"
         "gemini_flash" -> "Gemini Flash"
         "claude" -> "Claude"
         else -> prefs.provider
