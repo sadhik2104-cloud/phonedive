@@ -341,7 +341,7 @@ class Prefs(context: Context) {
     var sttEngine: String get() = str("stt_engine", "gemini"); set(v) = put("stt_engine", v)
     var sttModel: String get() = str("stt_model", "gemini-transcribe-live-1"); set(v) = put("stt_model", v)
     /** Silence that ends an utterance, in milliseconds. Used by the Gemini speech-to-text. */
-    var pauseMs: Int get() = int("pause_ms", 350).coerceIn(300, 5000); set(v) = put("pause_ms", v.coerceIn(300, 5000))
+    var pauseMs: Int get() = int("pause_ms", 200).coerceIn(200, 5000); set(v) = put("pause_ms", v.coerceIn(200, 5000))
 
     // ---- Natural Voice Output (TTS) ----
     // "off" (quiet, text card only) | "gemini_tts" (free Gemini neural Arabic+English) | "system" (Android / Sherpa-ONNX engine)
@@ -368,6 +368,8 @@ class Prefs(context: Context) {
     var elevenLabsVoiceId: String get() = str("elevenlabs_voice_id", "XwasWglmspdWOr0Tjtg8"); set(v) = put("elevenlabs_voice_id", v.trim())
     /** Human-like multilingual output; v3 prioritizes natural expressive delivery. */
     var elevenLabsModel: String get() = str("elevenlabs_model", "eleven_v3"); set(v) = put("elevenlabs_model", if (v in setOf("eleven_v3", "eleven_multilingual_v2", "eleven_flash_v2_5")) v else "eleven_v3")
+    /** Explicit RLHF-inspired feedback signals; encrypted with the existing Android Keystore vault. */
+    var preferenceFeedbackJson: String? get() = getSecret("preference_feedback"); set(v) = setSecret("preference_feedback", v)
 
     // ---- Vision & Capabilities ----
     /** auto (smart 960px + SoM when tree is sparse/stuck), always, or never. */

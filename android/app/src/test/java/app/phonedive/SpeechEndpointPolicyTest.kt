@@ -18,11 +18,13 @@ class SpeechEndpointPolicyTest {
 
     @Test
     fun adaptiveWaitIsBounded() {
+        assertEquals(460, AdaptiveSpeechEndpoint.thresholdMs(200, "send this message and"))
         assertEquals(1000, AdaptiveSpeechEndpoint.thresholdMs(950, "send this message and"))
     }
 
     @Test
-    fun endpointNeverDropsBelowRecognizerSafeMinimum() {
-        assertEquals(300, AdaptiveSpeechEndpoint.thresholdMs(200, "open settings"))
+    fun configuredTwoHundredMillisecondEndpointIsPreserved() {
+        assertEquals(200, AdaptiveSpeechEndpoint.thresholdMs(200, "open settings"))
+        assertEquals(200, AdaptiveSpeechEndpoint.thresholdMs(200, ""))
     }
 }

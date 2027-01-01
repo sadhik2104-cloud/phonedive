@@ -44,6 +44,16 @@ class JarvisPersonaTest {
     }
 
     @Test
+    fun constitutionalReviewAndRlhfInspiredFeedbackAreExplicitlyBounded() {
+        val rules = JarvisPersona.systemRules("en")
+        assertTrue(rules.contains("CONSTITUTIONAL AI"))
+        assertTrue(rules.contains("Critique and revise"))
+        assertTrue(rules.contains("RLHF-INSPIRED LOCAL PREFERENCE FEEDBACK"))
+        assertTrue(rules.contains("not model-weight training"))
+        assertTrue(rules.contains("Current instructions always override old feedback"))
+    }
+
+    @Test
     fun specialistModesAreOneModelNotTenIndependentServices() {
         val rules = JarvisPersona.systemRules("en")
         assertTrue(rules.contains("not ten independent AI agents"))
