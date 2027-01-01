@@ -17,10 +17,35 @@ class WebResearchTest {
     }
 
     @Test
-    fun stableQuestionsDoNotPayForAnUnneededNetworkLookup() {
-        assertFalse(WebResearch.shouldSearch("What is photosynthesis?"))
-        assertFalse(WebResearch.shouldSearch("Explain Newton's second law"))
+    fun ordinaryKnowledgeQuestionsTriggerLiveResearch() {
+        assertTrue(WebResearch.shouldSearch("What is photosynthesis?"))
+        assertTrue(WebResearch.shouldSearch("Explain Newton's second law"))
+        assertTrue(WebResearch.shouldSearch("How does Wi-Fi work?"))
+        assertTrue(WebResearch.shouldSearch("teach me about machine learning"))
+    }
+
+    @Test
+    fun simpleArithmeticStaysLocalWithoutWebLookup() {
         assertFalse(WebResearch.shouldSearch("What is 12 times 9?"))
+        assertFalse(WebResearch.shouldSearch("Calculate 47 plus 23"))
+    }
+
+    @Test
+    fun parsesDuckDuckGoResultLinksAndSnippets() {
+        val html = """
+            <html><body>
+              <div class="result">
+                <a class="result__a" href="https://duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.com%2Farticle">Example article</a>
+                <a class="result__snippet">A short source summary.</a>
+              </div>
+            </body></html>
+        """.trimIndent()
+        val results = WebResearch.parseDuckDuckGoResults(html)
+        assertEquals(1, results.size)
+        assertEquals("Example article", results[0].title)
+        assertEquals("https://example.com/article", results[0].url)
+        assertEquals("example.com", results[0].publisher)
+        assertEquals("A short source summary.", results[0].snippet)
     }
 
     @Test
