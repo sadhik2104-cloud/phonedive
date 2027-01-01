@@ -1194,7 +1194,8 @@ class Executor(private val svc: AgentService) {
             val suffix = digits.takeLast(7)
             val recipientVerified: (Observation) -> Boolean = { screen ->
                 screen.pkg == chat.pkg && screen.elements.any { el ->
-                    !el.editable && el.label.filter { it.isDigit() }.contains(suffix)
+                    !el.editable && screen.gridY(el.bounds.centerY()) <= 320 &&
+                        el.label.filter { it.isDigit() }.contains(suffix)
                 }
             }
             if (!recipientVerified(chat)) {
@@ -1266,7 +1267,8 @@ class Executor(private val svc: AgentService) {
             return Outcome(false, "$appName left the expected app after selecting \"${contactRow.label}\". No message was typed.")
         }
         val headerMatches = chatObs.elements.any { el ->
-            !el.editable && isExactContactHeader(el.label, target)
+            !el.editable && chatObs.gridY(el.bounds.centerY()) <= 320 &&
+                isExactContactHeader(el.label, target)
         }
         if (!headerMatches) {
             svc.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
@@ -1297,7 +1299,8 @@ class Executor(private val svc: AgentService) {
         }
         val recipientVerified: (Observation) -> Boolean = { fresh ->
             fresh.pkg == expectedPackage && fresh.elements.any { el ->
-                !el.editable && isExactContactHeader(el.label, target)
+                !el.editable && fresh.gridY(el.bounds.centerY()) <= 320 &&
+                    isExactContactHeader(el.label, target)
             }
         }
         return sendWhatsAppDraft(expectedPackage, message, recipientVerified)
