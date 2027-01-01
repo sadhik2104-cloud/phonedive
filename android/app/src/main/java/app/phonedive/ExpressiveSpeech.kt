@@ -15,29 +15,23 @@ internal object ExpressiveSpeech {
         val featureVector: String,
         val styleDirective: String,
         val prosodyDirective: String,
+        val affectiveDescriptor: String,
     )
 
-    fun instruction(
+    fun metadataStyle(
         text: String,
         responseStyle: String,
         adaptive: Boolean,
         voiceSpeed: Float,
     ): String {
         val profile = profile(text, responseStyle, adaptive, voiceSpeed)
-        return buildString {
-            append("Generate clear, natural, human-like multilingual neural speech using the selected voice identity. ")
-            append("Keep the same stable voice identity across the whole response; change delivery, not the speaker. ")
-            append("Style transfer profile: ").append(profile.styleDirective).append(" ")
-            append("Emotion-conditioning features (high-level control only; never read aloud): ")
-                .append(profile.featureVector).append("; detected text tone: ")
-                .append(profile.emotion).append(". ")
-            append("Prosody modelling: ").append(profile.prosodyDirective).append(" ")
-            append("Use fluent connected speech, natural breath groups, varied but restrained pitch, ")
-            append("clear consonants, rounded vowels and realistic pauses. Avoid robotic equal timing, ")
-            append("overacting, singing, exaggerated emotion or an announcer voice. ")
-            append("Read the exact supplied text without adding, omitting, translating or paraphrasing any words. ")
-            append("Text to speak: ").append(text)
-        }
+        return listOf(
+            profile.styleDirective,
+            profile.affectiveDescriptor,
+            profile.prosodyDirective,
+            "preserve the selected speaker identity and accent consistently",
+            "natural human conversational delivery; no theatrical overacting",
+        ).joinToString("; ").take(480)
     }
 
     fun profile(
@@ -136,11 +130,23 @@ internal object ExpressiveSpeech {
             "softness" to softness,
         ).joinToString(", ") { (name, value) -> "$name=${String.format(Locale.US, "%.2f", value)}" }
 
+        val affectiveDescriptor = buildList {
+            if (valence >= 0.78f) add("positive and upbeat")
+            if (warmth >= 0.82f) add("warm and supportive")
+            if (confidence >= 0.80f) add("confident and assured")
+            if (urgency >= 0.50f) add("alert and urgent")
+            if (curiosity >= 0.70f) add("curious and attentive")
+            if (softness >= 0.75f) add("soft and reassuring")
+            if (arousal >= 0.65f) add("energetic")
+            if (playfulness >= 0.30f) add("lightly playful")
+        }.ifEmpty { listOf(emotion) }.joinToString(", ")
+
         return Profile(
             emotion = emotion,
             featureVector = "[$emotionVector]",
             styleDirective = style,
             prosodyDirective = "$rate; $punctuation; keep rhythm varied but consistent across sentences",
+            affectiveDescriptor = affectiveDescriptor,
         )
     }
 
