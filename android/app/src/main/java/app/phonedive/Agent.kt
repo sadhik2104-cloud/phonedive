@@ -49,6 +49,7 @@ class Agent(private val svc: AgentService) {
     private var turnJob: Deferred<End>? = null
     private var current: Task? = null
     private var reply: CompletableDeferred<String>? = null
+    @Volatile private var pendingConfirmationId: String? = null
     private var lastScroll: String? = null
     private var prefetch: Deferred<Observation>? = null
     private var lastUserTouch = 0L
@@ -68,6 +69,7 @@ class Agent(private val svc: AgentService) {
     private var lastTaskSummary: String = ""
     private val conversation = ConversationMemory(prefs)
     private val taskJournal by lazy { TaskJournal(prefs) }
+    private val actionAuditJournal by lazy { ActionAuditJournal(prefs) }
 
     init {
         val saved = taskJournal.markRunningAsInterrupted()
@@ -1267,9 +1269,95 @@ class Agent(private val svc: AgentService) {
         }
     }
 
-    fun confirmTapped(yes: Boolean) {
+    /** Confirmation-card callback is bound to the active request; stale buttons are ignored. */
+    fun confirmTapped(yes: Boolean, requestId: String? = null) {
+        val activeId = pendingConfirmationId
+        if (activeId != requestId) {
+            log("ignored stale confirmation callback (request mismatch)")
+            return
+        }
         liveClient?.confirmTapped(yes)
         reply?.complete(if (yes) "yes" else "no")
+    }
+
+    /**
+     * Single authorization boundary used by Executor for all screen actions.
+     * High-impact actions require a fresh, exact-context confirmation; YOLO never bypasses it.
+     */
+    internal suspend fun authorizeExecutorAction(cmd: Cmd, suppliedObservation: Observation): ActionAuthorization {
+        val auditId = UUID.randomUUID().toString()
+        val initialReason = Safety.risk(cmd, suppliedObservation, svc)
+        if (initialReason == null) return ActionAuthorization(true, false, auditId)
+
+        val freshBefore = runCatching { svc.screen.tree(forceFresh = true) }.getOrNull()
+        if (freshBefore == null ||
+            !ActionStateGuard.unchanged(
+                ActionStateGuard.capture(suppliedObservation),
+                ActionStateGuard.capture(freshBefore),
+            )
+        ) {
+            recordActionAudit(auditId, cmd, suppliedObservation, "blocked_stale_state")
+            return ActionAuthorization(false, false, auditId, "The screen changed before confirmation. Nothing was executed; please retry.")
+        }
+
+        val reason = Safety.risk(cmd, freshBefore, svc)
+        if (reason == null) {
+            recordActionAudit(auditId, cmd, freshBefore, "blocked_risk_context_changed")
+            return ActionAuthorization(false, false, auditId, "The action context changed. Nothing was executed; please retry.")
+        }
+
+        val description = Safety.describeAction(cmd, freshBefore)
+        val question = if (reason.startsWith("!")) {
+            Prompt.confirmQuestion(svc, userArabic, description)
+        } else {
+            Prompt.riskyTap(svc, userArabic, description)
+        }
+        recordActionAudit(auditId, cmd, freshBefore, "confirmation_requested")
+        val answer = askUser(question, confirm = true, confirmationId = auditId)
+        if (Words.yesNo(answer.orEmpty()) != true) {
+            recordActionAudit(auditId, cmd, freshBefore, "confirmation_denied_or_unclear")
+            return ActionAuthorization(false, false, auditId, "Action cancelled. A clear Yes confirmation was not received.")
+        }
+
+        val freshAfter = runCatching { svc.screen.tree(forceFresh = true) }.getOrNull()
+        if (freshAfter == null ||
+            !ActionStateGuard.unchanged(
+                ActionStateGuard.capture(freshBefore),
+                ActionStateGuard.capture(freshAfter),
+            )
+        ) {
+            recordActionAudit(auditId, cmd, freshBefore, "blocked_state_changed_after_confirmation")
+            return ActionAuthorization(false, false, auditId, "The active app or screen changed during confirmation. Action cancelled for safety.")
+        }
+
+        recordActionAudit(auditId, cmd, freshAfter, "confirmed")
+        return ActionAuthorization(true, reason.startsWith("!"), auditId)
+    }
+
+    /** Persist decision and result events without storing message bodies, passwords or typed text. */
+    private fun recordActionAudit(id: String, cmd: Cmd, obs: Observation, decision: String) {
+        val record = ActionAuditRecord(
+            id = id,
+            timestamp = System.currentTimeMillis(),
+            action = cmd.verb,
+            target = Safety.auditTarget(cmd, obs),
+            app = obs.app,
+            packageName = obs.pkg,
+            decision = decision,
+        )
+        runCatching { actionAuditJournal.record(record) }
+            .onFailure { L.w(TAG, "action audit write failed: ${it.javaClass.simpleName}") }
+        L.i(TAG, "ACTION_AUDIT id=${id.take(8)} action=${cmd.verb} decision=$decision app=${obs.app.take(60)}")
+    }
+
+    internal fun recordExecutorActionResult(
+        auditId: String,
+        cmd: Cmd,
+        obs: Observation,
+        outcome: Outcome,
+        path: String,
+    ) {
+        recordActionAudit(auditId, cmd, obs, "${path}_${if (outcome.ok) "success" else "failure"}")
     }
 
     fun stopTask(spoken: Boolean, checkpointStatus: String = "cancelled") {
@@ -1828,19 +1916,10 @@ class Agent(private val svc: AgentService) {
                         startTask(originalRequest, null)
                         return@launch
                     }
-                    if (!prefs.yoloMode) {
-                        Safety.risk(cmd, obs, svc)?.let { label ->
-                            val decision = confirmWithUser(Prompt.riskyTap(svc, userArabic, label))
-                            if (decision != ConfirmOutcome.APPROVED) {
-                                taskRunning = false
-                                if (prefs.micMode == "wake" && svc.sessionOn) svc.armWakeIfEnabled() else svc.overlay.state(restState())
-                                return@launch
-                            }
-                        }
-                    }
                     sayTaskProgress("சேமித்த வேலைமுறையின் அடுத்த படியைச் செய்கிறேன்.",
                         "I'm performing the next saved-workflow step.")
-                    val out = svc.executor.run(cmd, obs, allowSensitive = prefs.yoloMode)
+                    // Executor performs mandatory approval and state validation; YOLO cannot bypass it.
+                    val out = svc.executor.run(cmd, obs)
                     if (!out.ok) {
                         log("macro step $idx failed (${out.note}) — handing off to AI planner")
                         taskRunning = false
@@ -2509,28 +2588,8 @@ class Agent(private val svc: AgentService) {
             return End.CONTINUE
         }
 
-        // Zero-trust boundary: YOLO can skip only reversible prompts. Risky UI actions are
-        // always checked against the fresh screen and require explicit approval.
-        var allowSensitive = false
-        Safety.risk(cmd, obs, svc)?.let { label ->
-            val q = if (label.startsWith("!")) Prompt.confirmQuestion(svc, arabic, label.drop(1)) else Prompt.riskyTap(svc, arabic, label)
-            when (val outcome = confirmWithUser(q)) {
-                is ConfirmOutcome.APPROVED -> {
-                    task.log += "zero-trust approval for ${Observation.quote(label)} -> approved"
-                    allowSensitive = true
-                }
-                is ConfirmOutcome.STEERED -> {
-                    task.log += "zero-trust approval for ${Observation.quote(label)} -> user replied: ${outcome.text}"
-                    task.added += outcome.text
-                    return End.CONTINUE
-                }
-                is ConfirmOutcome.DECLINED -> {
-                    task.log += "zero-trust approval for ${Observation.quote(label)} -> declined"
-                    svc.overlay.agentText(Prompt.declined(svc, arabic), 1800)
-                    return End.STOPPED
-                }
-            }
-        }
+        // Executor owns the shared confirmation gate so instant, macro and planned actions
+        // all use the same one-shot approval + fresh-screen validation path.
         svc.overlay.state(AgentState.ACTING)
         svc.overlay.detail(step(cmd, obs))
         if (cmd.verb == "scroll") lastScroll = cmd.raw
@@ -2618,12 +2677,25 @@ class Agent(private val svc: AgentService) {
         data class STEERED(val text: String) : ConfirmOutcome
     }
 
-    private suspend fun askUser(question: String, confirm: Boolean): String? {
+    private suspend fun askUser(
+        question: String,
+        confirm: Boolean,
+        confirmationId: String? = null,
+    ): String? {
         svc.overlay.state(AgentState.WAITING)
         val box = CompletableDeferred<String>()
+        val callbackId = if (confirm) confirmationId ?: UUID.randomUUID().toString() else null
         reply = box
-        if (confirm) svc.overlay.showConfirm(question, Prompt.yes(svc, userArabic), Prompt.no(svc, userArabic), autoProceedSec = 0)
-        else svc.overlay.agentText(question, 30000)
+        if (confirm) {
+            pendingConfirmationId = callbackId
+            svc.overlay.showConfirm(
+                question,
+                Prompt.yes(svc, userArabic),
+                Prompt.no(svc, userArabic),
+                autoProceedSec = 0,
+                requestId = callbackId,
+            )
+        } else svc.overlay.agentText(question, 30000)
         svc.wake.stop()
         try {
             svc.voice.say(question) {
@@ -2635,6 +2707,9 @@ class Agent(private val svc: AgentService) {
                 reply = null
                 if (prefs.micMode != "live") svc.voice.stop()
                 svc.overlay.hideConfirm()
+            }
+            if (callbackId != null && pendingConfirmationId == callbackId) {
+                pendingConfirmationId = null
             }
         }
     }
