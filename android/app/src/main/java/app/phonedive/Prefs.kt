@@ -348,6 +348,13 @@ class Prefs(context: Context) {
     /** Optional explicit Android TTS engine package (e.g. Sherpa-ONNX Jordanian ar_JO-kareem engine). */
     var ttsEnginePkg: String get() = str("tts_engine_pkg", ""); set(v) = put("tts_engine_pkg", v)
 
+    /** ElevenLabs API key is encrypted at rest with the existing Android Keystore AES-GCM vault. */
+    var elevenLabsKey: String? get() = getSecret("elevenlabs_api_key"); set(v) = setSecret("elevenlabs_api_key", v)
+    /** User-owned Voice Design / custom voice ID. Community Voice Library IDs are blocked on Free API. */
+    var elevenLabsVoiceId: String get() = str("elevenlabs_voice_id", ""); set(v) = put("elevenlabs_voice_id", v.trim())
+    /** Human-like multilingual output; v3 prioritizes natural expressive delivery. */
+    var elevenLabsModel: String get() = str("elevenlabs_model", "eleven_v3"); set(v) = put("elevenlabs_model", if (v in setOf("eleven_v3", "eleven_multilingual_v2", "eleven_flash_v2_5")) v else "eleven_v3")
+
     // ---- Vision & Capabilities ----
     /** auto (smart 960px + SoM when tree is sparse/stuck), always, or never. */
     var screenshots: String get() = str("screenshots_mode", "auto"); set(v) = put("screenshots_mode", v)

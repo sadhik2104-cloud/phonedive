@@ -2413,6 +2413,7 @@ class MainActivity : Activity() {
         buildList {
             add("off" to getString(R.string.tts_off))
             add("gemini_tts" to getString(R.string.tts_gemini))
+            add("elevenlabs_tts" to "ElevenLabs · Natural Voice")
             // Do not offer Android's offline/system voice while Gemini Live is selected.
             if (prefs.provider != "gemini_live") add("system" to getString(R.string.tts_system))
         }.forEach { (id, label) ->
@@ -2421,12 +2422,40 @@ class MainActivity : Activity() {
                 renderVoiceControls()
             })
         }
-        ttsHint.text = getString(when (prefs.ttsMode) {
-            "gemini_tts" -> R.string.hint_tts_gemini
-            "system" -> R.string.hint_tts_system
-            else -> R.string.hint_tts_off
-        })
+        ttsHint.text = when (prefs.ttsMode) {
+            "elevenlabs_tts" -> "ElevenLabs custom voice. Free API only; the app checks your Free-tier quota before each audio chunk."
+            else -> getString(when (prefs.ttsMode) {
+                "gemini_tts" -> R.string.hint_tts_gemini
+                "system" -> R.string.hint_tts_system
+                else -> R.string.hint_tts_off
+            })
+        }
         ttsExtra.removeAllViews()
+        if (prefs.ttsMode == "elevenlabs_tts") {
+            ttsExtra.addView(rowLabel("ElevenLabs Free setup"), lp(bottom = 6))
+            ttsExtra.addView(mutedText("Use a voice you created with Voice Design in your own ElevenLabs account. Community Voice Library voices are not available through the Free API. Free-plan TTS requires attribution and is for personal, non-commercial use."), lp(bottom = 8))
+            ttsExtra.addView(
+                pillButton(if (prefs.elevenLabsKey.isNullOrBlank()) "Add ElevenLabs API key" else "Update ElevenLabs API key", accentBlue) {
+                    showElevenLabsKeyDialog()
+                },
+                lp(bottom = 6)
+            )
+            ttsExtra.addView(
+                pillButton(if (prefs.elevenLabsVoiceId.isBlank()) "Add custom Voice ID" else "Update custom Voice ID", accentBlue) {
+                    showElevenLabsVoiceIdDialog()
+                },
+                lp(bottom = 6)
+            )
+            ttsExtra.addView(
+                pillButton("Preview ElevenLabs voice", accentGreen) {
+                    val started = AgentService.instance?.voice?.tts?.previewElevenLabsVoice { ok ->
+                        if (!ok) Toast.makeText(this@MainActivity, "ElevenLabs preview failed. Check your Free quota, API key and Voice ID.", Toast.LENGTH_LONG).show()
+                    } ?: false
+                    if (!started) Toast.makeText(this@MainActivity, "Add your ElevenLabs API key and saved custom Voice ID first.", Toast.LENGTH_LONG).show()
+                },
+                lp(bottom = 8)
+            )
+        }
         if (prefs.provider == "gemini_live" || prefs.ttsMode == "gemini_tts") {
             val voices = GeminiVoiceCatalog.all
             ttsExtra.addView(rowLabel(getString(R.string.label_assistant_voice)), lp(bottom = 6))
@@ -2494,6 +2523,56 @@ class MainActivity : Activity() {
                 }
             })
         }
+    }
+
+    private fun showElevenLabsKeyDialog() {
+        val input = EditText(this).apply {
+            hint = "Paste API key here"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            setSingleLine(true)
+        }
+        AlertDialog.Builder(this, dialogTheme)
+            .setTitle("ElevenLabs API key")
+            .setMessage("The key is stored encrypted with Android Keystore. Never share it in chat.")
+            .setView(input)
+            .setPositiveButton("Save") { _, _ ->
+                val value = input.text.toString().trim()
+                if (value.isNotBlank()) {
+                    prefs.elevenLabsKey = value
+                    Toast.makeText(this, "ElevenLabs key saved securely on this device.", Toast.LENGTH_SHORT).show()
+                    renderVoiceControls()
+                }
+            }
+            .setNeutralButton("Remove saved key") { _, _ ->
+                prefs.elevenLabsKey = null
+                renderVoiceControls()
+            }
+            .setNegativeButton(R.string.btn_cancel, null)
+            .show()
+    }
+
+    private fun showElevenLabsVoiceIdDialog() {
+        val input = EditText(this).apply {
+            hint = "Your saved Voice Design ID"
+            inputType = InputType.TYPE_CLASS_TEXT
+            setSingleLine(true)
+            setText(prefs.elevenLabsVoiceId)
+        }
+        AlertDialog.Builder(this, dialogTheme)
+            .setTitle("ElevenLabs custom Voice ID")
+            .setMessage("Save the Voice Design voice in ElevenLabs first, then paste its Voice ID here. Free API does not accept Community Voice Library IDs.")
+            .setView(input)
+            .setPositiveButton("Save") { _, _ ->
+                val value = input.text.toString().trim()
+                if (value.isBlank() || value.matches(Regex("[A-Za-z0-9_-]{10,80}"))) {
+                    prefs.elevenLabsVoiceId = value
+                    renderVoiceControls()
+                } else {
+                    Toast.makeText(this, "That Voice ID format is not valid.", Toast.LENGTH_LONG).show()
+                }
+            }
+            .setNegativeButton(R.string.btn_cancel, null)
+            .show()
     }
 
     // ---- Compact Permission Rows ----

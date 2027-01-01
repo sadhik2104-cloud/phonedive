@@ -154,6 +154,10 @@ class TtsEngine(private val context: Context, private val prefs: Prefs) {
             after?.invoke()
             return
         }
+        if (prefs.ttsMode == "elevenlabs_tts") {
+            speakElevenLabsOnly(text, after)
+            return
+        }
         if (prefs.provider == "gemini_live") {
             if (prefs.ttsMode == "off" || prefs.geminiKey.isNullOrBlank()) {
                 main.post { after?.invoke() }
@@ -197,6 +201,10 @@ class TtsEngine(private val context: Context, private val prefs: Prefs) {
         val mode = prefs.ttsMode
         if ((!force && mode == "off") || text.isBlank()) {
             after?.invoke()
+            return
+        }
+        if (mode == "elevenlabs_tts") {
+            speakElevenLabsOnly(text, after)
             return
         }
         stop()
@@ -336,6 +344,135 @@ class TtsEngine(private val context: Context, private val prefs: Prefs) {
             finish(token)
         }
     }
+    /** Plays a short sample through the selected user-owned ElevenLabs voice. */
+    fun previewElevenLabsVoice(onResult: ((Boolean) -> Unit)? = null): Boolean {
+        if (prefs.elevenLabsKey.isNullOrBlank() || !validElevenLabsVoiceId(prefs.elevenLabsVoiceId)) return false
+        speakElevenLabsOnly(
+            "வணக்கம்! I'm your assistant. I can help you naturally in Tamil and English.",
+            after = { onResult?.invoke(true) },
+        )
+        return true
+    }
+
+    private fun validElevenLabsVoiceId(id: String): Boolean =
+        id.matches(Regex("[A-Za-z0-9_-]{10,80}"))
+
+    private fun speakElevenLabsOnly(text: String, after: (() -> Unit)? = null) {
+        val key = prefs.elevenLabsKey?.takeIf { it.isNotBlank() }
+        val voiceId = prefs.elevenLabsVoiceId.trim()
+        if (key == null || !validElevenLabsVoiceId(voiceId)) {
+            // Keep the app audible while credentials / a custom voice are being configured.
+            main.post {
+                stop()
+                val token = generation.incrementAndGet()
+                speaking = true
+                onDone = after
+                speakSystem(text, token)
+            }
+            return
+        }
+        main.post {
+            stop()
+            val token = generation.incrementAndGet()
+            speaking = true
+            onDone = after
+            playJob = scope.launch {
+                val outcome = speakElevenLabs(text, token, key, voiceId)
+                if (!isCurrent(token)) return@launch
+                val fallback = outcome.fallbackText
+                if (fallback != null) {
+                    L.w(TAG, "ElevenLabs Free TTS unavailable; using local voice fallback")
+                    main.post { if (isCurrent(token)) speakSystem(fallback, token) }
+                } else if (outcome.completed) {
+                    finish(token)
+                } else {
+                    finish(token)
+                }
+            }
+        }
+    }
+
+    private data class ElevenLabsSpeechOutcome(
+        val completed: Boolean,
+        val fallbackText: String? = null,
+    )
+
+    private fun speakElevenLabs(
+        text: String,
+        token: Long,
+        key: String,
+        voiceId: String,
+    ): ElevenLabsSpeechOutcome {
+        val chunks = SpeechTextChunks.split(text, maxChars = 220)
+        if (chunks.isEmpty()) return ElevenLabsSpeechOutcome(true)
+        for (index in chunks.indices) {
+            if (!isCurrent(token)) return ElevenLabsSpeechOutcome(false)
+            val pcm = requestElevenLabsPcm(chunks[index], key, voiceId) ?: run {
+                if (!isCurrent(token)) return ElevenLabsSpeechOutcome(false)
+                return ElevenLabsSpeechOutcome(false, chunks.drop(index).joinToString(" "))
+            }
+            if (!playPcm24k(pcm, token)) {
+                if (!isCurrent(token)) return ElevenLabsSpeechOutcome(false)
+                return ElevenLabsSpeechOutcome(false, chunks.drop(index).joinToString(" "))
+            }
+        }
+        return ElevenLabsSpeechOutcome(true)
+    }
+
+    /**
+     * Strict Free-tier guard: read the account subscription before every chunk and never extend
+     * quota, buy credits, or send requests on a paid tier. Free API cannot use Community Library IDs.
+     */
+    private fun requestElevenLabsPcm(text: String, key: String, voiceId: String): ByteArray? {
+        if (!validElevenLabsVoiceId(voiceId)) return null
+        return runCatching {
+            val usageRequest = Request.Builder()
+                .url("https://api.elevenlabs.io/v1/user/subscription")
+                .header("xi-api-key", key)
+                .get()
+                .build()
+            val remaining = Http.cloud.newCall(usageRequest).execute().use { response ->
+                if (!response.isSuccessful) return null
+                val usage = JSONObject(response.body?.string() ?: return null)
+                val tier = usage.optString("tier")
+                val used = usage.optInt("character_count", -1)
+                val limit = usage.optInt("character_limit", -1)
+                val requested = text.codePointCount(0, text.length)
+                if (!ElevenLabsFreePolicy.canSynthesize(tier, used, limit, requested)) {
+                    L.i(TAG, "ElevenLabs request blocked: Free tier or monthly character allowance unavailable")
+                    return null
+                }
+                limit - used
+            }
+            if (remaining < text.codePointCount(0, text.length)) return null
+
+            val body = JSONObject()
+                .put("text", text)
+                .put("model_id", prefs.elevenLabsModel)
+                .put("voice_settings", JSONObject()
+                    .put("stability", 0.45)
+                    .put("similarity_boost", 0.78)
+                    .put("style", 0.35)
+                    .put("use_speaker_boost", true))
+            if (text.any { it.code in 0x0B80..0x0BFF }) body.put("language_code", "ta")
+            else if (text.any { it.isLetter() }) body.put("language_code", "en")
+
+            val request = Request.Builder()
+                .url("https://api.elevenlabs.io/v1/text-to-speech/$voiceId/stream?output_format=pcm_24000")
+                .header("xi-api-key", key)
+                .header("Accept", "application/octet-stream")
+                .post(body.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+                .build()
+            Http.cloud.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) {
+                    L.w(TAG, "ElevenLabs TTS HTTP ${response.code}; falling back without paid retry")
+                    return null
+                }
+                response.body?.bytes()?.takeIf { it.size >= 2 }
+            }
+        }.getOrNull()
+    }
+
     private fun speakGemini(text: String, token: Long, voiceName: String): GeminiSpeechOutcome {
         val key = prefs.geminiKey ?: return GeminiSpeechOutcome(false, text)
         val chunks = SpeechTextChunks.split(text, maxChars = 220)
