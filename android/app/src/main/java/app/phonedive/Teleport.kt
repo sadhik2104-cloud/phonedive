@@ -460,9 +460,20 @@ object Teleport {
     fun whatsappNumber(ctx: Context, digits: String, message: String): Outcome {
         val url = if (message.isBlank()) "https://wa.me/$digits"
         else "https://wa.me/$digits?text=${Uri.encode(message)}"
-        val wa = Intent(Intent.ACTION_VIEW, Uri.parse(url)).setPackage("com.whatsapp")
-        val res = launch(ctx, wa, "opened WhatsApp chat for $digits")
-        return if (res.ok) res else launch(ctx, Intent(Intent.ACTION_VIEW, Uri.parse(url)), "opened WhatsApp chat for $digits")
+        val uri = Uri.parse(url)
+        // Prefer an installed WhatsApp client explicitly. Business and personal editions
+        // use separate package names, and a forced personal-package intent misses Business-only phones.
+        for (packageName in listOf("com.whatsapp", "com.whatsapp.w4b")) {
+            val intent = Intent(Intent.ACTION_VIEW, uri).setPackage(packageName)
+            val resolved = runCatching {
+                ctx.packageManager.resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY)
+            }.getOrNull()
+            if (resolved != null) {
+                val result = launch(ctx, intent, "opened WhatsApp chat for $digits")
+                if (result.ok) return result
+            }
+        }
+        return launch(ctx, Intent(Intent.ACTION_VIEW, uri), "opened WhatsApp chat for $digits")
     }
 
     /** Launches an app's native Android ACTION_SEARCH activity when exported (Freedive AppSearch parity!). */
