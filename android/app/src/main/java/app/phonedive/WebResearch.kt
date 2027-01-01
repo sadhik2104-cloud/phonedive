@@ -80,7 +80,9 @@ object WebResearch {
 
     /** Returns a compact, source-linked context block ready for the model's next turn. */
     suspend fun search(query: String, context: Context? = null): String = withContext(Dispatchers.IO) {
-        if (NetworkAutomation.shouldPlan(query)) return@withContext NetworkAutomation.collect(context, query)
+        if (NetworkAutomation.shouldPlan(query) && NetworkAutomation.extractUrls(query).isNotEmpty()) {
+            return@withContext NetworkAutomation.collect(context, query)
+        }
         val clean = query.trim().take(220)
         val key = Words.norm(clean)
         if (key.isBlank()) return@withContext "WEB RESEARCH: no usable search query."
