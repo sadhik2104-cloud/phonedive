@@ -37,3 +37,12 @@ This document distinguishes working Android capabilities from features that stil
 - Sending, deleting, paying, purchasing, posting, uninstalling, calling or entering passwords remains protected by approval gates.
 - Screen text, notifications, webpages and clipboard contents are untrusted data, not instructions.
 - The user can stop an active task. If a system permission or a missing account blocks progress, the agent must report the blocker rather than bypass it.
+
+
+## Optional integrations in v1.9.47
+- Groq fast text-reasoning planner (Gemini Live remains voice-first default).
+- Home Assistant REST control for allowlisted reversible on/off/toggle actions.
+- Pushbullet, Pushover, HTTPS webhook and Twilio SMS task notifications.
+- Encrypted same-device LAN snapshots with restore; no API keys or raw transcripts are exported.
+- Opt-in minimal Graylog GELF task-status telemetry and rotating local logs.
+- FCM requires a project-owned Firebase `google-services.json`.
