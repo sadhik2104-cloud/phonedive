@@ -4,6 +4,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.os.SystemClock
+import android.provider.Settings
 
 /** Finds an installed app by the name the user or the model says, in English or Arabic. */
 class Apps(private val context: Context) {
@@ -165,10 +166,23 @@ class Apps(private val context: Context) {
         else "No direct match for \"$query\". All installed apps (${all.size}): ${all.joinToString(", ")}. Pick the right app and call `open \"ExactName\"`."
     }
 
-    fun launch(component: ComponentName): Boolean = runCatching {
-        context.startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setComponent(component)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED))
-    }.isSuccess
+    /** Android permits background activity launches when the user grants this special app access. */
+    fun hasBackgroundLaunchAccess(): Boolean = Settings.canDrawOverlays(context)
+
+    /** Dispatches an explicit launcher intent; Executor verifies that the target actually reached foreground. */
+    fun launch(component: ComponentName): Boolean {
+        val intent = Intent(Intent.ACTION_MAIN)
+            .addCategory(Intent.CATEGORY_LAUNCHER)
+            .setComponent(component)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+        return runCatching {
+            context.startActivity(intent)
+            true
+        }.getOrElse { error ->
+            L.w("Apps", "launch failed for ${component.flattenToShortString()}: ${error.message ?: error.javaClass.simpleName}")
+            false
+        }
+    }
 }
 
 /** Commands that need no model: they run in a few milliseconds. */

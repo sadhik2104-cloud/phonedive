@@ -1310,10 +1310,20 @@ class Executor(private val svc: AgentService) {
             return Outcome(false, "no installed app matched \"$name\".$hint")
         }
         if (!svc.apps.launch(component)) return Outcome(false, "could not open \"$name\"")
-        // Wait briefly for the launched app window to actually move to the foreground so the model sees it immediately.
-        val until = SystemClock.uptimeMillis() + if (thenTapLabel.isNullOrBlank()) 1600 else 2600
-        while (svc.rootInActiveWindow?.packageName?.toString() != component.packageName && SystemClock.uptimeMillis() < until) {
-            delay(50)
+        // Verify the target app really became foreground; startActivity can be silently blocked by Android BAL.
+        val until = SystemClock.uptimeMillis() + if (thenTapLabel.isNullOrBlank()) 2600L else 3400L
+        while (svc.rootInActiveWindow?.packageName?.toString() != component.packageName &&
+            SystemClock.uptimeMillis() < until
+        ) {
+            delay(60)
+        }
+        if (svc.rootInActiveWindow?.packageName?.toString() != component.packageName) {
+            val accessHint = if (!svc.apps.hasBackgroundLaunchAccess()) {
+                "Enable 'Display over other apps' for SADHIK JARVIS in Advanced Settings, then allow it in Android Settings. This permits voice app launches while JARVIS is minimized."
+            } else {
+                "Android did not bring the target app to the foreground. Keep the phone unlocked and try again."
+            }
+            return Outcome(false, "Could not verify that \"$name\" opened. $accessHint")
         }
         if (thenTapLabel.isNullOrBlank()) return Outcome(true, "opened ${component.packageName}")
 

@@ -122,6 +122,7 @@ class MainActivity : Activity() {
     private lateinit var voiceSpeedHint: TextView
     private lateinit var macrosContainer: LinearLayout
     private lateinit var notesContainer: LinearLayout
+    private var appLaunchPermissionHint: TextView? = null
     private lateinit var advancedBody: LinearLayout
     private lateinit var advancedToggle: TextView
     private var showingSettings = false
@@ -774,6 +775,18 @@ class MainActivity : Activity() {
         networkCard.addView(mutedText("Limits: this is DNS-only (not a full-device packet tunnel). HTTPS payloads are not decrypted; Private DNS / DoH may bypass DNS filtering. Android's physical default gateway is read-only here. eBPF/XDP and container runtimes need kernel/system privileges unavailable to a normal APK."), lp(top = 4))
         advancedBody.addView(networkCard, lp(bottom = 14))
 
+        // Android's background activity-launch gate. This is optional while JARVIS is visible.
+        val appLaunchCard = card()
+        appLaunchCard.addView(rowLabel("OPEN OTHER APPS BY VOICE"), lp(bottom = 6))
+        val appLaunchHint = mutedText("")
+        appLaunchPermissionHint = appLaunchHint
+        appLaunchCard.addView(appLaunchHint, lp(bottom = 8))
+        appLaunchCard.addView(pillButton("Enable background app launching", accentBlue) {
+            requestAppLaunchPermission()
+        }, lp(bottom = 6))
+        appLaunchCard.addView(mutedText("Android requires a one-time user approval for this special access. JARVIS does not create a floating window with it; it is used to let spoken 'open WhatsApp / YouTube / Chrome' requests switch apps while JARVIS is minimized."), lp(top = 2))
+        advancedBody.addView(appLaunchCard, lp(bottom = 14))
+
         // Automatic public-web discovery plus optional user-authorized API credentials. Kept inside Advanced Settings.
         val automationCard = card()
         automationCard.addView(rowLabel("NETWORK RESEARCH & AUTOMATION"), lp(bottom = 6))
@@ -1286,6 +1299,24 @@ class MainActivity : Activity() {
         })
     }
 
+    private fun requestAppLaunchPermission() {
+        if (Settings.canDrawOverlays(this)) {
+            Toast.makeText(this, "Background app launching is already enabled.", Toast.LENGTH_SHORT).show()
+            refresh()
+            return
+        }
+        val request = Intent(
+            Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+            Uri.parse("package:$packageName")
+        )
+        runCatching { startActivity(request) }.onFailure {
+            runCatching { startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION)) }
+                .onFailure { error ->
+                    Toast.makeText(this, "Could not open Android special app access settings: ${error.message}", Toast.LENGTH_LONG).show()
+                }
+        }
+    }
+
     private fun openAppInfo() {
         startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
     }
@@ -1349,6 +1380,11 @@ class MainActivity : Activity() {
         val access = AgentService.instance != null
         val mic = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         val service = AgentService.instance
+        appLaunchPermissionHint?.text = if (Settings.canDrawOverlays(this)) {
+            "Enabled. JARVIS can launch other apps while minimized, subject to Android and the target app's own restrictions."
+        } else {
+            "Not enabled. Android may block app launches when JARVIS is running in the background. Grant this once to allow voice-controlled app switching."
+        }
         val on = service?.sessionOn == true
         voiceFlowView.visibility = if (prefs.voiceFlowEnabled) View.VISIBLE else View.GONE
         voiceFlowView.setVoiceActivity(

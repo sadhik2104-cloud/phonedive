@@ -34,6 +34,17 @@ object Http {
             .retryOnConnectionFailure(true)
             .build()
     }
+    /** Keyless public web-search provider with bounded timeouts for search + page extraction. */
+    val webSearch: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(4, TimeUnit.SECONDS)
+            .readTimeout(14, TimeUnit.SECONDS)
+            .writeTimeout(8, TimeUnit.SECONDS)
+            .callTimeout(18, TimeUnit.SECONDS)
+            .retryOnConnectionFailure(true)
+            .build()
+    }
+
     /** Direct local client for 127.0.0.1 bridge / local servers (no system proxy). */
     val local: OkHttpClient by lazy {
         OkHttpClient.Builder()
