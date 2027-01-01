@@ -25,7 +25,7 @@ class LiveControlTest {
 
     @Test fun reasoningLifecycle() {
         assertEquals("MINIMAL", LiveReasoning.level("unknown", "LOW"))
-        assertEquals("MEDIUM", LiveReasoning.level("gemini-live-1", "MEDIUM"))
+        assertEquals("MINIMAL", LiveReasoning.level("gemini-3.8-live", "MEDIUM"))
         assertEquals("MINIMAL", LiveReasoning.level("gemini-4-live", "LOW"))
         assertEquals("MINIMAL", LiveReasoning.level("gemini-4-live", "MEDIUM"))
         assertEquals("MINIMAL", LiveReasoning.level("gemini-4-live", "MINIMAL"))
