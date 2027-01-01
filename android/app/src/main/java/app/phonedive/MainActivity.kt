@@ -1975,16 +1975,6 @@ class MainActivity : Activity() {
                     }
                     providerConfig.addView(bar, lp(bottom = 6))
                     providerConfig.addView(mutedText(GeminiLiveModels.description(prefs.geminiLiveModel)), lp(bottom = 8))
-                    providerConfig.addView(mutedText(getString(R.string.live_reasoning)))
-                    val reasoning = segmentedContainer()
-                    listOf("MINIMAL" to R.string.live_minimal, "LOW" to R.string.live_low, "MEDIUM" to R.string.live_medium).forEach { (level, label) ->
-                        reasoning.addView(segmentBtn(getString(label), prefs.geminiLiveReasoning == level) {
-                            prefs.geminiLiveReasoning = level
-                            AgentService.instance?.applySettings()
-                            renderProviders()
-                        })
-                    }
-                    providerConfig.addView(reasoning, lp(bottom = 6))
                 }
                 val key = cleanInput(getString(if (prefs.geminiKey != null) R.string.hint_key_saved_update else R.string.hint_gemini_key), "", secret = true)
                 providerConfig.addView(keySaveRow(key, getString(R.string.btn_save)) {
