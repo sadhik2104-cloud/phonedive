@@ -798,6 +798,14 @@ class Executor(private val svc: AgentService) {
                 if (shouldReplace && existing.isNotEmpty()) {
                     conn.performContextMenuAction(android.R.id.selectAll)
                 }
+                val selectionBeforeCommit = node?.let(::readField)
+                val expectedAfterCommit = when {
+                    node == null -> null
+                    shouldReplace -> text
+                    selectionBeforeCommit != null ->
+                        EditorSecurity.spliceText(existing, selectionBeforeCommit.start, selectionBeforeCommit.end, text)?.first
+                    else -> null
+                }
                 if (!hasActiveObservationFocus(activeObs) ||
                     (node != null && !node.isFocused && !(ime.currentInputStarted && info?.packageName == activeObs.pkg))
                 ) {
@@ -813,9 +821,11 @@ class Executor(private val svc: AgentService) {
                             } else null
                         }.getOrNull()
                     }
-                    val verified = if (visibleAfter == null) false
-                        else if (shouldReplace) visibleAfter == text
-                        else visibleAfter != existing
+                    val verified = when {
+                        visibleAfter == null -> treeLessAllowed && commitAccepted
+                        expectedAfterCommit != null -> visibleAfter == expectedAfterCommit
+                        else -> visibleAfter != existing && visibleAfter.contains(text)
+                    }
                     if (verified) {
                         node?.let {
                             val r = Rect().also(it::getBoundsInScreen)
