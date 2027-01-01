@@ -29,8 +29,8 @@ import java.util.UUID
  * 1. Instant 0ms LocalTools (math, conversions, world clock, battery/storage)
  * 2. Instant 0.1s OS shortcuts & Intent Teleportation (Maps, YouTube, Play Store, 19 Settings, Timers/Alarms)
  * 3. Instant ~1s Learned Skill Macro Replay (0 LLM calls, semantic viewId/label resolution)
- * 4. Full-Duplex Gemini Live Mode (`gemini-live-1`) OR Multi-Provider Streaming Turn Loop
- *    (ChatGPT SIWC / DeepSeek Flash / Gemini 3.8 Flash / Claude Bridge)
+ * 4. Full-Duplex Gemini 4 Live voice mode OR the configured multi-provider streaming turn loop
+ *    (ChatGPT / DeepSeek / Gemini Flash / Claude Bridge)
  * 5. Anti-hijack Speaking UX: never blindly cancels on distant room chatter; supports `ignore` command,
  *    8s follow-up window in Smart mode, live screen-change guard, loop breaker, and anchored Answer Cards!
  */
