@@ -35,6 +35,15 @@ class JarvisPersonaTest {
     }
 
     @Test
+    fun runtimeCapabilitiesAndSettingsMustBeVerifiedRatherThanAssumed() {
+        val rules = JarvisPersona.systemRules("en")
+        assertTrue(rules.contains("tools/functions actually exposed"))
+        assertTrue(rules.contains("An exported default is not proof of the current runtime setting"))
+        assertTrue(rules.contains("user-initiated and read-only"))
+        assertTrue(rules.contains("Never claim something was saved"))
+    }
+
+    @Test
     fun specialistModesAreOneModelNotTenIndependentServices() {
         val rules = JarvisPersona.systemRules("en")
         assertTrue(rules.contains("not ten independent AI agents"))
