@@ -732,13 +732,9 @@ class AgentService : AccessibilityService(), Voice.Listener {
                 )
             ) return false
             val connection = ime.currentInputConnection ?: return false
-            val before = runCatching { connection.getTextBeforeCursor(1, 0)?.toString().orEmpty() }
-                .getOrDefault("")
-            val separator = if (
-                before.isNotEmpty() && !before.last().isWhitespace() &&
-                text.firstOrNull()?.isLetterOrDigit() == true
-            ) " " else ""
-            val inserted = connection.commitText(separator + text, 1, null)
+            // AccessibilityInputConnection exposes commitText but not the full
+            // InputConnection query API on every Android release.
+            val inserted = connection.commitText(text, 1, null)
             if (inserted) {
                 contentSerial++
                 screen.invalidateCache()
