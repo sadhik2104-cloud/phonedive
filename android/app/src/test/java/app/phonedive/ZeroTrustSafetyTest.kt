@@ -28,6 +28,33 @@ class ZeroTrustSafetyTest {
         assertFalse(Safety.requiresFastPreflight(Cmd("yt_play", text = "music", raw = "yt_play")))
     }
 
+    @Test fun directWhatsAppSendSkipsRepeatApprovalOnlyForExactUserIntent() {
+        val request = "Send a WhatsApp message to Ravi saying I will reach by 6"
+        assertTrue(Safety.isDirectWhatsAppSendConfirmation(
+            request,
+            "Send the prepared WhatsApp message to Ravi now?"
+        ))
+        assertTrue(Safety.isDirectWhatsAppSendRequest(request, "Ravi", "I will reach by 6"))
+
+        assertFalse(Safety.isDirectWhatsAppSendRequest(request, "Ravi Kumar", "I will reach by 6"))
+        assertFalse(Safety.isDirectWhatsAppSendRequest(request, "Ravi", "I will reach by 7"))
+        assertFalse(Safety.isDirectWhatsAppSendConfirmation(
+            "Do not send a WhatsApp message to Ravi saying I will reach by 6",
+            "Send the prepared WhatsApp message to Ravi now?"
+        ))
+        assertFalse(Safety.isDirectWhatsAppSendRequest(
+            "Prepare a WhatsApp draft for Ravi saying I will reach by 6",
+            "Ravi",
+            "I will reach by 6"
+        ))
+
+        assertTrue(Safety.isDirectWhatsAppSendRequest(
+            "Ravi kku message anuppu naan 6 manikku varen",
+            "Ravi",
+            "naan 6 manikku varen"
+        ))
+    }
+
     @Test fun stateGuardRejectsAppWindowOrContentChanges() {
         val before = ActionStateSnapshot("com.example.app", "Example", 7, 101)
         assertTrue(ActionStateGuard.unchanged(before, before))
