@@ -983,7 +983,7 @@ class MainActivity : Activity() {
      * Keep the launcher activity visible when a device/OEM-specific startup exception occurs.
      * The diagnostic class is shown without exposing preferences, tokens, or message contents.
      */
-    private fun showStartupRecovery(failure: Exception) {
+    private fun showStartupRecovery(failure: Throwable) {
         android.util.Log.e("SadhikJarvisStartup", "Main screen startup failed", failure)
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
