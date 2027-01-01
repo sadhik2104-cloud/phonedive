@@ -1367,6 +1367,17 @@ class Agent(private val svc: AgentService) {
             return ActionAuthorization(false, false, auditId, "The screen changed before confirmation. Nothing was executed; please retry.")
         }
 
+        // A direct user-requested WhatsApp send is pre-authorized by the user's command.
+        // Keep the fresh screen/state guard above, then let Executor verify recipient + exact draft
+        // before it presses Send. No second spoken approval is requested for this one action.
+        if (cmd.verb == "whatsapp" && Safety.isDirectWhatsAppSendRequest(
+                current?.text.orEmpty(), cmd.text.orEmpty(), cmd.word.orEmpty()
+            )
+        ) {
+            recordActionAudit(auditId, cmd, freshBefore, "explicit_user_whatsapp_send_authorized")
+            return ActionAuthorization(true, true, auditId)
+        }
+
         val reason = Safety.risk(cmd, freshBefore, svc)
         if (reason == null) {
             recordActionAudit(auditId, cmd, freshBefore, "state_validated")
@@ -2636,6 +2647,11 @@ class Agent(private val svc: AgentService) {
             }
             "confirm" -> {
                 val what = cmd.text ?: return null
+                if (Safety.isDirectWhatsAppSendConfirmation(task.text, what)) {
+                    log("WhatsApp send: explicit user request; skipped the extra spoken confirmation")
+                    task.log += "confirm ${Observation.quote(what)} -> auto-approved (explicit WhatsApp send request)"
+                    return null
+                }
                 if (prefs.yoloMode && !Safety.requiresExplicitApproval(what)) {
                     log("YOLO mode: skipped reversible confirmation for $what")
                     task.log += "confirm ${Observation.quote(what)} -> auto-approved (reversible YOLO action)"
@@ -2891,6 +2907,42 @@ object Safety {
         val n = Words.norm(text)
         return risky.containsMatchIn(n) || risky.containsMatchIn(text) ||
             requiresManualApproval(text)
+    }
+
+    private val explicitMessageSendIntent = Regex(
+        "\\b(send|sending|sent|text to|forward)\\b|\\b(anupu|anuppu|anupidu|anuppidu|anupunga|anuppunga)\\b|அனுப்பு|அனுப்பிடு|அனுப்புங்க|அனுப்புங்கள்",
+        RegexOption.IGNORE_CASE,
+    )
+    private val explicitNoSendIntent = Regex(
+        "\\b(don t|dont|do not|never|stop|cancel)\\s+(?:actually\\s+)?(?:send|sending|message|text)\\b|" +
+            "\\b(draft only|prepare only|do not send|not send)\\b|\\b(venam|vendam)\\b|வேண்டாம்",
+        RegexOption.IGNORE_CASE,
+    )
+
+    private fun hasExplicitMessageSendIntent(request: String): Boolean {
+        val normalized = Words.norm(request)
+        if (normalized.isBlank() || explicitNoSendIntent.containsMatchIn(normalized)) return false
+        return explicitMessageSendIntent.containsMatchIn(normalized) ||
+            explicitMessageSendIntent.containsMatchIn(request)
+    }
+
+    /** The model may skip its own confirm step only when the user's request explicitly says send via WhatsApp. */
+    fun isDirectWhatsAppSendConfirmation(request: String, confirmation: String): Boolean {
+        val normalizedConfirmation = Words.norm(confirmation)
+        return hasExplicitMessageSendIntent(request) &&
+            normalizedConfirmation.contains("whatsapp") &&
+            Regex("\\b(send|sending)\\b", RegexOption.IGNORE_CASE).containsMatchIn(normalizedConfirmation)
+    }
+
+    /** Direct send is allowed only when both the exact recipient and exact message body came from the user request. */
+    fun isDirectWhatsAppSendRequest(request: String, recipient: String, message: String): Boolean {
+        val normalizedRequest = Words.norm(request)
+        val normalizedRecipient = Words.norm(recipient)
+        val normalizedMessage = Words.norm(message)
+        return hasExplicitMessageSendIntent(request) &&
+            normalizedRecipient.isNotBlank() && normalizedMessage.isNotBlank() &&
+            normalizedRequest.contains(normalizedRecipient) &&
+            normalizedRequest.contains(normalizedMessage)
     }
 
     /** Passwords and OS permission dialogs still require explicit approval (never auto-proceed). */
