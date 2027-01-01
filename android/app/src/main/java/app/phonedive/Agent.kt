@@ -137,10 +137,11 @@ class Agent(private val svc: AgentService) {
         }
         val onErrCb: (String) -> Unit = { err ->
             AgentService.recordFault(providerDisplayName(), err)
+            // Always leave a transient diagnostic on screen; cloud speech itself may be the
+            // failing component, so speaking the error alone would hide the actual cause.
+            svc.overlay.agentText(err, 6000)
             if (liveClient != null && prefs.micMode != "type") {
                 svc.voice.say(err, force = true)
-            } else {
-                svc.overlay.agentText(err, 6000)
             }
             svc.overlay.state(AgentState.IDLE)
             if (prefs.micMode == "wake") svc.armWakeIfEnabled()
