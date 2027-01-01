@@ -55,8 +55,27 @@ class ChatGptPlanner(
 ) : Planner {
     override val name = "chatgpt:$model:$effort"
 
+    private class NativeWebSearchUnavailable(message: String) : Exception(message)
+
     override suspend fun stream(turn: Turn, onText: (String) -> Unit) {
         val token = auth.bearerToken()
+        // Give the selected ChatGPT model its native web-search tool on research turns.
+        // JARVIS still performs its own source retrieval; this is an independent fallback/source path.
+        val useNativeWebSearch = WebResearch.shouldSearch(turn.text)
+        try {
+            streamRequest(token, turn, useNativeWebSearch, onText)
+        } catch (e: NativeWebSearchUnavailable) {
+            L.w("ChatGPT", "native web search unavailable; retrying with app-managed research only")
+            streamRequest(token, turn, false, onText)
+        }
+    }
+
+    private suspend fun streamRequest(
+        token: String,
+        turn: Turn,
+        includeWebSearch: Boolean,
+        onText: (String) -> Unit,
+    ) {
         val content = JSONArray().put(JSONObject().put("type", "input_text").put("text", turn.text))
         turn.image?.let {
             content.put(JSONObject().put("type", "input_image").put("image_url", "data:image/jpeg;base64,$it"))
@@ -80,6 +99,9 @@ class ChatGptPlanner(
                 if (model.startsWith("gpt-5") || model.startsWith("gpt-6") || model.startsWith("o")) {
                     put("reasoning", JSONObject().put("effort", turnEffort))
                 }
+                if (includeWebSearch) {
+                    put("tools", JSONArray().put(JSONObject().put("type", "web_search")))
+                }
             }
             .toString()
 
@@ -92,7 +114,12 @@ class ChatGptPlanner(
 
         executeCancellable(Http.cloud.newCall(req)) { res ->
             if (!res.isSuccessful) {
-                val err = res.body?.string()?.take(300).orEmpty()
+                val err = res.body?.string()?.take(500).orEmpty()
+                val lower = err.lowercase()
+                val toolRejected = includeWebSearch &&
+                    (lower.contains("web_search") || lower.contains("unsupported tool") ||
+                        (lower.contains("tool") && res.code in 400..422))
+                if (toolRejected) throw NativeWebSearchUnavailable("HTTP ${res.code}: $err")
                 throw PlannerError("ChatGPT HTTP ${res.code} $err".trim())
             }
             val reader = res.body?.charStream()?.buffered() ?: return@executeCancellable
