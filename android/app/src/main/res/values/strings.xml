@@ -225,7 +225,7 @@
     <string name="label_pause_sentence">Pause that ends your sentence</string>
     <string name="pause_seconds_fmt">%1$.1f s</string>
     <string name="pause_hint_no_key">Android speech is in use. Add a Gemini key for multilingual speech and custom pause.</string>
-    <string name="pause_hint_android_fallback">Gemini speech is not available now. Android speech is in use.</string>
+    <string name="pause_hint_android_fallback">Voice input is using Android speech recognition. Spoken Replies is controlled separately below.</string>
     <string name="pause_hint_gemini">Gemini speech · multilingual · a longer pause lets you stop and think</string>
     <string name="label_spoken_replies">Spoken Replies</string>
     <string name="label_assistant_voice">JARVIS voice</string>
