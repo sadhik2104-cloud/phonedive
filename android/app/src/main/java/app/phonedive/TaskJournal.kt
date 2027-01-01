@@ -214,7 +214,7 @@ data class ActionStateSnapshot(
     val packageName: String,
     val app: String,
     val windowSerial: Int,
-    val fingerprint: String,
+    val fingerprint: Int,
 )
 
 object ActionStateGuard {
@@ -229,6 +229,6 @@ object ActionStateGuard {
         before.packageName.isNotBlank() &&
             before.packageName == after.packageName &&
             before.windowSerial == after.windowSerial &&
-            before.fingerprint.isNotBlank() &&
+            before.fingerprint != 0 &&
             before.fingerprint == after.fingerprint
 }
