@@ -588,6 +588,139 @@ class MainActivity : Activity() {
         capCard.addView(langField, lp(top = 8))
         advancedBody.addView(capCard, lp(bottom = 14))
 
+        // External integration settings. Credentials are stored in the existing Android Keystore vault.
+        val integrationsCard = card()
+        integrationsCard.addView(rowLabel("EXTERNAL INTEGRATIONS"), lp(bottom = 6))
+        integrationsCard.addView(mutedText("Configure optional smart-home control, push alerts, HTTPS webhooks, LAN memory backup and Graylog telemetry."), lp(bottom = 10))
+
+        val haUrl = cleanInput("Home Assistant HTTPS base URL", prefs.homeAssistantUrl)
+        val haToken = cleanInput(
+            if (prefs.homeAssistantToken.isNullOrBlank()) "Home Assistant long-lived access token" else "Home Assistant token saved · paste to replace",
+            "", secret = true
+        )
+        integrationsCard.addView(rowLabel("HOME ASSISTANT"), lp(bottom = 5))
+        integrationsCard.addView(haUrl, lp(bottom = 6))
+        integrationsCard.addView(haToken, lp(bottom = 10))
+
+        val pushbullet = cleanInput(
+            if (prefs.pushbulletToken.isNullOrBlank()) "Pushbullet access token" else "Pushbullet token saved · paste to replace",
+            "", secret = true
+        )
+        val pushoverApp = cleanInput(
+            if (prefs.pushoverAppToken.isNullOrBlank()) "Pushover application token" else "Pushover app token saved · paste to replace",
+            "", secret = true
+        )
+        val pushoverUser = cleanInput(
+            if (prefs.pushoverUserKey.isNullOrBlank()) "Pushover user key" else "Pushover user key saved · paste to replace",
+            "", secret = true
+        )
+        val webhookUrl = cleanInput("Notification webhook HTTPS URL", prefs.notificationWebhookUrl)
+        val webhookSecret = cleanInput(
+            if (prefs.notificationWebhookSecret.isNullOrBlank()) "Optional webhook bearer token" else "Webhook token saved · paste to replace",
+            "", secret = true
+        )
+        val twilioSid = cleanInput(
+            if (prefs.twilioAccountSid.isNullOrBlank()) "Twilio Account SID (optional)" else "Twilio SID saved · paste to replace",
+            "", secret = true
+        )
+        val twilioAuth = cleanInput(
+            if (prefs.twilioAuthToken.isNullOrBlank()) "Twilio Auth Token (optional)" else "Twilio auth token saved · paste to replace",
+            "", secret = true
+        )
+        val twilioFrom = cleanInput("Twilio sender number in E.164 format", prefs.twilioFrom)
+        val twilioTo = cleanInput("SMS recipient number in E.164 format", prefs.twilioTo)
+        integrationsCard.addView(rowLabel("PUSH / WEBHOOK / SMS ALERTS"), lp(bottom = 5))
+        listOf(pushbullet, pushoverApp, pushoverUser, webhookUrl, webhookSecret).forEach {
+            integrationsCard.addView(it, lp(bottom = 6))
+        }
+        integrationsCard.addView(mutedText("Twilio SMS may incur charges. It sends only when SID, auth token, sender and recipient are all configured."), lp(bottom = 5))
+        listOf(twilioSid, twilioAuth, twilioFrom, twilioTo).forEach { integrationsCard.addView(it, lp(bottom = 6)) }
+
+        val backupUrl = cleanInput("LAN backup HTTPS receiver URL", prefs.lanBackupUrl)
+        val backupToken = cleanInput(
+            if (prefs.lanBackupToken.isNullOrBlank()) "Optional LAN backup bearer token" else "LAN backup token saved · paste to replace",
+            "", secret = true
+        )
+        integrationsCard.addView(rowLabel("LOCAL NETWORK BACKUP"), lp(bottom = 5))
+        integrationsCard.addView(mutedText("Uploads one AES-GCM encrypted memory snapshot. API keys and raw voice transcripts are excluded. Restore requires this phone's Android Keystore key."), lp(bottom = 6))
+        integrationsCard.addView(backupUrl, lp(bottom = 6))
+        integrationsCard.addView(backupToken, lp(bottom = 8))
+
+        val graylogUrl = cleanInput("Graylog GELF HTTP input HTTPS URL", prefs.graylogGelfUrl)
+        val graylogToken = cleanInput(
+            if (prefs.graylogToken.isNullOrBlank()) "Optional Graylog bearer token" else "Graylog token saved · paste to replace",
+            "", secret = true
+        )
+        integrationsCard.addView(rowLabel("CENTRAL LOGGING"), lp(bottom = 5))
+        integrationsCard.addView(mutedText("Only minimal task status is sent. Commands, transcripts and API keys are excluded."), lp(bottom = 6))
+        integrationsCard.addView(graylogUrl, lp(bottom = 6))
+        integrationsCard.addView(graylogToken, lp(bottom = 8))
+
+        integrationsCard.addView(switchRow(
+            "Send task completion/failure alerts", prefs.notificationsEnabled,
+            "Uses configured push/webhook destinations; disabled until you opt in."
+        ) { prefs.notificationsEnabled = it })
+        integrationsCard.addView(switchRow(
+            "Automatic encrypted LAN backup after verified tasks", prefs.autoLanBackupEnabled,
+            "Runs only after task completion is verified."
+        ) { prefs.autoLanBackupEnabled = it })
+        integrationsCard.addView(switchRow(
+            "Send minimal operational events to Graylog", prefs.remoteLoggingEnabled,
+            "Opt-in remote logging; local log files remain on this phone."
+        ) { prefs.remoteLoggingEnabled = it })
+
+        integrationsCard.addView(pillButton("Save integrations", accentBlue) {
+            prefs.homeAssistantUrl = haUrl.text.toString()
+            prefs.notificationWebhookUrl = webhookUrl.text.toString()
+            prefs.lanBackupUrl = backupUrl.text.toString()
+            prefs.graylogGelfUrl = graylogUrl.text.toString()
+            prefs.twilioFrom = twilioFrom.text.toString()
+            prefs.twilioTo = twilioTo.text.toString()
+            haToken.text.toString().trim().takeIf { it.isNotEmpty() }?.let { prefs.homeAssistantToken = it }
+            pushbullet.text.toString().trim().takeIf { it.isNotEmpty() }?.let { prefs.pushbulletToken = it }
+            pushoverApp.text.toString().trim().takeIf { it.isNotEmpty() }?.let { prefs.pushoverAppToken = it }
+            pushoverUser.text.toString().trim().takeIf { it.isNotEmpty() }?.let { prefs.pushoverUserKey = it }
+            webhookSecret.text.toString().trim().takeIf { it.isNotEmpty() }?.let { prefs.notificationWebhookSecret = it }
+            twilioSid.text.toString().trim().takeIf { it.isNotEmpty() }?.let { prefs.twilioAccountSid = it }
+            twilioAuth.text.toString().trim().takeIf { it.isNotEmpty() }?.let { prefs.twilioAuthToken = it }
+            backupToken.text.toString().trim().takeIf { it.isNotEmpty() }?.let { prefs.lanBackupToken = it }
+            graylogToken.text.toString().trim().takeIf { it.isNotEmpty() }?.let { prefs.graylogToken = it }
+            AgentService.instance?.applySettings()
+            Toast.makeText(this, "Integration settings saved", Toast.LENGTH_SHORT).show()
+        }, lp(bottom = 6))
+        integrationsCard.addView(pillButton("Test Home Assistant", accentGreen) {
+            scope.launch {
+                Toast.makeText(this@MainActivity, JARVISIntegrations.testHomeAssistant(prefs), Toast.LENGTH_LONG).show()
+            }
+        }, lp(bottom = 6))
+        integrationsCard.addView(pillButton("Send test notification", accentBlue) {
+            scope.launch {
+                Toast.makeText(this@MainActivity, JARVISIntegrations.sendTestNotification(prefs), Toast.LENGTH_LONG).show()
+            }
+        }, lp(bottom = 6))
+        integrationsCard.addView(pillButton("Backup now", accentBlue) {
+            scope.launch {
+                Toast.makeText(this@MainActivity, JARVISIntegrations.backupNow(prefs), Toast.LENGTH_LONG).show()
+            }
+        }, lp(bottom = 6))
+        integrationsCard.addView(pillButton("Restore latest backup", accentGreen) {
+            AlertDialog.Builder(this@MainActivity)
+                .setTitle("Restore JARVIS memory?")
+                .setMessage("This replaces current JARVIS memory, notes, conversation history and task snapshot with the latest LAN backup.")
+                .setNegativeButton(getString(R.string.btn_cancel), null)
+                .setPositiveButton("Restore") { _, _ ->
+                    scope.launch {
+                        Toast.makeText(this@MainActivity, JARVISIntegrations.restoreLatestBackup(prefs), Toast.LENGTH_LONG).show()
+                    }
+                }.show()
+        }, lp(bottom = 6))
+        integrationsCard.addView(pillButton("Test Graylog", accentBlue) {
+            scope.launch {
+                Toast.makeText(this@MainActivity, JARVISIntegrations.sendGraylogTest(prefs), Toast.LENGTH_LONG).show()
+            }
+        })
+        advancedBody.addView(integrationsCard, lp(bottom = 14))
+
         // Teach-by-Showing card
         val routineCard = card()
         routineCard.addView(rowLabel(getString(R.string.label_routines)), lp(bottom = 8))
@@ -1781,6 +1914,7 @@ class MainActivity : Activity() {
             Triple("openrouter", "OpenRouter", getString(if (prefs.openrouterKey != null) R.string.provider_tag_ready else R.string.provider_tag_100_models)),
             Triple("chatgpt", "ChatGPT", getString(if (prefs.chatGptSignedIn) R.string.provider_tag_connected else R.string.provider_tag_your_plan)),
             Triple("deepseek", "DeepSeek Flash", getString(if (prefs.deepseekKey != null) R.string.provider_tag_ready else R.string.provider_tag_api_key)),
+            Triple("groq", "Groq Fast", getString(if (prefs.groqKey != null) R.string.provider_tag_ready else R.string.provider_tag_api_key)),
             Triple("gemini_flash", "Gemini 3.8 Flash", getString(R.string.provider_tag_free_api)),
             Triple("claude", "Claude", getString(R.string.provider_tag_local_bridge)),
         )
@@ -1833,6 +1967,7 @@ class MainActivity : Activity() {
                 "chatgpt" -> R.string.about_chatgpt
                 "gemini_flash" -> R.string.about_gemini_flash
                 "deepseek" -> R.string.about_deepseek
+                "groq" -> R.string.about_groq
                 "openrouter" -> R.string.about_openrouter
                 else -> R.string.about_claude
             }
@@ -1993,6 +2128,34 @@ class MainActivity : Activity() {
                         Toast.makeText(this, getString(R.string.toast_deepseek_key_saved), Toast.LENGTH_SHORT).show()
                     }
                 })
+                addThinkingPicker()
+            }
+            "groq" -> {
+                val savedKey = prefs.groqKey
+                val keyField = cleanInput(
+                    if (!savedKey.isNullOrBlank()) "Groq key saved · paste to replace" else getString(R.string.hint_groq_key),
+                    "", secret = true
+                )
+                val modelField = cleanInput(getString(R.string.hint_groq_model), prefs.groqModel)
+                providerConfig.addView(keySaveRow(keyField, getString(R.string.btn_save)) {
+                    keyField.text.toString().trim().takeIf { it.isNotEmpty() }?.let {
+                        prefs.groqKey = it
+                        keyField.setText("")
+                        AgentService.instance?.applySettings()
+                        Toast.makeText(this, "Groq API key saved securely", Toast.LENGTH_SHORT).show()
+                    }
+                }, lp(bottom = 6))
+                providerConfig.addView(keySaveRow(modelField, getString(R.string.btn_save)) {
+                    val modelId = modelField.text.toString().trim()
+                    if (modelId.isNotBlank() && modelId.contains('/')) {
+                        prefs.groqModel = modelId
+                        AgentService.instance?.applySettings()
+                        Toast.makeText(this, getString(R.string.toast_saved), Toast.LENGTH_SHORT).show()
+                    } else {
+                        Toast.makeText(this, "Enter a Groq model ID such as openai/gpt-oss-120b", Toast.LENGTH_LONG).show()
+                    }
+                }, lp(bottom = 8))
+                providerConfig.addView(mutedText("Groq provides fast text reasoning. It does not replace Gemini Live voice or camera vision."))
                 addThinkingPicker()
             }
             "claude" -> {
