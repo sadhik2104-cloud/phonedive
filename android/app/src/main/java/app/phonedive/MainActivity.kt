@@ -1985,11 +1985,6 @@ class MainActivity : Activity() {
                         })
                     }
                     providerConfig.addView(reasoning, lp(bottom = 6))
-                    providerConfig.addView(mutedText(getString(when (prefs.geminiLiveModel) {
-                        "gemini-live-1" -> R.string.gemini_live_model_1_desc
-                        "gemini-4-live" -> R.string.gemini_live_model_4_desc
-                        else -> R.string.gemini_live_model_custom_desc
-                    })), lp(bottom = 10))
                 }
                 val key = cleanInput(getString(if (prefs.geminiKey != null) R.string.hint_key_saved_update else R.string.hint_gemini_key), "", secret = true)
                 providerConfig.addView(keySaveRow(key, getString(R.string.btn_save)) {
