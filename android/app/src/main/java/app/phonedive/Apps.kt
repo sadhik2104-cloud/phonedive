@@ -9,7 +9,7 @@ import android.os.Build
 import android.os.SystemClock
 import android.provider.Settings
 
-/** Finds an installed app by the name the user or the model says, in English or Arabic. */
+/** Finds an installed app by the name the user or the model says, in English, Tamil/Tanglish or Arabic. */
 class Apps(private val context: Context) {
     @Volatile private var cache: List<Triple<String, String, ComponentName>> = emptyList() // (normLabel, rawLabel, component)
     @Volatile private var labelCache: List<String> = emptyList()
@@ -23,6 +23,12 @@ class Apps(private val context: Context) {
         "انستا" to "instagram", "الانستا" to "instagram", "كروم" to "chrome", "جوجل كروم" to "chrome",
         "جوجل" to "google", "قوقل" to "google", "الخرائط" to "maps", "خرائط" to "maps", "خرائط جوجل" to "maps",
         "الكاميرا" to "camera", "كاميرا" to "camera", "الاعدادات" to "settings", "اعدادات" to "settings",
+        "வாட்ஸ்அப்" to "whatsapp", "வாட்ஸ்ஆப்" to "whatsapp", "வாட்ஸப்" to "whatsapp",
+        "யூடியூப்" to "youtube", "யூ டியூப்" to "youtube",
+        "குரோம்" to "chrome", "கூகுள் குரோம்" to "chrome",
+        "இன்ஸ்டாகிராம்" to "instagram", "ஜிமெயில்" to "gmail",
+        "டெலிகிராம்" to "telegram", "பேஸ்புக்" to "facebook",
+        "கேமரா" to "camera", "அமைப்புகள்" to "settings", "செட்டிங்ஸ்" to "settings",
         "الرسائل" to "messages", "رسائل" to "messages", "تيليجرام" to "telegram", "تلجرام" to "telegram",
         "تيلجرام" to "telegram", "فيسبوك" to "facebook", "الفيس" to "facebook", "تيك توك" to "tiktok",
         "تيكتوك" to "tiktok", "سبوتيفاي" to "spotify", "جيميل" to "gmail", "الجيميل" to "gmail",
