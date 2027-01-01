@@ -262,7 +262,19 @@ class Agent(private val svc: AgentService) {
                         if (prefs.homeAssistantUrl.isBlank() || prefs.homeAssistantToken.isNullOrBlank()) {
                             "Home Assistant is not configured. Add its HTTPS URL and access token in JARVIS Settings > Integrations."
                         } else {
-                            JARVISIntegrations.controlHomeAssistant(prefs, haCommand)
+                            val approvalId = confirmHomeAssistantAction(haCommand)
+                            if (approvalId == null) {
+                                "Home Assistant action cancelled; no device command was sent."
+                            } else {
+                                try {
+                                    JARVISIntegrations.controlHomeAssistant(prefs, haCommand).also {
+                                        recordHomeAssistantOutcome(approvalId, haCommand, success = true)
+                                    }
+                                } catch (e: Exception) {
+                                    recordHomeAssistantOutcome(approvalId, haCommand, success = false)
+                                    "Home Assistant control failed: " + (e.message ?: e.javaClass.simpleName)
+                                }
+                            }
                         }
                     } catch (e: CancellationException) {
                         throw e
@@ -768,7 +780,19 @@ class Agent(private val svc: AgentService) {
                 svc.voice.say(message, force = true)
             } else {
                 scope.launch {
-                    val result = JARVISIntegrations.controlHomeAssistant(prefs, haCommand)
+                    val approvalId = confirmHomeAssistantAction(haCommand)
+                    val result = if (approvalId == null) {
+                        "Home Assistant action cancelled; no device command was sent."
+                    } else {
+                        try {
+                            JARVISIntegrations.controlHomeAssistant(prefs, haCommand).also {
+                                recordHomeAssistantOutcome(approvalId, haCommand, success = true)
+                            }
+                        } catch (e: Exception) {
+                            recordHomeAssistantOutcome(approvalId, haCommand, success = false)
+                            "Home Assistant control failed: ${e.message ?: e.javaClass.simpleName}"
+                        }
+                    }
                     svc.overlay.agentText(result, 6500L)
                     svc.voice.say(result, force = true)
                     conversation.record(ConversationTurn(trimmed, "Home Assistant", result))
@@ -1332,6 +1356,62 @@ class Agent(private val svc: AgentService) {
 
         recordActionAudit(auditId, cmd, freshAfter, "confirmed")
         return ActionAuthorization(true, reason.startsWith("!"), auditId)
+    }
+
+    /** Home Assistant changes physical devices, so even simple on/off commands require explicit approval. */
+    private suspend fun confirmHomeAssistantAction(command: HomeAssistantCommand): String? {
+        val urlSnapshot = prefs.homeAssistantUrl.trim()
+        val tokenSnapshot = prefs.homeAssistantToken.orEmpty().hashCode()
+        val auditId = UUID.randomUUID().toString()
+        fun audit(decision: String) {
+            runCatching {
+                actionAuditJournal.record(ActionAuditRecord(
+                    id = auditId,
+                    timestamp = System.currentTimeMillis(),
+                    action = "homeassistant_${command.action}",
+                    target = command.target,
+                    app = "Home Assistant",
+                    packageName = "homeassistant",
+                    decision = decision,
+                ))
+            }.onFailure { L.w(TAG, "Home Assistant audit write failed: ${it.javaClass.simpleName}") }
+            L.i(TAG, "ACTION_AUDIT id=${auditId.take(8)} action=homeassistant_${command.action} decision=$decision")
+        }
+
+        audit("confirmation_requested")
+        val question = Prompt.confirmQuestion(
+            svc,
+            userArabic,
+            "Home Assistant: turn ${command.action} ${command.target}? Confirm this exact device action.",
+        )
+        val answer = askUser(question, confirm = true, confirmationId = auditId)
+        if (Words.yesNo(answer.orEmpty()) != true) {
+            audit("confirmation_denied_or_unclear")
+            return null
+        }
+        if (!svc.sessionOn || prefs.homeAssistantUrl.trim() != urlSnapshot ||
+            prefs.homeAssistantToken.orEmpty().hashCode() != tokenSnapshot
+        ) {
+            audit("blocked_configuration_or_session_changed")
+            return null
+        }
+        audit("confirmed")
+        return auditId
+    }
+
+    private fun recordHomeAssistantOutcome(auditId: String, command: HomeAssistantCommand, success: Boolean) {
+        runCatching {
+            actionAuditJournal.record(ActionAuditRecord(
+                id = auditId,
+                timestamp = System.currentTimeMillis(),
+                action = "homeassistant_${command.action}",
+                target = command.target,
+                app = "Home Assistant",
+                packageName = "homeassistant",
+                decision = if (success) "execution_result_received" else "execution_failed",
+            ))
+        }.onFailure { L.w(TAG, "Home Assistant audit write failed: ${it.javaClass.simpleName}") }
+        L.i(TAG, "ACTION_AUDIT id=${auditId.take(8)} action=homeassistant_${command.action} decision=${if (success) "execution_result_received" else "execution_failed"}")
     }
 
     /** Persist decision and result events without storing message bodies, passwords or typed text. */
