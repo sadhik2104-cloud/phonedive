@@ -828,6 +828,29 @@ class AgentService : AccessibilityService(), Voice.Listener {
         return inserted
     }
 
+    /**
+     * Detect a currently focused, non-sensitive editor. When one is active, spoken words are
+     * treated as dictation even if the explicit Dictation Mode switch is off.
+     */
+    private fun hasSafeFocusedTextEditor(): Boolean = runCatching {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val ime = inputMethod ?: return@runCatching false
+            val info = ime.currentInputEditorInfo ?: return@runCatching false
+            if (!ime.currentInputStarted) return@runCatching false
+            !EditorSecurity.isSensitiveInputType(
+                info.inputType, info.hintText, info.label, info.fieldName
+            )
+        } else {
+            val node = rootInActiveWindow?.findFocus(android.view.accessibility.AccessibilityNodeInfo.FOCUS_INPUT)
+                ?: return@runCatching false
+            runCatching { node.refresh() }
+            node.isEditable && !node.isPassword && !EditorSecurity.isSensitiveInputType(
+                node.inputType, node.hintText, node.contentDescription, node.viewIdResourceName,
+                runCatching { node.labeledBy?.text }.getOrNull()
+            )
+        }
+    }.getOrDefault(false)
+
     // Voice.Listener
     override fun onSpeechStart() {
         if (wakeAsrActive || wakeGreetingActive) return
@@ -838,10 +861,20 @@ class AgentService : AccessibilityService(), Voice.Listener {
     override fun onSpeech(text: String, final: Boolean, nearField: Boolean) {
         // Dictation is a text-entry mode, not an AI command. It types into the focused editor
         // and deliberately never presses Enter or sends a message.
-        if (prefs.dictationModeEnabled) {
-            if (final && text.isNotBlank() && !typeDictationText(text)) {
-                L.i(TAG, "dictation skipped: no non-sensitive focused text editor")
-                Toast.makeText(this, "Tap a message or text field first", Toast.LENGTH_SHORT).show()
+        val focusedEditor = !prefs.dictationModeEnabled && hasSafeFocusedTextEditor()
+        if (prefs.dictationModeEnabled || focusedEditor) {
+            if (final && text.isNotBlank()) {
+                if (typeDictationText(text)) {
+                    L.i(TAG, "dictation: inserted final speech into focused editor")
+                } else {
+                    L.i(TAG, "dictation skipped: focused editor is no longer available")
+                    val notice = if (prefs.dictationModeEnabled) {
+                        "Tap a message or text field first"
+                    } else {
+                        "Could not type into the focused text field"
+                    }
+                    Toast.makeText(this, notice, Toast.LENGTH_SHORT).show()
+                }
             }
             return
         }
