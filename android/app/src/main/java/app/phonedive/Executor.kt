@@ -65,7 +65,7 @@ class Executor(private val svc: AgentService) {
         "scroll" -> scroll(cmd, obs)
         "scroll_until" -> scrollUntil(cmd.text ?: "", cmd.word ?: "down", obs)
         "wait_for" -> waitFor(cmd.text ?: "", (cmd.nums.firstOrNull() ?: 6000).toLong().coerceIn(500, 10_000))
-        "type", "replace", "type_enter" -> type(cmd, obs, allowSensitive = allowSensitive)
+        "type", "replace", "type_enter" -> type(cmd, obs, allowSensitive = allowSensitive || authorization.allowSensitive)
         "search" -> inAppSearch(cmd.text ?: "", obs)
         "appsearch" -> appSearch(cmd.text ?: "", cmd.word ?: "")
         "key" -> sendKey(cmd.text ?: cmd.word ?: "")
