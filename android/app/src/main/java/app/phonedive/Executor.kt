@@ -1186,7 +1186,7 @@ class Executor(private val svc: AgentService) {
             if (!approved) return Outcome(true, "Opened the WhatsApp draft. It was not sent because voice approval was not granted.")
             val supported = setOf("com.whatsapp", "com.whatsapp.w4b")
             val until = SystemClock.uptimeMillis() + 4500L
-            while (svc.frontApp() !in supported && SystemClock.uptimeMillis() < until) delay(75)
+            while (svc.frontApp()?.let { it in supported } != true && SystemClock.uptimeMillis() < until) delay(75)
             val chat = svc.screen.tree(forceFresh = true)
             if (chat.pkg !in supported) {
                 return Outcome(true, "WhatsApp did not open a verifiable chat. The prepared message was not sent.")
