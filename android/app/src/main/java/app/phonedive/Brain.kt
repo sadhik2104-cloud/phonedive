@@ -91,7 +91,12 @@ class ChatGptPlanner(
             .put("model", model)
             .put("store", false)
             .put("stream", true)
-            .put("instructions", turn.system)
+            .put(
+                "instructions",
+                if (includeWebSearch) {
+                    turn.system + "\n\nFor research or current-information requests, use the native web_search tool when it is available to verify or extend the supplied evidence. Do not invent search results or citations."
+                } else turn.system
+            )
             .put("input", JSONArray().put(JSONObject().put("role", "user").put("content", content)))
             // Reasoning tokens count against max_output_tokens, so a deeper level needs a larger cap.
             .put("max_output_tokens", if (turn.thinking) maxOf(baseCap, 2400) else baseCap)
