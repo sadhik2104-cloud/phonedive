@@ -502,7 +502,9 @@ class GeminiLiveClient(
                     for (m in pending) webSocket.send(m)
                     pending.clear()
                 }
-                pushScreenIfChanged(force = true)
+                // A preconnected but idle Smart session does not need a screenshot yet.
+                // Send one fresh frame when the user opens the mic or submits a typed request.
+                if (micStreaming || modelBusy) pushScreenIfChanged(force = true)
                 return
             }
             msg.optJSONObject("usageMetadata")?.optInt("promptTokenCount")?.takeIf { it > 0 }?.let { lastPromptTokens = it }
