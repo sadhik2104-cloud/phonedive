@@ -173,7 +173,7 @@ class AgentService : AccessibilityService(), Voice.Listener {
         if (!sessionOn || !::screen.isInitialized) return
         treeRefreshJob?.cancel()
         treeRefreshJob = scope.launch(Dispatchers.Default) {
-            delay(90)
+            delay(45)
             screen.refreshCacheInBackground()
         }
     }
@@ -191,6 +191,7 @@ class AgentService : AccessibilityService(), Voice.Listener {
         executor = Executor(this)
         overlay = Overlay(this)
         apps = Apps(this)
+        apps.preload()
         projectionStream = MediaProjectionStream(this)
         voice = Voice(this, prefs, this)
         wake = WakeWord(this) { onWakeWordDetected() }
@@ -777,24 +778,24 @@ class AgentService : AccessibilityService(), Voice.Listener {
         if (text.isEmpty()) return false
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            val ime = inputMethod ?: return false
-            val info = ime.currentInputEditorInfo ?: return false
-            if (!ime.currentInputStarted) return false
-            if (EditorSecurity.isSensitiveInputType(
+            val ime = inputMethod
+            val info = runCatching { ime?.currentInputEditorInfo }.getOrNull()
+            if (info != null && EditorSecurity.isSensitiveInputType(
                     info.inputType, info.hintText, info.label, info.fieldName
                 )
             ) return false
-            val connection = ime.currentInputConnection ?: return false
-            // AccessibilityInputConnection exposes commitText but not the full
-            // InputConnection query API on every Android release.
-            // AccessibilityInputConnection.commitText returns Unit on Android 14.
-            // Treat a non-throwing commit as success and retain the sensitive-field checks above.
-            val inserted = runCatching { connection.commitText(text, 1, null) }.isSuccess
+            val connection = if (ime != null && runCatching { ime.currentInputStarted }.getOrDefault(false)) {
+                runCatching { ime.currentInputConnection }.getOrNull()
+            } else null
+            val inserted = connection?.let {
+                runCatching { it.commitText(text, 1, null) }.isSuccess
+            } == true
             if (inserted) {
                 contentSerial++
                 screen.invalidateCache()
+                return true
             }
-            return inserted
+            L.w(TAG, "dictation: InputConnection failed or was unavailable; trying the focused accessibility field")
         }
 
         val node = rootInActiveWindow?.findFocus(android.view.accessibility.AccessibilityNodeInfo.FOCUS_INPUT)
