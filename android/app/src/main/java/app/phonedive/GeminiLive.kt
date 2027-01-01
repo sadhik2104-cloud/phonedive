@@ -130,8 +130,7 @@ class GeminiLiveClient(
     private var freshUtterance = false
     @Volatile private var turnHadAudioOutput = false
     @Volatile private var confirmBox: CompletableDeferred<Boolean>? = null
-    @Volatile private var confirmShownAt = 0L
-    @Volatile private var confirmHeardStart = false
+    @Volatile private var confirmListeningAt = 0L
     private val cancelledToolCallIds = java.util.Collections.synchronizedSet(HashSet<String>())
     @Volatile private var activeToolCallId: String? = null
     @Volatile private var sideQuestionDuringTool = false
@@ -586,8 +585,7 @@ class GeminiLiveClient(
                         synchronized(sideUtterance) { sideUtterance.setLength(0) }
                     }
                     // A spoken answer counts only when the user starts to speak after the question is on the screen.
-                    if (confirmBox != null && now - confirmShownAt > 500) {
-                        confirmHeardStart = true
+                    if (confirmBox != null && confirmListeningAt > 0L && now >= confirmListeningAt) {
                         userTurn.setLength(0)
                         turnEnded = false
                         recorder.begin(isConfirmAnswer = true)
@@ -682,7 +680,12 @@ class GeminiLiveClient(
                     // feed "yes" or "no" back to the model as a fresh command.
                     if (box == null) onUserTranscript(text)
                     recorder.heard(text)
-                    if (box != null && confirmHeardStart) spokenAnswer(text)?.let { box.complete(it) }
+                    // The mic is reopened only after the prompt ends. Do not depend on a
+                    // separate ACTIVITY_START packet: some Live sessions deliver transcription
+                    // without that event, which previously left the authorization waiting forever.
+                    if (box != null && confirmListeningAt > 0L && now >= confirmListeningAt) {
+                        spokenAnswer(text)?.let { box.complete(it) }
+                    }
                 }
             }
             sc.optJSONObject("outputTranscription")?.optStringOrNull("text")?.takeIf { it.isNotEmpty() }?.let { piece ->
@@ -1038,19 +1041,24 @@ class GeminiLiveClient(
     suspend fun confirmByVoice(question: String): Boolean {
         if (svc.prefs.micMode == "type") return false
         val box = CompletableDeferred<Boolean>()
-        confirmHeardStart = false
-        confirmShownAt = SystemClock.uptimeMillis()
+        confirmListeningAt = 0L
         confirmBox = box
+        userTurn.setLength(0)
         onState(AgentState.WAITING, null)
         // Avoid the model hearing its own confirmation question, then reopen the same Live mic.
         if (micStreaming) setMicActive(false)
         svc.voice.say(question, force = true) {
-            if (!closed && svc.prefs.micMode != "type") setMicActive(true)
+            if (!closed && svc.prefs.micMode != "type") {
+                // Accept only speech captured after the confirmation prompt has finished.
+                confirmListeningAt = SystemClock.uptimeMillis()
+                setMicActive(true)
+            }
         }
         val approved = try {
             withTimeoutOrNull(CONFIRM_TIMEOUT_MS) { box.await() } ?: false
         } finally {
             if (confirmBox === box) confirmBox = null
+            confirmListeningAt = 0L
             lastActivityAt = SystemClock.uptimeMillis()
             if (!closed) onState(if (micStreaming) AgentState.LISTENING else AgentState.IDLE, null)
         }
