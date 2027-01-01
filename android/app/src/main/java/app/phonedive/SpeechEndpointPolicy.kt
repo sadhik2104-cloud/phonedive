@@ -10,7 +10,7 @@ internal object AdaptiveSpeechEndpoint {
     )
 
     fun thresholdMs(configuredMs: Int, interimText: String): Int {
-        val base = configuredMs.coerceIn(250, 5_000)
+        val base = configuredMs.coerceIn(300, 5_000)
         val text = interimText.trim()
         if (text.isEmpty() || !incompleteEnding.containsMatchIn(text)) return base
         return (base + EXTRA_INCOMPLETE_MS).coerceAtMost(MAX_ADAPTIVE_MS)

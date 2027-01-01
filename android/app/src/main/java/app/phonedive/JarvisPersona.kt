@@ -29,7 +29,11 @@ object JarvisPersona {
             "detailed" -> "Explain the important steps and assumptions clearly, without repetition or filler."
             else -> "Be concise for simple questions and sufficiently detailed for complex or unfamiliar topics."
         }
-        val paceRule = if (voiceSpeedPercent >= 118) "Speak briskly but clearly, with short natural pauses." else "Use a clear, natural speaking pace."
+        val paceRule = when {
+            voiceSpeedPercent >= 145 -> "Speak at approximately 1.5x normal conversational pace while keeping every word clearly articulated; retain brief meaning-based pauses and never rush proper names or numbers."
+            voiceSpeedPercent >= 118 -> "Speak briskly but clearly, with short natural pauses."
+            else -> "Use a clear, natural speaking pace."
+        }
         val naturalConversationRule = """
             - Sound like a naturally attentive conversation partner, not a scripted call-centre assistant or a formal announcement.
             - Respond to the user's actual point first. Use a short, human-sounding acknowledgement only when it adds meaning; do not stack phrases like "Certainly, absolutely, of course".

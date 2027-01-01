@@ -42,12 +42,26 @@ class Prefs(context: Context) {
             sp.edit().putBoolean("gemini4_live_fast_tools_migrated", true).apply()
         }
 
-        // Faster tap-to-speak: reduce the old 400 ms default once, while preserving explicit custom values.
-        if (!sp.getBoolean("fast_voice_response_migrated", false)) {
-            val savedPauseMs = sp.getInt("pause_ms", 400)
+        // The requested default voice output speed is 1.5x. Apply once to existing installs.
+        if (!sp.getBoolean("voice_speed_150_v1955", false)) {
+            sp.edit()
+                .putInt("voice_speed_percent", 150)
+                .putBoolean("voice_speed_150_v1955", true)
+                .apply()
+        }
+
+        // Tamil-first bilingual recognition and a slightly safer fast endpoint improve Tanglish capture.
+        if (!sp.getBoolean("clear_tanglish_speech_v1955", false)) {
+            val savedPauseMs = sp.getInt("pause_ms", 350)
+            val savedLanguages = sp.getString("languages", null)
             val editor = sp.edit()
-            if (!sp.contains("pause_ms") || savedPauseMs == 400) editor.putInt("pause_ms", 300)
-            editor.putBoolean("fast_voice_response_migrated", true).apply()
+            if (!sp.contains("pause_ms") || savedPauseMs == 300 || savedPauseMs == 400) {
+                editor.putInt("pause_ms", 350)
+            }
+            if (savedLanguages == null || savedLanguages == "en-US,ta-IN,ar-JO") {
+                editor.putString("languages", "ta-IN,en-US,ar-JO")
+            }
+            editor.putBoolean("clear_tanglish_speech_v1955", true).apply()
         }
 
         // Restore spoken answers for this upgrade. Some existing installs retained "off"
@@ -305,15 +319,15 @@ class Prefs(context: Context) {
     var affectiveAdaptationEnabled: Boolean get() = bool("affective_adaptation", true); set(v) = put("affective_adaptation", v)
     /** Android TTS speed; live neural provider speech also receives pace instructions. */
     var voiceSpeed: Float
-        get() = int("voice_speed_percent", 120).coerceIn(85, 130) / 100f
-        set(v) = put("voice_speed_percent", (v.coerceIn(0.85f, 1.30f) * 100f).toInt())
+        get() = VoiceSpeedPolicy.normalize(int("voice_speed_percent", VoiceSpeedPolicy.DEFAULT_PERCENT) / 100f)
+        set(v) = put("voice_speed_percent", (VoiceSpeedPolicy.normalize(v) * 100f).toInt())
     var voiceFlowEnabled: Boolean get() = bool("voice_flow_enabled", true); set(v) = put("voice_flow_enabled", v)
     var cameraPermissionAsked: Boolean get() = bool("camera_permission_asked", false); set(v) = put("camera_permission_asked", v)
     /** Object-detection confidence threshold for live camera labels and boxes. */
     var cameraConfidenceThreshold: Float
         get() = int("camera_confidence_percent", 55).coerceIn(20, 90) / 100f
         set(v) = put("camera_confidence_percent", (v.coerceIn(0.20f, 0.90f) * 100f).toInt())
-    var languages: String get() = str("languages", "en-US,ta-IN,ar-JO"); set(v) = put("languages", v)
+    var languages: String get() = str("languages", "ta-IN,en-US,ar-JO"); set(v) = put("languages", v)
     /** Strict spoken/audio-input & reply language mode: "en" (default, "auto" on an Arabic phone), or any preset/custom BCP-47 code. */
     var languageMode: String
         get() = VoiceLanguages.normalize(sp.getString("language_mode", null) ?: "auto")
@@ -327,7 +341,7 @@ class Prefs(context: Context) {
     var sttEngine: String get() = str("stt_engine", "gemini"); set(v) = put("stt_engine", v)
     var sttModel: String get() = str("stt_model", "gemini-transcribe-live-1"); set(v) = put("stt_model", v)
     /** Silence that ends an utterance, in milliseconds. Used by the Gemini speech-to-text. */
-    var pauseMs: Int get() = int("pause_ms", 200); set(v) = put("pause_ms", v.coerceIn(200, 5000))
+    var pauseMs: Int get() = int("pause_ms", 350).coerceIn(300, 5000); set(v) = put("pause_ms", v.coerceIn(300, 5000))
 
     // ---- Natural Voice Output (TTS) ----
     // "off" (quiet, text card only) | "gemini_tts" (free Gemini neural Arabic+English) | "system" (Android / Sherpa-ONNX engine)

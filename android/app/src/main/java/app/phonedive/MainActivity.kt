@@ -147,8 +147,9 @@ class MainActivity : Activity() {
     private val dialogTheme = android.R.style.Theme_DeviceDefault_Light_Dialog_Alert
 
     override fun attachBaseContext(newBase: Context) {
-        val lang = Prefs(newBase).appLanguage
-        super.attachBaseContext(Strings.localizedContext(newBase, lang))
+        val lang = runCatching { Prefs(newBase).appLanguage }.getOrDefault(Strings.LANG_EN)
+        val localized = runCatching { Strings.localizedContext(newBase, lang) }.getOrDefault(newBase)
+        super.attachBaseContext(localized)
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -158,6 +159,7 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        try {
         applyLightEdgeToEdge(this)
         prefs = Prefs(this)
         memory = Memory(this)
@@ -972,6 +974,42 @@ class MainActivity : Activity() {
         }
         setContentView(shell)
         setSettingsVisible(showingSettings, sync = false)
+        } catch (failure: Exception) {
+            showStartupRecovery(failure)
+        }
+    }
+
+    /**
+     * Keep the launcher activity visible when a device/OEM-specific startup exception occurs.
+     * The diagnostic class is shown without exposing preferences, tokens, or message contents.
+     */
+    private fun showStartupRecovery(failure: Exception) {
+        android.util.Log.e("SadhikJarvisStartup", "Main screen startup failed", failure)
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(28f), dp(32f), dp(28f), dp(32f))
+            setBackgroundColor(Color.WHITE)
+        }
+        panel.addView(TextView(this).apply {
+            text = "JARVIS could not finish opening"
+            textSize = 22f
+            setTextColor(Color.BLACK)
+            setTypeface(typeface, Typeface.BOLD)
+            gravity = Gravity.CENTER
+        }, LinearLayout.LayoutParams(-1, -2))
+        panel.addView(TextView(this).apply {
+            text = "Startup error: ${failure.javaClass.simpleName}. Your saved settings have not been cleared. Tap Try Again to reopen."
+            textSize = 15f
+            setTextColor(Color.DKGRAY)
+            gravity = Gravity.CENTER
+            setPadding(0, dp(14f), 0, dp(18f))
+        }, LinearLayout.LayoutParams(-1, -2))
+        panel.addView(Button(this).apply {
+            text = "Try Again"
+            setOnClickListener { recreate() }
+        }, LinearLayout.LayoutParams(-1, -2))
+        setContentView(panel)
     }
 
     private fun setSettingsVisible(show: Boolean, sync: Boolean = true) {
@@ -1280,12 +1318,16 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        activeActivity = this
-        AgentService.onStateChanged = { runOnUiThread { refresh() } }
-        memory.load()
-        continueRestriction()
-        refresh()
-        checkForUpdate()
+        try {
+            activeActivity = this
+            AgentService.onStateChanged = { runOnUiThread { runCatching { refresh() }.onFailure { showStartupRecovery(it) } } }
+            memory.load()
+            continueRestriction()
+            refresh()
+            checkForUpdate()
+        } catch (failure: Exception) {
+            showStartupRecovery(failure)
+        }
     }
 
     override fun onPause() {
@@ -2329,7 +2371,7 @@ class MainActivity : Activity() {
         })
 
         voiceSpeedBar.removeAllViews()
-        val speedChoices = listOf(0.9f, 1.0f, 1.1f, 1.2f, 1.3f)
+        val speedChoices = listOf(0.9f, 1.0f, 1.1f, 1.2f, 1.3f, 1.4f, 1.5f)
         speedChoices.forEach { speed ->
             voiceSpeedBar.addView(segmentBtn(
                 String.format(Locale.US, "%.1fx", speed),
@@ -2396,7 +2438,7 @@ class MainActivity : Activity() {
         }
 
         pauseBar.removeAllViews()
-        val pauses = listOf(200, 400, 500, 600, 800, 1200, 1800, 2500)
+        val pauses = listOf(300, 350, 450, 600, 800, 1200, 1800, 2500)
         (pauses + prefs.pauseMs).distinct().sorted().forEach { ms ->
             pauseBar.addView(segmentBtn(getString(R.string.pause_seconds_fmt, ms / 1000f), prefs.pauseMs == ms) {
                 prefs.pauseMs = ms

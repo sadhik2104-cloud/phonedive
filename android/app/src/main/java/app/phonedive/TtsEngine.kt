@@ -4,6 +4,8 @@ import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
+import android.media.PlaybackParams
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -607,6 +609,15 @@ class TtsEngine(private val context: Context, private val prefs: Prefs) {
                 written += count
             }
             if (!isCurrent(token)) return false
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                runCatching {
+                    track.playbackParams = PlaybackParams()
+                        .setSpeed(VoiceSpeedPolicy.normalize(prefs.voiceSpeed))
+                        .setPitch(1.0f)
+                }.onFailure {
+                    L.w(TAG, "PCM playback speed control unavailable: ${it.message}")
+                }
+            }
             track.play()
             val totalFrames = length / 2L
             val expectedMs = (totalFrames * 1000L / sampleRate).coerceAtLeast(1L)
