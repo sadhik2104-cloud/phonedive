@@ -27,7 +27,17 @@ object L {
         val line = "${time.format(Date())} $level PhoneDive : $msg\n"
         io.execute {
             runCatching {
-                if (f.length() > 2_000_000) f.writeText("")
+                if (f.length() > 5_000_000) {
+                    val dir = f.parentFile
+                    val third = File(dir, "phonedive.log.3")
+                    val second = File(dir, "phonedive.log.2")
+                    val first = File(dir, "phonedive.log.1")
+                    runCatching { if (third.exists()) third.delete() }
+                    runCatching { if (second.exists()) second.renameTo(third) }
+                    runCatching { if (first.exists()) first.renameTo(second) }
+                    runCatching { f.renameTo(first) }
+                    f.writeText("")
+                }
                 f.appendText(line)
             }
         }
