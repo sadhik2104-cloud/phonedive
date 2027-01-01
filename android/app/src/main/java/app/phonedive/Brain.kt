@@ -370,7 +370,7 @@ class GroqPlanner(private val key: String, private val model: String) : Planner 
             .put("stream", true)
             .put("max_completion_tokens", 1200)
             .put("reasoning_effort", "low")
-            .put("reasoning_format", "hidden")
+            .put("include_reasoning", false)
             .put("messages", JSONArray()
                 .put(JSONObject().put("role", "system").put("content", turn.system))
                 .put(JSONObject().put("role", "user").put("content", userText)))
