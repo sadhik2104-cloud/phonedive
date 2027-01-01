@@ -100,10 +100,12 @@ object JARVISIntegrations {
             val entityId = selected.optString("entity_id")
             val domain = entityId.substringBefore('.')
             val previous = selected.optString("state")
-            val service = when (command.action) {
+            val effectiveAction = if (command.action == "toggle") {
+                if (previous == "off") "on" else "off"
+            } else command.action
+            val service = when (effectiveAction) {
                 "on" -> "turn_on"
                 "off" -> "turn_off"
-                "toggle" -> "toggle"
                 else -> error("Unsupported action")
             }
             val body = JSONObject().put("entity_id", entityId).toString().toRequestBody(jsonType)
@@ -118,16 +120,16 @@ object JARVISIntegrations {
                     val (verifyCode, verifyBody) = execute(haRequest(base + "/api/states/" + entityId, token).get().build())
                     if (verifyCode in 200..299) {
                         val state = JSONObject(verifyBody).optString("state")
-                        verified = when (command.action) {
+                        verified = when (effectiveAction) {
                             "on" -> state != "off" && state != "unavailable"
                             "off" -> state == "off"
-                            else -> state != previous
+                            else -> false
                         }
                     }
                 }
             }
             require(verified) { "Home Assistant accepted the request, but the final device state could not be verified." }
-            "Verified: " + entityId + " is " + if (command.action == "off") "off." else "on."
+            "Verified: " + entityId + " is " + effectiveAction + "."
         }.getOrElse { "Home Assistant control failed: " + (it.message ?: "unknown error") }
     }
 
