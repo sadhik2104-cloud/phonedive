@@ -242,6 +242,9 @@ class Voice(private val context: Context, private val prefs: Prefs, private val 
         putExtra(RecognizerIntent.EXTRA_LANGUAGE, primaryLang)
         putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
         putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+        // Match the selected sentence-end pause on Android recognizers as well as Gemini STT.
+        putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, prefs.pauseMs)
+        putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, prefs.pauseMs)
         putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, onDevice)
         putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.packageName)
         // Support code-switched speech, especially Tamil + English app and technology names.
