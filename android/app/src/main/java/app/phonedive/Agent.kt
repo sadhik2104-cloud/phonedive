@@ -267,8 +267,10 @@ class Agent(private val svc: AgentService) {
                                 "Home Assistant action cancelled; no device command was sent."
                             } else {
                                 try {
-                                    JARVISIntegrations.controlHomeAssistant(prefs, haCommand).also {
-                                        recordHomeAssistantOutcome(approvalId, haCommand, success = true)
+                                    JARVISIntegrations.controlHomeAssistant(prefs, haCommand).also { result ->
+                                        recordHomeAssistantOutcome(
+                                            approvalId, haCommand, success = result.startsWith("Verified:")
+                                        )
                                     }
                                 } catch (e: Exception) {
                                     recordHomeAssistantOutcome(approvalId, haCommand, success = false)
@@ -2924,6 +2926,9 @@ object Safety {
     /** Description shown to the user; message bodies and typed secrets are intentionally omitted. */
     fun describeAction(cmd: Cmd, obs: Observation): String {
         val app = obs.app.ifBlank { obs.pkg.ifBlank { "current app" } }
+        if (obs.sensitiveSystemDialog) {
+            return "Approve the system permission currently shown in $app?"
+        }
         val target = cmd.ref?.let { obs.element(it)?.label }?.takeIf { it.isNotBlank() }
         return when (cmd.verb) {
             "call" -> "Place a phone call to ${cmd.text.orEmpty()}?"
