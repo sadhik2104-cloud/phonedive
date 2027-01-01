@@ -49,7 +49,10 @@ class Executor(private val svc: AgentService) {
     fun isPasswordInput(type: Int, vararg fieldCues: CharSequence?): Boolean =
         EditorSecurity.isSensitiveInputType(type, *fieldCues)
 
-    suspend fun run(cmd: Cmd, obs: Observation, allowSensitive: Boolean = false): Outcome = when (cmd.verb) {
+    suspend fun run(cmd: Cmd, obs: Observation, allowSensitive: Boolean = false): Outcome {
+        val authorization = svc.agent.authorizeExecutorAction(cmd, obs)
+        if (!authorization.approved) return Outcome(false, authorization.message)
+        val outcome = when (cmd.verb) {
         "tap", "long", "double" -> pointer(cmd, obs)
         "drag" -> drag(cmd, obs)
         "swipe" -> {
@@ -105,6 +108,9 @@ class Executor(private val svc: AgentService) {
             Outcome(true, "opened link")
         }.getOrElse { Outcome(false, "could not open the link") }
         else -> Outcome(false, "unknown command")
+        }
+        svc.agent.recordExecutorActionResult(authorization.auditId, cmd, obs, outcome, "action")
+        return outcome
     }
 
     /**
@@ -116,7 +122,14 @@ class Executor(private val svc: AgentService) {
      *
      * Returns null only when the command genuinely needs the current screen.
      */
-    suspend fun runFast(cmd: Cmd): Outcome? = when (cmd.verb) {
+    suspend fun runFast(cmd: Cmd): Outcome? {
+        val approvalObservation = if (Safety.requiresFastPreflight(cmd)) {
+            runCatching { svc.screen.tree(forceFresh = true) }.getOrNull()
+                ?: return Outcome(false, "Unable to validate the active screen. Nothing was executed.")
+        } else null
+        val authorization = approvalObservation?.let { svc.agent.authorizeExecutorAction(cmd, it) }
+        if (authorization != null && !authorization.approved) return Outcome(false, authorization.message)
+        val outcome = when (cmd.verb) {
         "back" -> global(AccessibilityService.GLOBAL_ACTION_BACK, "went back")
         "home" -> global(AccessibilityService.GLOBAL_ACTION_HOME, "went home")
         "recents" -> global(AccessibilityService.GLOBAL_ACTION_RECENTS, "opened recent apps")
@@ -157,6 +170,12 @@ class Executor(private val svc: AgentService) {
             if (digits.length >= 7) Teleport.whatsappNumber(svc, digits, cmd.word ?: "") else null
         }
         else -> null
+        }
+        if (outcome != null) {
+            val auditId = authorization?.auditId ?: java.util.UUID.randomUUID().toString()
+            svc.agent.recordExecutorActionResult(auditId, cmd, approvalObservation, outcome, "fast")
+        }
+        return outcome
     }
 
     /**
