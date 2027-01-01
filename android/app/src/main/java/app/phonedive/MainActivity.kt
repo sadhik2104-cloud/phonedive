@@ -2114,16 +2114,12 @@ class MainActivity : Activity() {
         voiceSpeedHint.text = getString(R.string.hint_voice_speed)
 
         micBar.removeAllViews()
-        listOf(
-            "smart" to getString(R.string.mic_smart),
-            "live" to getString(R.string.mic_live),
-        ).forEach { (id, label) ->
-            micBar.addView(segmentBtn(label, prefs.micMode == id) {
-                prefs.micMode = id
-                AgentService.instance?.applySettings()
-                refresh()
-            })
-        }
+        micBar.addView(segmentBtn(getString(R.string.mic_live), true) {
+            prefs.micMode = "live"
+            prefs.dictationModeEnabled = false
+            AgentService.instance?.applySettings()
+            refresh()
+        })
         micHint.text = getString(if (prefs.micMode == "live") R.string.mic_hint_live else R.string.mic_hint_smart)
 
         busyBar.removeAllViews()
