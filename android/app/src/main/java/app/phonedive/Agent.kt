@@ -253,27 +253,35 @@ class Agent(private val svc: AgentService) {
                 liveHomeAssistantExecuting = true
                 live.suppressCurrentTurnForLocalCommand()
                 live.setMicActive(false)
-                val result = try {
-                    if (prefs.homeAssistantUrl.isBlank() || prefs.homeAssistantToken.isNullOrBlank()) {
-                        "Home Assistant is not configured. Add its HTTPS URL and access token in JARVIS Settings > Integrations."
-                    } else {
-                        JARVISIntegrations.controlHomeAssistant(prefs, haCommand)
+                var speechScheduled = false
+                try {
+                    val result = try {
+                        if (prefs.homeAssistantUrl.isBlank() || prefs.homeAssistantToken.isNullOrBlank()) {
+                            "Home Assistant is not configured. Add its HTTPS URL and access token in JARVIS Settings > Integrations."
+                        } else {
+                            JARVISIntegrations.controlHomeAssistant(prefs, haCommand)
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        "Home Assistant control failed: " + (e.message ?: e.javaClass.simpleName)
                     }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    "Home Assistant control failed: " + (e.message ?: e.javaClass.simpleName)
-                }
-                conversation.record(ConversationTurn(text, "Home Assistant", result))
-                svc.overlay.agentText(result, 6500L)
-                if (prefs.speakReplies) {
-                    svc.voice.say(result, force = true) {
-                        if (liveClient === live && prefs.micMode != "type") live.setMicActive(true)
+                    conversation.record(ConversationTurn(text, "Home Assistant", result))
+                    svc.overlay.agentText(result, 6500L)
+                    if (prefs.speakReplies) {
+                        speechScheduled = true
+                        svc.voice.say(result, force = true) {
+                            if (liveClient === live && prefs.micMode != "type") live.setMicActive(true)
+                        }
+                    } else if (liveClient === live && prefs.micMode != "type") {
+                        live.setMicActive(true)
                     }
-                } else if (liveClient === live && prefs.micMode != "type") {
-                    live.setMicActive(true)
+                } finally {
+                    liveHomeAssistantExecuting = false
+                    if (!speechScheduled && liveClient === live && prefs.micMode != "type") {
+                        live.setMicActive(true)
+                    }
                 }
-                liveHomeAssistantExecuting = false
             }
             return
         } else if (!liveHomeAssistantExecuting) {
