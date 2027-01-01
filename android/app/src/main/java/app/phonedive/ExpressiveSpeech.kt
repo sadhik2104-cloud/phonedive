@@ -32,8 +32,9 @@ internal object ExpressiveSpeech {
             profile.prosodyDirective,
             profile.deliveryDirective,
             "preserve the selected speaker identity and accent consistently",
-            "natural human conversational delivery; no theatrical overacting",
-        ).joinToString("; ").take(720)
+            "natural human conversational delivery with subtle pitch movement, varied phrase rhythm and relaxed articulation; no theatrical overacting",
+            "vary cadence naturally across sentences; keep micro-pauses tied to meaning rather than a mechanical fixed rhythm",
+        ).joinToString("; ").take(780)
     }
 
     fun profile(
@@ -138,8 +139,9 @@ internal object ExpressiveSpeech {
         val deliveryDirective = when {
             urgent -> "steady breath support and crisp articulation; no laughter, no audible gasp, no vocal fry"
             empathetic -> "soft breath-led phrase starts; discreet quiet breaths only at long pauses; no laughter unless explicitly present in the words; avoid vocal fry"
-            explicitLaughter || positive -> "smiling voice with a brief restrained natural chuckle only where the wording invites it; discreet phrase-group breathing; occasional very subtle low-register phrase-end vocal fry"
-            else -> "natural discreet breaths between longer meaning groups, never noisy gasps; laughter only when explicitly invited by humorous wording; occasional very subtle low-register phrase-end vocal fry, never continuous"
+            explicitLaughter -> "a brief restrained natural chuckle only around the humorous phrase; smiling voice, discreet phrase-group breathing and at most a very subtle low-register phrase-end vocal fry"
+            positive -> "a warm smiling voice with bright but controlled emphasis; discreet phrase-group breathing; do not add a chuckle unless the wording is genuinely humorous"
+            else -> "natural discreet breaths only between longer meaning groups, never noisy gasps; laughter only when explicitly invited by humorous wording; occasional very subtle low-register phrase-end vocal fry, never continuous"
         }
         val emotionalInflection = when {
             urgent -> "firm controlled pitch and emphasis on critical words; steady volume"

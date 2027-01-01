@@ -12,6 +12,8 @@ class JarvisPersonaTest {
             assertTrue("$profile missing verifier mode", prompt.contains("VERIFIER"))
             assertTrue("$profile missing recovery mode", prompt.contains("RECOVERY ENGINEER"))
             assertTrue("$profile missing command safety contract", prompt.contains("command"))
+            assertTrue("$profile missing natural dialogue rules", prompt.contains("naturally attentive conversation partner"))
+            assertTrue("$profile missing non-repetitive acknowledgements", prompt.contains("do not stack phrases"))
         }
     }
 
