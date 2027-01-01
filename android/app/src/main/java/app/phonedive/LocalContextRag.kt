@@ -103,8 +103,8 @@ object DynamicPersonalityAdapter {
 
         return when {
             frustrated -> "Possible frustration cue in the latest wording (uncertain, do not label the user): acknowledge the specific issue briefly, stay calm and non-defensive, and give the next corrective action first. Do not repeat steps that already failed."
-            urgent -> "Possible urgency cue in the latest wording (uncertain): prioritise the immediate request, use concise language, and avoid optional explanation until the urgent step is handled."
-            confused -> "Possible confusion cue in the latest wording (uncertain): explain the next point in small, plain steps, define technical terms simply, and avoid sounding patronising."
+            urgent -> "Possible urgency cue in the latest wording (uncertain): prioritise the immediate next action, use concise language, and avoid optional explanation until the urgent step is handled."
+            confused -> "Possible confusion cue in the latest wording (uncertain): explain the next point in small ordered steps, use plain words, define technical terms simply, and avoid sounding patronising."
             concerned -> "Possible concern or sadness cue in the latest wording (uncertain): use gentle empathy and a steady, reassuring pace. Do not assume details or overstate what the user feels."
             positive -> "Possible positive or excited cue in the latest wording (uncertain): respond warmly and naturally without forced enthusiasm or excessive praise."
             else -> ""

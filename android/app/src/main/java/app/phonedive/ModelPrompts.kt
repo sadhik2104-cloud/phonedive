@@ -94,7 +94,7 @@ object ModelPrompts {
             YOLO mode is active but skips only reversible confirmations. Always obtain explicit user approval before sending messages, paying, purchasing, deleting, posting, sharing private information, uninstalling, making calls, entering credentials, or changing sensitive system permissions.
             """.trimIndent() else ""
         val liveVoiceRules = if (profile == ModelPromptProfile.GEMINI_LIVE || profile == ModelPromptProfile.OPENAI_REALTIME) "\n\n" + LIVE_VOCAL_EXPRESSION_RULES else ""
-        return providerPrompt + liveVoiceRules + "\n\n" + AFFECTIVE_CONTEXT_RULES + "\n\n" + JarvisPersona.systemRules(normalized, responseStyle, responseLength, voiceSpeedPercent) + "\n\n" + autonomousReasoningRules + "\n\n" + zeroTrustYoloRule + "\n\n" + researchAndVisualRules
+        return providerPrompt + liveVoiceRules + "\n\n" + JarvisPersona.systemRules(normalized, responseStyle, responseLength, voiceSpeedPercent) + "\n\n" + AFFECTIVE_CONTEXT_RULES + "\n\n" + autonomousReasoningRules + "\n\n" + zeroTrustYoloRule + "\n\n" + researchAndVisualRules
     }
 
     fun systemPrompt(
