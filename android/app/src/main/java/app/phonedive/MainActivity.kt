@@ -467,7 +467,20 @@ class MainActivity : Activity() {
         micBar = segmentedContainer()
         voiceCard.addView(micBar, lp(bottom = 6))
         micHint = mutedText("")
-        voiceCard.addView(micHint, lp(bottom = 14))
+        voiceCard.addView(micHint, lp(bottom = 6))
+        voiceCard.addView(
+            switchRow(
+                "Voice typing",
+                prefs.dictationModeEnabled,
+                "Types speech into the focused text field. It does not send messages."
+            ) { enabled ->
+                prefs.dictationModeEnabled = enabled
+                if (enabled) prefs.micMode = "live"
+                AgentService.instance?.applySettings()
+                refresh()
+            },
+            lp(bottom = 14)
+        )
         voiceCard.addView(rowLabel(getString(R.string.busy_label)), lp(bottom = 6))
         busyBar = segmentedContainer()
         voiceCard.addView(busyBar, lp(bottom = 6))
@@ -851,7 +864,7 @@ class MainActivity : Activity() {
             refresh()
             return
         }
-        val wantVoice = prefs.micMode != "type"
+        val wantVoice = (prefs.dictationModeEnabled || prefs.micMode != "type")
         val hasMic = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         if (wantVoice && !hasMic) {
             pendingStartAfterMicGrant = true
@@ -908,7 +921,7 @@ class MainActivity : Activity() {
             Toast.makeText(this, "Android Screen Cast is unavailable on this device.", Toast.LENGTH_LONG).show()
             return
         }
-        val voiceReady = prefs.micMode != "type" &&
+        val voiceReady = (prefs.dictationModeEnabled || prefs.micMode != "type") &&
             checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         if (!shareRequest.begin(
                 prefs.provider,
@@ -947,7 +960,7 @@ class MainActivity : Activity() {
                 Toast.makeText(this, R.string.share_cancelled, Toast.LENGTH_LONG).show()
                 return
             }
-            svc.attachScreenCast(data, request.voice && prefs.micMode != "type", request.text.orEmpty())
+            svc.attachScreenCast(data, request.voice && (prefs.dictationModeEnabled || prefs.micMode != "type"), request.text.orEmpty())
             moveTaskToBack(true)
             refresh()
         }
@@ -976,7 +989,7 @@ class MainActivity : Activity() {
             if (!granted) { refresh(); return }
             AgentService.instance?.let { svc ->
                 if (startBackground) startBackgroundVoiceSession(svc)
-                else launchSessionWithOptionalProjection(svc, prefs.micMode != "type")
+                else launchSessionWithOptionalProjection(svc, (prefs.dictationModeEnabled || prefs.micMode != "type"))
             }
         }
         if (requestCode == REQ_POST_NOTIFICATIONS) refresh()
@@ -1026,7 +1039,7 @@ class MainActivity : Activity() {
         val command = intent.getStringExtra(EXTRA_WAKE_COMMAND)?.takeIf { it.isNotBlank() } ?: return
         pendingRequest = command
         AgentService.instance?.let { svc ->
-            if (!svc.sessionOn) svc.startSession(listenNow = prefs.micMode != "type")
+            if (!svc.sessionOn) svc.startSession(listenNow = (prefs.dictationModeEnabled || prefs.micMode != "type"))
             deliverPending(svc)
         }
     }
@@ -1156,7 +1169,7 @@ class MainActivity : Activity() {
         add(SetupStep.ACCESS to access)
         if (repeatTap) add(SetupStep.TEST to false)
         add(SetupStep.AI to prefs.hasActiveCredentials)
-        if (prefs.micMode != "type") add(SetupStep.MIC to mic)
+        if ((prefs.dictationModeEnabled || prefs.micMode != "type")) add(SetupStep.MIC to mic)
     }
 
     private fun setupRequired(access: Boolean, mic: Boolean) = setupSteps(access, mic).any { !it.second }
