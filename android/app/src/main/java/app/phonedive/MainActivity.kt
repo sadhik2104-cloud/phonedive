@@ -1076,7 +1076,7 @@ class MainActivity : Activity() {
         val on = service?.sessionOn == true
         voiceFlowView.visibility = if (prefs.voiceFlowEnabled) View.VISIBLE else View.GONE
         voiceFlowView.setVoiceActivity(
-            isListening = on && service?.voice?.listening == true,
+            isListening = on && (service?.voiceSessionActive == true || service?.voice?.listening == true),
             isSpeaking = on && service?.voice?.tts?.speaking == true
         )
 
