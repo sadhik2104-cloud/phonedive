@@ -675,26 +675,24 @@ class AgentService : AccessibilityService(), Voice.Listener {
         }
         PhoneDiveVoiceInteractionService.instance?.pauseNovaListener()
         wakeAsrActive = false
-        wakeGreetingActive = true
+        // Skip the spoken "Sadhik Basha" wake greeting; it delayed the user's first command.
+        wakeGreetingActive = false
         voice.stop()
         overlay.state(AgentState.HEARING)
-        voice.say("Sadhik Basha", force = true) {
-            wakeGreetingActive = false
-            if (!sessionOn) return@say
-            if (command.isNotBlank()) {
-                if (agent.liveClient != null) {
-                    agent.sendFollowUp(command)
-                    agent.liveClient?.setMicActive(true)
-                } else {
-                    agent.onSpeech(command, final = true, nearField = true)
-                }
-            } else if (agent.liveClient != null) {
+        if (!sessionOn) return
+        if (command.isNotBlank()) {
+            if (agent.liveClient != null) {
+                agent.sendFollowUp(command)
                 agent.liveClient?.setMicActive(true)
-                overlay.state(AgentState.LISTENING)
             } else {
-                voice.start(oneShot = true)
-                overlay.state(AgentState.LISTENING)
+                agent.onSpeech(command, final = true, nearField = true)
             }
+        } else if (agent.liveClient != null) {
+            agent.liveClient?.setMicActive(true)
+            overlay.state(AgentState.LISTENING)
+        } else {
+            voice.start(oneShot = true)
+            overlay.state(AgentState.LISTENING)
         }
     }
 
