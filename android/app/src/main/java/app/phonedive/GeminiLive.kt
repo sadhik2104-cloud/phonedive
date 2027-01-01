@@ -113,6 +113,12 @@ class GeminiLiveClient(
     private val toolsRunning get() = tools.get()
     @Volatile private var lastActivityAt = 0L
     @Volatile private var lastKeepAliveAt = 0L
+    // Per-turn timing markers help isolate speech recognition, model generation and audio output latency.
+    @Volatile private var activeSpeechStartedAt = 0L
+    @Volatile private var firstInputTranscriptLogged = false
+    @Volatile private var firstOutputTextLogged = false
+    @Volatile private var firstModelAudioLogged = false
+    @Volatile private var firstAudioPlaybackLogged = false
 
     private val userTurn = StringBuilder()
     private val agentTurn = StringBuilder()
@@ -157,6 +163,11 @@ class GeminiLiveClient(
 
     override fun start() {
         closed = false
+        lastActivityAt = SystemClock.uptimeMillis()
+        // Pre-connect while the user is getting ready to speak, including Smart mode.
+        // Build the PCM output path at the same time so the first model audio packet can play immediately.
+        scope.launch { runCatching { initAudioOut() }.onFailure { L.w(TAG, "live: audio output warm-up failed: ${it.message}") } }
+        ensureConnected()
         if (!autoSleep && startMicOnStart) setMicActive(true)
     }
 
@@ -168,6 +179,8 @@ class GeminiLiveClient(
         micStreaming = active
         lastActivityAt = SystemClock.uptimeMillis()
         if (active) {
+            // Prewarm audio playback in parallel with WebSocket setup and microphone capture.
+            scope.launch { runCatching { initAudioOut() }.onFailure { L.w(TAG, "live: audio output warm-up failed: ${it.message}") } }
             svc.wake.stop() // The wake word must release the microphone first.
             svc.voice.stop() // Exactly one input engine owns the microphone at a time.
             userSpeaking = false
@@ -510,6 +523,11 @@ class GeminiLiveClient(
                 if (type == "ACTIVITY_START") {
                     userSpeaking = true
                     userSpeakingSince = now
+                    activeSpeechStartedAt = now
+                    firstInputTranscriptLogged = false
+                    firstOutputTextLogged = false
+                    firstModelAudioLogged = false
+                    firstAudioPlaybackLogged = false
                     // An answer to the confirm card is not a new request.
                     freshUtterance = confirmBox == null
                     if (toolsRunning > 0 && confirmBox == null) {
@@ -582,6 +600,11 @@ class GeminiLiveClient(
             }
             sc.optJSONObject("inputTranscription")?.optStringOrNull("text")?.takeIf { it.isNotEmpty() }?.let { piece ->
                 lastActivityAt = now
+                if (activeSpeechStartedAt == 0L) activeSpeechStartedAt = now
+                if (!firstInputTranscriptLogged) {
+                    firstInputTranscriptLogged = true
+                    L.i(TAG, "live: first input transcript after ${now - activeSpeechStartedAt} ms")
+                }
                 if (freshUtterance) {
                     freshUtterance = false
                     turnHadAudioOutput = false
@@ -611,6 +634,11 @@ class GeminiLiveClient(
                 }
             }
             sc.optJSONObject("outputTranscription")?.optStringOrNull("text")?.takeIf { it.isNotEmpty() }?.let { piece ->
+                if (!firstOutputTextLogged) {
+                    firstOutputTextLogged = true
+                    val elapsed = if (activeSpeechStartedAt > 0L) now - activeSpeechStartedAt else -1L
+                    L.i(TAG, "live: first reply text after ${elapsed} ms")
+                }
                 agentTurn.append(piece)
                 val text = agentTurn.toString().trim()
                 if (text.isNotEmpty() && !actionMode) onAgentTranscript(text)
@@ -622,6 +650,11 @@ class GeminiLiveClient(
                 for (i in 0 until parts.length()) {
                     val inline = parts.getJSONObject(i).optJSONObject("inlineData") ?: continue
                     if (inline.optString("mimeType").startsWith("audio/pcm")) {
+                        if (!firstModelAudioLogged) {
+                            firstModelAudioLogged = true
+                            val elapsed = if (activeSpeechStartedAt > 0L) now - activeSpeechStartedAt else -1L
+                            L.i(TAG, "live: first reply audio packet after ${elapsed} ms")
+                        }
                         val pcm = Base64.decode(inline.getString("data"), Base64.DEFAULT)
                         // A non-empty PCM packet can still be digital silence; only count audible energy.
                         if (pcm.isNotEmpty() && audioOutputLevel(pcm) > 0.005f) turnHadAudioOutput = true
@@ -1025,6 +1058,11 @@ class GeminiLiveClient(
                     }
                     if (delivered) {
                         turnHadAudioPlayback = true
+                        if (!firstAudioPlaybackLogged) {
+                            firstAudioPlaybackLogged = true
+                            val elapsed = if (activeSpeechStartedAt > 0L) SystemClock.uptimeMillis() - activeSpeechStartedAt else -1L
+                            L.i(TAG, "live: first reply audio played after ${elapsed} ms")
+                        }
                     } else {
                         L.w(TAG, "live: AudioTrack failed to accept an output PCM frame (${bytes.size} bytes)")
                     }
