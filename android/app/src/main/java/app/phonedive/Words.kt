@@ -22,9 +22,14 @@ object Words {
 
     private val yes = setOf("yes", "yeah", "yep", "yup", "ok", "okay", "sure", "do it", "go", "go ahead", "confirm",
         "approve", "install", "send", "send it", "اه", "ايوه", "ايوا", "نعم", "اكيد", "تمام", "ماشي", "يلا", "موافق",
-        "ابعث", "ابعت", "ارسل", "اوكي", "طبعا", "ثبت", "ثبتها", "نزل", "نزلها")
+        "ابعث", "ابعت", "ارسل", "اوكي", "طبعا", "ثبت", "ثبتها", "نزل", "نزلها",
+        "aama", "aamam", "ama", "seri", "sari", "seringa", "anupu", "anuppu", "anupidu",
+        "send pannu", "send pannidu", "send pannunga", "ஆமா", "ஆமாம்", "ஆம்", "சரி", "சரிங்க",
+        "அனுப்பு", "அனுப்பிடு", "அனுப்புங்க", "அனுப்பலாம்")
     private val no = setOf("no", "nope", "don't", "dont", "cancel", "stop", "abort", "skip", "nevermind", "never mind",
-        "لا", "لاء", "بلاش", "الغي", "الغاء", "كنسل", "الغيها", "كنسلها", "وقف", "اترك", "اتركها")
+        "لا", "لاء", "بلاش", "الغي", "الغاء", "كنسل", "الغيها", "كنسلها", "وقف", "اترك", "اتركها",
+        "illa", "illai", "vendam", "venam", "anupathe", "anupaathe", "cancel pannu", "cancel pannidu",
+        "இல்லை", "இல்ல", "வேண்டாம்", "வேணாம்", "அனுப்பாதே", "பண்ணாதே")
 
     /** true, false, or null when the reply is neither (e.g. a new question or instruction). */
     fun yesNo(text: String): Boolean? {
@@ -42,7 +47,10 @@ object Words {
         "yes please", "send", "send it", "delete", "delete it", "proceed",
         "نعم", "اه", "ايوه", "ايوا", "اكيد", "تمام", "ماشي", "موافق", "اوكي", "يلا",
         "نعم نعم", "اه اه", "ابعث", "ابعت", "ابعثها", "ابعتها", "ارسل", "ارسلها",
-        "احذف", "احذفها", "امسح", "امسحها", "حذف", "ارسال", "كمل"
+        "احذف", "احذفها", "امسح", "امسحها", "حذف", "ارسال", "كمل",
+        "aama", "aamam", "ama", "seri", "sari", "seringa", "anupu", "anuppu", "anupidu",
+        "send pannu", "send pannidu", "send pannunga", "ஆமா", "ஆமாம்", "ஆம்", "சரி", "சரிங்க",
+        "அனுப்பு", "அனுப்பிடு", "அனுப்புங்க", "அனுப்பலாம்"
     )
 
     /** Strict spoken confirmation for Live mode (negative always wins; accepts short natural confirmations like "اه احذفها" or "yes send it"). */
