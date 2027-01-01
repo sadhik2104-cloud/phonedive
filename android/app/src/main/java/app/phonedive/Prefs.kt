@@ -85,7 +85,7 @@ class Prefs(context: Context) {
         if (!sp.getBoolean("gemini4_live_migrated", false)) {
             sp.edit()
                 .putString("provider", "gemini_live")
-                .putString("gemini_live_model", "gemini-3.8-live")
+                .putString("gemini_live_model", GeminiLiveModels.DEFAULT_MODEL)
                 .putString("gemini_live_reasoning", "MINIMAL")
                 .putBoolean("quiet_after_actions", false)
                 .putBoolean("yolo_mode", false)
@@ -96,14 +96,22 @@ class Prefs(context: Context) {
                 .apply()
         }
 
-        // v1.9.38: move stale/preview Live model IDs to Google's currently documented GA audio model.
-        // Unknown custom IDs are preserved so an explicitly configured compatible endpoint is not overwritten.
-        if (!sp.getBoolean("gemini_live_model_v1938_migrated", false)) {
-            val savedLiveModel = sp.getString("gemini_live_model", null)
-            if (savedLiveModel == null || savedLiveModel == "gemini-4-live" || savedLiveModel == "gemini-live-1") {
-                sp.edit().putString("gemini_live_model", "gemini-3.8-live").apply()
-            }
-            sp.edit().putBoolean("gemini_live_model_v1938_migrated", true).apply()
+        // v1.9.43: restore the user's voice-first Gemini 4 experience.
+        // Older upgrades accidentally selected Gemini 3.8, forced a strict language lock, and could
+        // leave Voice typing / Type mode enabled, which bypasses the Gemini Live audio conversation.
+        if (!sp.getBoolean("voice_first_live_recovery_v1943", false)) {
+            sp.edit()
+                .putString("provider", "gemini_live")
+                .putString("gemini_live_model", GeminiLiveModels.DEFAULT_MODEL)
+                .putString("language_mode", VoiceLanguages.AUTO_CODE)
+                .putString("mic_mode", "live")
+                .putBoolean("live_dictation_enabled", false)
+                .putBoolean("voice_flow_enabled", true)
+                .putBoolean("quiet_after_actions", false)
+                .putString("tts_mode", "gemini_tts")
+                .putBoolean("speak_replies", true)
+                .putBoolean("voice_first_live_recovery_v1943", true)
+                .apply()
         }
 
         // v1.9.37: use the selected Gemini neural voice by default when a Gemini key is saved.
@@ -171,7 +179,9 @@ class Prefs(context: Context) {
 
     // ---- Models per provider ----
     var geminiLiveReasoning: String get() = str("gemini_live_reasoning", "MINIMAL"); set(v) = put("gemini_live_reasoning", v)
-    var geminiLiveModel: String get() = str("gemini_live_model", "gemini-3.8-live"); set(v) = put("gemini_live_model", v)
+    var geminiLiveModel: String
+        get() = GeminiLiveModels.normalize(str("gemini_live_model", GeminiLiveModels.DEFAULT_MODEL))
+        set(v) = put("gemini_live_model", GeminiLiveModels.normalize(v))
     var openaiRealtimeModel: String
         get() = when (val m = str("openai_realtime_model", "gpt-realtime-2.1")) {
             "", "gpt-realtime" -> "gpt-realtime-2.1"
