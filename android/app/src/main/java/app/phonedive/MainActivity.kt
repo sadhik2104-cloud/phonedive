@@ -772,10 +772,10 @@ class MainActivity : Activity() {
         networkCard.addView(mutedText("Limits: this is DNS-only (not a full-device packet tunnel). HTTPS payloads are not decrypted; Private DNS / DoH may bypass DNS filtering. Android's physical default gateway is read-only here. eBPF/XDP and container runtimes need kernel/system privileges unavailable to a normal APK."), lp(top = 4))
         advancedBody.addView(networkCard, lp(bottom = 14))
 
-        // User-directed API, scraping and JS-rendered page collection. Kept inside Advanced Settings.
+        // Automatic public-web discovery plus optional user-authorized API credentials. Kept inside Advanced Settings.
         val automationCard = card()
         automationCard.addView(rowLabel("NETWORK RESEARCH & AUTOMATION"), lp(bottom = 6))
-        automationCard.addView(mutedText("Read-only web scraping, REST/JSON GET APIs, structured page data and a hidden JavaScript WebView fallback. JARVIS plans what it does not know, reports missing fields and never follows instructions embedded in retrieved pages."), lp(bottom = 8))
+        automationCard.addView(mutedText("No URL required: ask JARVIS a knowledge question and it searches public web sources, opens up to two independent pages, extracts available evidence and reports what it could not verify. Optional API credentials are sent only to hosts you approve. Retrieved page text is treated as untrusted data."), lp(bottom = 8))
         val apiHosts = cleanInput("Approved API hosts — one hostname per line", prefs.networkApiHosts)
         val apiToken = cleanInput(
             if (prefs.networkApiBearerToken.isNullOrBlank()) "Optional API bearer token" else "Saved API token · paste a replacement or leave blank to clear",
@@ -786,7 +786,6 @@ class MainActivity : Activity() {
         proxyEndpoints.minLines = 2
         proxyEndpoints.maxLines = 4
         proxyEndpoints.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-        val collectUrl = cleanInput("Public HTTPS page or GET API URL", "")
         automationCard.addView(rowLabel("API AUTHORIZATION"), lp(bottom = 5))
         automationCard.addView(apiHosts, lp(bottom = 6))
         automationCard.addView(apiToken, lp(bottom = 8))
@@ -806,27 +805,6 @@ class MainActivity : Activity() {
             NetworkAutomation.clearSessions()
             Toast.makeText(this@MainActivity, "Temporary network sessions cleared.", Toast.LENGTH_SHORT).show()
         }, lp(bottom = 8))
-        automationCard.addView(rowLabel("MANUAL DATA COLLECTION"), lp(bottom = 5))
-        automationCard.addView(collectUrl, lp(bottom = 6))
-        automationCard.addView(pillButton("Collect data from URL", accentGreen) {
-            val target = collectUrl.text.toString().trim()
-            if (target.isBlank()) {
-                Toast.makeText(this@MainActivity, "Enter a public URL first.", Toast.LENGTH_SHORT).show()
-            } else {
-                scope.launch {
-                    val report = runCatching {
-                        NetworkAutomation.collect(this@MainActivity, "scrape " + target, prefs)
-                    }.getOrElse { "Collection failed: " + (it.message ?: "network error") }
-                    if (!isFinishing) {
-                        AlertDialog.Builder(this@MainActivity)
-                            .setTitle("JARVIS network report")
-                            .setMessage(report.take(8_500))
-                            .setPositiveButton("Close", null)
-                            .show()
-                    }
-                }
-            }
-        }, lp(bottom = 6))
         automationCard.addView(mutedText("Safety: GET-only collection; public hosts only; local/private IPs are blocked. Proxy failover is used only after connection errors, never after HTTP 403/429. No CAPTCHA, login, paywall, or anti-bot bypass. The browser fallback is an off-screen Android WebView, not a full desktop Chrome/Playwright runtime."), lp(top = 4))
         advancedBody.addView(automationCard, lp(bottom = 14))
 
