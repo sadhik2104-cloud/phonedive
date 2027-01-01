@@ -545,7 +545,9 @@ object AdaptiveThinking {
         "research", "compare", "analyse", "analyze", "troubleshoot", "debug", "configure",
         "set up", "setup", "migrate", "backup", "transfer", "book", "schedule", "organize",
         "plan", "design", "prepare", "create", "solve", "fix", "repair", "diagnose", "workflow",
-        "automation", "automate", "build", "develop", "complete the whole", "end to end", "step by step"
+        "automation", "automate", "build", "develop", "complete the whole", "end to end", "step by step",
+        "explain", "why", "how does", "how do", "derive", "prove", "proof", "root cause",
+        "in detail", "deep dive", "architecture", "evaluate", "reasoning"
     )
     private val multiStepPattern = Regex(
         "(?i)\\b(and then|then|after that|afterwards|before that|once .*|step by step)\\b|அப்புறம்|அதுக்கப்புறம்|பிறகு|பின்னர்|முடிச்சிட்டு|பண்ணிட்டு"
