@@ -134,7 +134,7 @@ internal object ExpressiveSpeech {
             "curiosity" to curiosity,
             "playfulness" to playfulness,
             "softness" to softness,
-        ).joinToString(", ") { (name, value) -> "$name=\${String.format(Locale.US, "%.2f", value)}" }
+        ).joinToString(", ") { (name, value) -> "$name=${String.format(Locale.US, "%.2f", value)}" }
 
         return Profile(
             emotion = emotion,
