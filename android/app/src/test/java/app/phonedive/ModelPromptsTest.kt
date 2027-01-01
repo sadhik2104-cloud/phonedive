@@ -75,6 +75,19 @@ class ModelPromptsTest {
     }
 
     @Test
+    fun autoLanguagePreservesNaturalTamilEnglishCodeSwitching() {
+        val prompt = ModelPrompts.systemPrompt(
+            ModelPromptProfile.GEMINI_LIVE,
+            languageMode = "auto",
+            quietAfterActions = false,
+        )
+        assertTrue(prompt.contains("same natural conversational Tamil-English mix"))
+        assertTrue(prompt.contains("Do not impose Tamil-only or English-only replies"))
+        assertTrue(prompt.contains("When the user speaks English, reply naturally in English"))
+        assertFalse(prompt.contains("LANGUAGE LOCK (STRICT TAMIL"))
+    }
+
+    @Test
     fun liveVoicePromptsIncludeContextualAudioExpressionsButTurnBasedPromptsDoNot() {
         val requiredCues = listOf("soft inhale", "chuckle", "genuine laugh", "curiosity", "empathy", "relief")
         for (profile in listOf(ModelPromptProfile.GEMINI_LIVE, ModelPromptProfile.OPENAI_REALTIME)) {
