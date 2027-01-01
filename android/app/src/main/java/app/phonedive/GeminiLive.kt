@@ -68,6 +68,8 @@ class GeminiLiveClient(
     private val onTurnRecorded: (ConversationTurn) -> Unit,
     /** Called with a complete side-question spoken while a phone tool is still running. */
     private val onUserTurnEnded: (String) -> Unit = {},
+    /** Defer initial microphone capture until the local activation acknowledgement completes. */
+    private val startMicOnStart: Boolean = true,
 ) : LiveSession {
     private val recorder = LiveTurnRecorder()
     private fun recordTurn() { recorder.turn(lastObservedTree?.app.orEmpty())?.let(onTurnRecorded) }
@@ -155,7 +157,7 @@ class GeminiLiveClient(
 
     override fun start() {
         closed = false
-        if (!autoSleep) setMicActive(true)
+        if (!autoSleep && startMicOnStart) setMicActive(true)
     }
 
     /** Opens or closes the microphone. [hold] keeps it open until [releaseHold] (push-to-talk). */
