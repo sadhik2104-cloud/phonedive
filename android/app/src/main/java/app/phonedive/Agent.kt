@@ -959,6 +959,14 @@ class Agent(private val svc: AgentService) {
                 }
             } else null
             var firstTokenAt = 0L
+            val useThinking = AdaptiveThinking.shouldThink(
+                mode = prefs.thinkingMode,
+                turnNumber = 1,
+                stuckCount = 0,
+                elementCount = 10,
+                lastLog = null,
+                taskContext = question,
+            )
             try {
                 svc.overlay.state(AgentState.THINKING)
                 svc.overlay.detail("Preparing a direct answer…")
@@ -989,7 +997,7 @@ class Agent(private val svc: AgentService) {
                             system,
                             userText,
                             null,
-                            thinking = false
+                            thinking = useThinking
                         )
                     ) { chunk ->
                         if (firstTokenAt == 0L) {
