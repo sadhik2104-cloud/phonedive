@@ -1043,11 +1043,14 @@ class GeminiLiveClient(
                     if (bytes.isEmpty()) {
                         MainActivity.endSpatialRealTurn()
                         val fallback = playbackFallbacks.poll().orEmpty()
-                        if (fallback.isNotBlank() && !turnHadAudioPlayback) {
-                            L.w(TAG, "live: PCM was not played by AudioTrack; using local TTS fallback")
+                        // AudioTrack.write() accepting bytes does not prove the PCM contains audible speech.
+                        // If the Live stream is silent (or the device rejects playback), speak its text locally.
+                        if (fallback.isNotBlank() && (!turnHadAudioOutput || !turnHadAudioPlayback)) {
+                            L.w(TAG, "live: no audible PCM playback confirmed; using local TTS fallback")
                             svc.voice.sayLocal(fallback)
                         }
                         turnHadAudioPlayback = false
+                        turnHadAudioOutput = false
                         continue
                     }
                     setOutputSpeaking(true)
