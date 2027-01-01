@@ -491,6 +491,10 @@
     <string name="about_chatgpt">Step-by-step tasks with your ChatGPT plan.</string>
     <string name="about_gemini_flash">Fast automatic step-by-step tasks with Gemini Helium. Google Free Tier availability and quotas depend on your project; prompts may be used to improve Google products.</string>
     <string name="about_deepseek">Fast, low-cost step-by-step tasks.</string>
+    <string name="about_groq">Fast text reasoning using Groq. Does not replace Gemini Live voice or camera vision.</string>
+    <string name="hint_groq_key">Groq API key</string>
+    <string name="hint_groq_model">Groq model ID (openai/gpt-oss-120b)</string>
+    <string name="err_add_groq_key">Add a Groq API key in Settings to use this provider.</string>
     <string name="about_openrouter">Hundreds of models with one key.</string>
     <string name="about_claude">Runs through the Claude bridge on your computer.</string>
     <string name="sheet_use">Use %1$s</string>
