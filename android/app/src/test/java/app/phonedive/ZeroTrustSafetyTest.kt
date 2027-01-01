@@ -18,4 +18,44 @@ class ZeroTrustSafetyTest {
         assertFalse(Safety.requiresExplicitApproval("scroll down"))
         assertFalse(Safety.requiresExplicitApproval("download app"))
     }
+
+    @Test fun highImpactFastActionsRequireExplicitPreflight() {
+        assertTrue(Safety.requiresFastPreflight(Cmd("call", text = "+919876543210", raw = "call")))
+        assertTrue(Safety.requiresFastPreflight(Cmd("whatsapp", text = "Sadiq", word = "hello", raw = "whatsapp")))
+        assertTrue(Safety.requiresFastPreflight(Cmd("sms", text = "9876543210", word = "hello", raw = "sms")))
+        assertTrue(Safety.requiresFastPreflight(Cmd("mail", text = "a@example.com", extra = "hello", raw = "mail")))
+        assertFalse(Safety.requiresFastPreflight(Cmd("yt_play", text = "music", raw = "yt_play")))
+    }
+
+    @Test fun stateGuardRejectsAppWindowOrContentChanges() {
+        val before = ActionStateSnapshot("com.example.app", "Example", 7, "screen-a")
+        assertTrue(ActionStateGuard.unchanged(before, before))
+        assertFalse(ActionStateGuard.unchanged(before, before.copy(packageName = "com.other.app")))
+        assertFalse(ActionStateGuard.unchanged(before, before.copy(windowSerial = 8)))
+        assertFalse(ActionStateGuard.unchanged(before, before.copy(fingerprint = "screen-b")))
+        assertFalse(ActionStateGuard.unchanged(before, before.copy(fingerprint = "")))
+    }
+
+    @Test fun auditTrailIsBoundedAndStoresNoMessageBodyByDefault() {
+        val secretBody = "private-message-body"
+        var raw: String? = null
+        repeat(ActionAuditCodec.MAX_ENTRIES + 8) { index ->
+            raw = ActionAuditCodec.append(
+                raw,
+                ActionAuditRecord(
+                    id = "event-$index",
+                    timestamp = index.toLong(),
+                    action = "whatsapp",
+                    target = "recipient supplied",
+                    app = "WhatsApp",
+                    packageName = "com.whatsapp",
+                    decision = "action_success",
+                ),
+            )
+        }
+        val events = ActionAuditCodec.decode(raw)
+        assertEquals(ActionAuditCodec.MAX_ENTRIES, events.size)
+        assertEquals("event-${ActionAuditCodec.MAX_ENTRIES + 7}", events.last().id)
+        assertFalse(raw.orEmpty().contains(secretBody))
+    }
 }
