@@ -319,8 +319,14 @@ class TtsEngine(private val context: Context, private val prefs: Prefs) {
     private fun requestGeminiPcm(text: String, key: String, voiceName: String): ByteArray? {
         val model = prefs.geminiTtsModel
         val url = "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$key"
+        val speechPrompt = ExpressiveSpeech.instruction(
+            text = text,
+            responseStyle = prefs.responseStyle,
+            adaptive = prefs.affectiveAdaptationEnabled,
+            voiceSpeed = prefs.voiceSpeed,
+        )
         val body = JSONObject()
-            .put("contents", JSONArray().put(JSONObject().put("parts", JSONArray().put(JSONObject().put("text", "Read the exact text naturally and conversationally. Pronounce every word clearly with smooth connected speech, natural rhythm, gentle intonation and short pauses at punctuation. Do not add, omit, translate or paraphrase any words. Text: $text")))))
+            .put("contents", JSONArray().put(JSONObject().put("parts", JSONArray().put(JSONObject().put("text", speechPrompt)))))
             .put("generationConfig", JSONObject()
                 .put("responseModalities", JSONArray().put("AUDIO"))
                 .put("speechConfig", JSONObject()
