@@ -432,7 +432,7 @@ class GeminiLiveClient(
                     .put("required", JSONArray().put("source"))))
         ))
 
-        val silenceMs = svc.prefs.pauseMs.coerceIn(250, 1200)
+        val silenceMs = svc.prefs.pauseMs.coerceIn(200, 1200)
         val vad = JSONObject()
             .put("disabled", false)
             .put("endOfSpeechSensitivity", "END_SENSITIVITY_HIGH")
