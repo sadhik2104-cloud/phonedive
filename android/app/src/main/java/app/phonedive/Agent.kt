@@ -236,6 +236,53 @@ class Agent(private val svc: AgentService) {
     private fun onLiveUserTranscript(text: String) {
         if (Words.hasArabic(text)) userArabic = true
         svc.overlay.userText(text)
+
+        // Route supported Home Assistant commands from the active Gemini Live transcript too.
+        val haCommand = HomeAssistantVoiceCommand.parse(text)
+        if (haCommand != null) {
+            val key = haCommand.action + ":" + haCommand.target.lowercase(Locale.ROOT)
+            if (key == liveHomeAssistantHandled) return
+            if (key == liveHomeAssistantCandidate && liveHomeAssistantJob?.isActive == true) return
+            liveHomeAssistantCandidate = key
+            liveHomeAssistantJob?.cancel()
+            liveHomeAssistantJob = scope.launch {
+                delay(180L)
+                if (liveHomeAssistantCandidate != key || liveHomeAssistantHandled == key) return@launch
+                liveHomeAssistantHandled = key
+                val live = liveClient ?: return@launch
+                liveHomeAssistantExecuting = true
+                live.suppressCurrentTurnForLocalCommand()
+                live.setMicActive(false)
+                val result = try {
+                    if (prefs.homeAssistantUrl.isBlank() || prefs.homeAssistantToken.isNullOrBlank()) {
+                        "Home Assistant is not configured. Add its HTTPS URL and access token in JARVIS Settings > Integrations."
+                    } else {
+                        JARVISIntegrations.controlHomeAssistant(prefs, haCommand)
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    "Home Assistant control failed: " + (e.message ?: e.javaClass.simpleName)
+                }
+                conversation.record(ConversationTurn(text, "Home Assistant", result))
+                svc.overlay.agentText(result, 6500L)
+                if (prefs.speakReplies) {
+                    svc.voice.say(result, force = true) {
+                        if (liveClient === live && prefs.micMode != "type") live.setMicActive(true)
+                    }
+                } else if (liveClient === live && prefs.micMode != "type") {
+                    live.setMicActive(true)
+                }
+                liveHomeAssistantExecuting = false
+            }
+            return
+        } else if (!liveHomeAssistantExecuting) {
+            liveHomeAssistantCandidate = null
+            liveHomeAssistantHandled = null
+            liveHomeAssistantJob?.cancel()
+            liveHomeAssistantJob = null
+        }
+
         val youtubeForeground = svc.rootInActiveWindow?.packageName?.toString() == "com.google.android.youtube"
         val youtubeControl = YouTubeMediaCommand.parse(text, youtubeForeground)
         if (youtubeControl != null) {
@@ -353,6 +400,9 @@ class Agent(private val svc: AgentService) {
     }
 
     fun stopLive() {
+        liveHomeAssistantJob?.cancel()
+        liveHomeAssistantJob = null
+        liveHomeAssistantExecuting = false
         liveSpotifyJob?.cancel()
         liveSpotifyJob = null
         liveSpotifyExecuting = false
@@ -2049,6 +2099,10 @@ class Agent(private val svc: AgentService) {
     private var liveYouTubeCandidate: String? = null
     private var liveYouTubeHandledQuery: String? = null
     @Volatile private var liveYouTubeExecuting = false
+    private var liveHomeAssistantJob: Job? = null
+    private var liveHomeAssistantCandidate: String? = null
+    private var liveHomeAssistantHandled: String? = null
+    @Volatile private var liveHomeAssistantExecuting = false
 
     /** Shows every task update; throttles only speech so progress remains visible in silent mode. */
     private fun sayTaskProgress(tamil: String, english: String, announceNow: Boolean = false) {
