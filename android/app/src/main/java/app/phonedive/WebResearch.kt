@@ -53,7 +53,7 @@ object WebResearch {
         """(?i)\b(latest|recent|current|today|yesterday|last night|this morning|tonight|now|this week|this month|breaking|newest|updated|news|headline|release|version|price|rate|weather|forecast|election|president|prime minister|chief executive|ceo|regulation|rule|new law|law changed|law passed|law in force|legal update|amendment|stock|share price|score|result|schedule|event|trend|trending|what happened|who won)\b|இன்றைய|நேற்று|நேற்றிரவு|சமீபத்திய|தற்போதைய|இப்போதைய|இப்போது|செய்தி|விலை|வானிலை"""
     )
     private val explicitSearchTerms = Regex(
-        """(?i)\b(search (?:the )?(?:web|internet|online)|search for|internet search|web search|google (?:it|search)|look it up|look up|browse (?:the )?internet|check (?:the )?web|check online|find sources|source links)\b|இணையத்தில் தேடு|இணையத்துல தேடு|வெப்ல தேடு|வெப்பில் தேடு|ஆன்லைனில் தேடு|internet la search pannu|web la search pannu|net la search pannu|google la search pannu"""
+        """(?i)\b(search (?:the )?(?:web|internet|online)|search for|google (?:it|search)|look it up|look up|browse (?:the )?internet|check (?:the )?web|check online|find sources|source links|(?:do|perform|run) (?:a )?(?:web|internet) search)\b|இணையத்தில் தேடு|இணையத்துல தேடு|வெப்ல தேடு|வெப்பில் தேடு|ஆன்லைனில் தேடு|internet la search pannu|web la search pannu|net la search pannu|google la search pannu"""
     )
     private val questionStarts = Regex(
         """(?i)^(what|who|when|where|why|how|is|are|was|were|which|can|could|should|will|tell me|explain|compare|என்ன|யார்|எப்போது|எங்கே|ஏன்|எப்படி|எவ்வளவு|எது)\b"""
