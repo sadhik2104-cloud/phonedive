@@ -16,6 +16,9 @@ class WebResearchTest {
         assertTrue(WebResearch.shouldSearch("Search the web for Android 16 release notes"))
         assertTrue(WebResearch.shouldSearch("search for Gemini 4 updates"))
         assertTrue(WebResearch.shouldSearch("internet la search pannu Gemini updates"))
+        assertTrue(WebResearch.isExplicitSearchRequest("Search the web for Gemini updates"))
+        assertTrue(WebResearch.isExplicitSearchRequest("internet la search pannu Gemini updates"))
+        assertFalse(WebResearch.isExplicitSearchRequest("What is web search?"))
     }
 
     @Test

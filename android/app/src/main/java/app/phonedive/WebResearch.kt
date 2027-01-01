@@ -97,6 +97,9 @@ object WebResearch {
         return cleaned.takeIf { it.isNotBlank() } ?: trimmed
     }
 
+    fun isExplicitSearchRequest(query: String): Boolean =
+        explicitSearchTerms.containsMatchIn(query)
+
     fun isNewsQuery(query: String): Boolean {
         val q = Words.norm(query)
         return Regex("""(?i)\b(news|headlines|breaking|latest updates|recent updates|current affairs)\b|செய்தி|தலைப்புச் செய்திகள்""")

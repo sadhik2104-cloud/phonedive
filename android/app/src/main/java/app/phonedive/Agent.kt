@@ -981,7 +981,10 @@ class Agent(private val svc: AgentService) {
         }
         // Read-only questions bypass the phone-control planner and stream natural-language
         // answers directly. This avoids waiting for a complete executable-command batch.
-        if (isLikelyAnswerOnlyQuestion(trimmed) && !Prompt.visual(trimmed)) {
+        if ((isLikelyAnswerOnlyQuestion(trimmed) || WebResearch.isExplicitSearchRequest(trimmed)) &&
+            !Prompt.visual(trimmed)
+        ) {
+            // "Search the web for X" is a read-only research request, not a phone UI action.
             startDirectAnswer(trimmed)
             return
         }
