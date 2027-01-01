@@ -504,6 +504,10 @@ class TtsEngine(private val context: Context, private val prefs: Prefs) {
             runCatching { if (track.playState == AudioTrack.PLAYSTATE_PLAYING) track.stop(); track.release() }
         }
     }
+
+    companion object {
+        private const val TAG = "PhoneDiveTts"
+    }
 }
 
 internal object SpeechTextChunks {
