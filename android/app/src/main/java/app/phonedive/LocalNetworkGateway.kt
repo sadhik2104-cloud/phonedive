@@ -38,13 +38,8 @@ class LocalGatewayVpnService : VpnService() {
     private fun startTunnel() {
         if (active) return
         try {
-            ensureNotificationChannel()
-            val notification = buildNotification()
-            if (Build.VERSION.SDK_INT >= 34) {
-                startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SYSTEM_EXEMPTED)
-            } else {
-                startForeground(NOTIFICATION_ID, notification)
-            }
+            // Establish the user-authorized VPN first. On Android 14+, systemExempted
+            // foreground eligibility includes apps that are already active VPN apps.
             val descriptor = Builder()
                 .setSession("SADHIK JARVIS DNS Firewall")
                 .setMtu(1500)
@@ -55,15 +50,22 @@ class LocalGatewayVpnService : VpnService() {
                 .establish() ?: error("Android did not create the local VPN interface.")
             tunnel = descriptor
             active = true
+            ensureNotificationChannel()
+            val notification = buildNotification()
+            if (Build.VERSION.SDK_INT >= 34) {
+                startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SYSTEM_EXEMPTED)
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
             LocalGatewayState.reset()
             worker = Thread({ processPackets(descriptor) }, "JARVIS-DNS-Firewall").apply {
                 isDaemon = true
                 start()
             }
         } catch (error: Exception) {
+            stopTunnel()
             LocalGatewayState.lastError = error.message ?: "VPN start failed"
             LocalGatewayState.running = false
-            stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
         }
     }
