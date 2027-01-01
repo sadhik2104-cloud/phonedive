@@ -144,10 +144,15 @@ class Prefs(context: Context) {
     private fun put(name: String, value: Long) = sp.edit().putLong(name, value).apply()
 
     // ---- Active AI Provider ----
-    // "skydive" | "gemini_live" | "openai_realtime" | "openrouter" | "chatgpt" | "deepseek" | "gemini_flash" | "claude" | "freemodel"
+    // "skydive" | "gemini_live" | "openai_realtime" | "openrouter" | "chatgpt" | "deepseek" | "gemini_flash" | "claude"
     var provider: String
-        get() = sp.getString("provider", null) ?: "gemini_flash"
-        set(v) = put("provider", v)
+        get() {
+            val stored = sp.getString("provider", null) ?: return "gemini_flash"
+            val normalized = Assistants.normalizeProviderId(stored)
+            if (normalized != stored) sp.edit().putString("provider", normalized).apply()
+            return normalized
+        }
+        set(v) = put("provider", Assistants.normalizeProviderId(v))
 
     /** Encrypted-at-rest checkpoint used to safely resume an interrupted autonomous task. */
     var autonomousTaskSnapshot: String?
@@ -174,8 +179,15 @@ class Prefs(context: Context) {
 
     /** Automatic backup failover for turn-based providers: "auto" | "off" | provider id. */
     var backupProvider: String
-        get() = str("backup_provider", "off")
-        set(v) = put("backup_provider", v)
+        get() {
+            val stored = str("backup_provider", "off")
+            if (stored == "freemodel") {
+                put("backup_provider", "off")
+                return "off"
+            }
+            return stored
+        }
+        set(v) = put("backup_provider", if (v == "freemodel") "off" else v)
 
     // ---- Models per provider ----
     var geminiLiveReasoning: String get() = str("gemini_live_reasoning", "MINIMAL"); set(v) = put("gemini_live_reasoning", v)
@@ -359,7 +371,6 @@ class Prefs(context: Context) {
             "openrouter" -> !openrouterKey.isNullOrBlank()
             "chatgpt" -> chatGptSignedIn
             "deepseek" -> !deepseekKey.isNullOrBlank()
-            "freemodel" -> !freeModelKey.isNullOrBlank()
             "claude" -> bridgeUrl.isNotBlank()
             else -> true
         }
@@ -371,7 +382,6 @@ class Prefs(context: Context) {
         "openrouter" -> !openrouterKey.isNullOrBlank()
         "chatgpt" -> chatGptSignedIn
         "deepseek" -> !deepseekKey.isNullOrBlank()
-        "freemodel" -> !freeModelKey.isNullOrBlank()
         "claude" -> bridgeUrl.isNotBlank()
         else -> false
     }

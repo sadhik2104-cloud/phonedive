@@ -1507,7 +1507,6 @@ class Agent(private val svc: AgentService) {
         "openrouter" -> prefs.openrouterKey?.let { OpenRouterPlanner(it, prefs.openrouterModel) }
         "chatgpt" -> if (prefs.chatGptSignedIn) ChatGptPlanner(chatGptAuth, prefs.chatGptModel, prefs.chatGptEffectiveEffort(prefs.chatGptModel)) else null
         "deepseek" -> prefs.deepseekKey?.let { DeepSeekPlanner(it, prefs.deepseekModel) }
-        "freemodel" -> prefs.freeModelKey?.let { FreeModelPlanner(it, prefs.freeModelModel) }
         "gemini_flash", "gemini_live" -> prefs.geminiKey?.let { GeminiFlashPlanner(it, prefs.geminiFlashModel) }
         "claude" -> prefs.bridgeUrl.takeIf { it.isNotBlank() }?.let { BridgePlanner(it, prefs.claudeModel, prefs.claudeEffort) }
         else -> null
@@ -1528,7 +1527,7 @@ class Agent(private val svc: AgentService) {
         val bp = prefs.backupProvider
         if (bp != "off") {
             if (bp == "auto") {
-                val order = listOf("openrouter", "freemodel", "gemini_flash", "deepseek", "chatgpt")
+                val order = listOf("openrouter", "gemini_flash", "deepseek", "chatgpt")
                 for (cand in order) {
                     if (cand == prefs.provider) continue
                     makeSinglePlanner(cand)?.let { backups += it }
@@ -1552,7 +1551,6 @@ class Agent(private val svc: AgentService) {
         prefs.geminiKey?.hashCode(), prefs.geminiFlashModel,
         prefs.openrouterKey?.hashCode(), prefs.openrouterModel, prefs.openrouterBackupModel,
         prefs.deepseekKey?.hashCode(), prefs.deepseekModel,
-        prefs.freeModelKey?.hashCode(), prefs.freeModelModel,
         prefs.chatGptSignedIn, prefs.chatGptModel, prefs.chatGptEffectiveEffort(prefs.chatGptModel),
         prefs.claudeModel, prefs.claudeEffort, prefs.bridgeUrl
     ).joinToString("|")

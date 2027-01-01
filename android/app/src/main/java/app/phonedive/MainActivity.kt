@@ -1781,7 +1781,6 @@ class MainActivity : Activity() {
             Triple("openrouter", "OpenRouter", getString(if (prefs.openrouterKey != null) R.string.provider_tag_ready else R.string.provider_tag_100_models)),
             Triple("chatgpt", "ChatGPT", getString(if (prefs.chatGptSignedIn) R.string.provider_tag_connected else R.string.provider_tag_your_plan)),
             Triple("deepseek", "DeepSeek Flash", getString(if (prefs.deepseekKey != null) R.string.provider_tag_ready else R.string.provider_tag_api_key)),
-            Triple("freemodel", "FreeModel", if (prefs.freeModelKey != null) "Connected · free tier" else "1M free tokens / month"),
             Triple("gemini_flash", "Gemini 3.8 Flash", getString(R.string.provider_tag_free_api)),
             Triple("claude", "Claude", getString(R.string.provider_tag_local_bridge)),
         )
@@ -1985,35 +1984,6 @@ class MainActivity : Activity() {
                     }
                 })
                 if (prefs.provider == "gemini_flash") addThinkingPicker()
-            }
-            "freemodel" -> {
-                providerConfig.addView(mutedText("FreeModel API · OpenAI-compatible. Free plan: 1M tokens per 30 days across six models. One-time Telegram verification is required before creating an API key. Usage and model availability are controlled by FreeModel."), lp(bottom = 10))
-                val savedKey = prefs.freeModelKey
-                val hint = if (!savedKey.isNullOrBlank()) "Saved key •••• ${savedKey.takeLast(4)}" else "Paste FreeModel API key (fm_…)"
-                val keyField = cleanInput(hint, "", secret = true)
-                val modelField = cleanInput("Model ID", prefs.freeModelModel)
-                providerConfig.addView(keyField, lp(bottom = 6))
-                providerConfig.addView(modelField, lp(bottom = 6))
-                providerConfig.addView(keySaveRow(keyField, getString(R.string.btn_save)) {
-                    keyField.text.toString().trim().takeIf { it.isNotEmpty() }?.let {
-                        prefs.freeModelKey = it
-                        prefs.freeModelModel = modelField.text.toString().trim().ifEmpty { "deepseek-v4.1-flash-1017" }
-                        keyField.setText("")
-                        AgentService.instance?.applySettings()
-                        Toast.makeText(this, "FreeModel key saved securely", Toast.LENGTH_SHORT).show()
-                        renderProviders()
-                    }
-                }, lp(bottom = 6))
-                val link = TextView(this).apply {
-                    text = "Create free API key · FreeModel dashboard"
-                    textSize = 12.5f
-                    setTypeface(typeface, Typeface.BOLD)
-                    setTextColor(accentBlueDeep)
-                    setPadding(0, dp(6f), 0, dp(6f))
-                    setOnClickListener { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://freemodel.in/dashboard"))) }
-                }
-                providerConfig.addView(link)
-                addThinkingPicker()
             }
             "deepseek" -> {
                 val key = cleanInput(getString(if (prefs.deepseekKey != null) R.string.hint_key_saved_update else R.string.hint_deepseek_key), "", secret = true)
