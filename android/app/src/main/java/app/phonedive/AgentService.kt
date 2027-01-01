@@ -499,7 +499,7 @@ class AgentService : AccessibilityService(), Voice.Listener {
                 (prefs.provider == "gemini_live" && !prefs.geminiKey.isNullOrBlank()) ||
                 (prefs.provider == "openai_realtime" && !prefs.openaiKey.isNullOrBlank())
             )) {
-            if (agent.startLiveIfSelected()) {
+            if (agent.startLiveIfSelected(startMicOnStart = !speakActivationCue)) {
                 if (prefs.micMode == "wake") runAfterActivationCue { armWakeIfEnabled() }
                 else if (listenNow) runAfterActivationCue { agent.liveClient?.setMicActive(true) }
                 return
