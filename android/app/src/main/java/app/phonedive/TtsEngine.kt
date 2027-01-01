@@ -56,7 +56,6 @@ class TtsEngine(private val context: Context, private val prefs: Prefs) {
         val fallbackText: String? = null,
     )
 
-    init { initSystemTts() }
 
     fun initSystemTts() {
         val pkg = prefs.ttsEnginePkg.trim()
@@ -155,12 +154,42 @@ class TtsEngine(private val context: Context, private val prefs: Prefs) {
             after?.invoke()
             return
         }
+        if (prefs.provider == "gemini_live") {
+            if (prefs.ttsMode == "off" || prefs.geminiKey.isNullOrBlank()) {
+                main.post { after?.invoke() }
+            } else {
+                speakGeminiOnly(text, after)
+            }
+            return
+        }
         main.post {
             stop()
             val token = generation.incrementAndGet()
             speaking = true
             onDone = after
             speakSystem(text, token)
+        }
+    }
+
+    /** Gemini Live sessions must never fall back to the phone's offline/system voice. */
+    private fun speakGeminiOnly(text: String, after: (() -> Unit)? = null) {
+        if (text.isBlank() || prefs.geminiKey.isNullOrBlank()) {
+            main.post { after?.invoke() }
+            return
+        }
+        main.post {
+            stop()
+            val token = generation.incrementAndGet()
+            speaking = true
+            onDone = after
+            playJob = scope.launch {
+                val outcome = speakGemini(text, token, prefs.geminiVoice)
+                if (!isCurrent(token)) return@launch
+                if (!outcome.completed) {
+                    L.w(TAG, "Gemini neural speech unavailable; offline voice fallback is disabled for Gemini Live")
+                }
+                finish(token)
+            }
         }
     }
 
@@ -174,19 +203,28 @@ class TtsEngine(private val context: Context, private val prefs: Prefs) {
         val token = generation.incrementAndGet()
         speaking = true
         onDone = after
-        val useGemini = (mode == "gemini_tts" || (force && prefs.geminiKey != null)) &&
-            !prefs.geminiKey.isNullOrBlank()
+        val geminiLive = prefs.provider == "gemini_live"
+        val useGemini = !prefs.geminiKey.isNullOrBlank() &&
+            (geminiLive || mode == "gemini_tts" || force)
         if (useGemini) {
             playJob = scope.launch {
                 val outcome = speakGemini(text, token, prefs.geminiVoice)
                 if (!isCurrent(token)) return@launch
                 val fallback = outcome.fallbackText
                 if (fallback != null) {
-                    main.post { if (isCurrent(token)) speakSystem(fallback, token) }
+                    if (geminiLive) {
+                        L.w(TAG, "Gemini speech failed; offline Android TTS fallback is disabled for Gemini Live")
+                        finish(token)
+                    } else {
+                        main.post { if (isCurrent(token)) speakSystem(fallback, token) }
+                    }
                 } else if (outcome.completed) {
                     finish(token)
                 }
             }
+        } else if (geminiLive) {
+            // No Gemini key means no cloud voice; never silently switch to an offline speaker.
+            main.post { if (isCurrent(token)) finish(token) }
         } else {
             main.post { if (isCurrent(token)) speakSystem(text, token) }
         }
