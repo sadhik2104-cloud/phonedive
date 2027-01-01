@@ -88,16 +88,24 @@ class ModelPromptsTest {
     }
 
     @Test
-    fun liveVoicePromptsIncludeContextualAudioExpressionsButTurnBasedPromptsDoNot() {
-        val requiredCues = listOf("soft inhale", "chuckle", "genuine laugh", "curiosity", "empathy", "relief")
+    fun liveVoicePromptsUseExpressiveProsodyAndEmotionalToneWithoutAddedEffects() {
+        val requiredCues = listOf(
+            "Expressive Prosody & Emotional Voice Synthesis",
+            "natural phrase rhythm",
+            "varied pitch",
+            "warm for positive news",
+            "curious for exploration",
+            "firm and clear for urgent warnings",
+            "Contextual Affective Awareness",
+        )
+        val forbiddenEffects = listOf("soft inhale", "chuckle", "genuine laugh", "vocal fry")
         for (profile in listOf(ModelPromptProfile.GEMINI_LIVE, ModelPromptProfile.OPENAI_REALTIME)) {
             val prompt = ModelPrompts.systemPrompt(profile, languageMode = "en", quietAfterActions = true)
             for (cue in requiredCues) assertTrue("$profile missing voice cue: $cue", prompt.contains(cue, ignoreCase = true))
-            assertTrue(prompt.contains("visible transcript text"))
-            assertTrue(prompt.contains("silent phone actions"))
+            for (effect in forbiddenEffects) assertFalse("$profile contains unwanted voice effect: $effect", prompt.contains(effect, ignoreCase = true))
         }
         val standard = ModelPrompts.systemPrompt(ModelPromptProfile.CHATGPT, languageMode = "en")
-        assertFalse(standard.contains("Natural Human-Like Live Voice"))
+        assertFalse(standard.contains("Expressive Prosody & Emotional Voice Synthesis"))
     }
 
     @Test
