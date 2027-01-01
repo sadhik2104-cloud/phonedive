@@ -42,14 +42,19 @@ internal object ExpressiveSpeech {
     ): Profile {
         val lower = text.lowercase(Locale.ROOT)
         val urgent = containsAny(lower, "warning", "danger", "critical", "urgent", "error", "stop now",
-            "கவனம்", "ஆபத்து", "அவசரம்", "எச்சரிக்கை")
+            "seekiram", "udane", "கவனம்", "ஆபத்து", "அவசரம்", "எச்சரிக்கை", "உடனே")
+        val empathetic = containsAny(lower, "that sounds difficult", "i'm sorry that", "im sorry that",
+            "that's hard", "thats hard", "kashtam", "kavalai", "வருத்தம்", "கஷ்டம்", "கவலை")
         val reassuring = containsAny(lower, "sorry", "i understand", "don't worry", "do not worry",
-            "i can help", "it's okay", "கவலைப்படாதே", "பரவாயில்லை", "புரிகிறது", "உதவுகிறேன்")
+            "i can help", "it's okay", "kavalaipadathe", "paravalla", "puriyuthu",
+            "கவலைப்படாதே", "பரவாயில்லை", "புரிகிறது", "உதவுகிறேன்")
         val positive = containsAny(lower, "great", "success", "completed", "excellent", "congratulations",
-            "well done", "நன்று", "வெற்றி", "முடிந்தது", "வாழ்த்துகள்")
+            "well done", "super", "semma", "nalla irukku", "mass", "success aaiduchu",
+            "நன்று", "வெற்றி", "முடிந்தது", "வாழ்த்துகள்")
         val question = lower.trimEnd().endsWith("?") || lower.trimEnd().endsWith("？")
         val emotion = when {
             urgent -> "serious and alert"
+            empathetic -> "gentle and empathetic"
             reassuring -> "calm, reassuring and warm"
             positive -> "positive and warmly confident"
             question -> "curious and attentive"
@@ -71,6 +76,11 @@ internal object ExpressiveSpeech {
                     valence = 0.42f; arousal = 0.72f; warmth = 0.48f
                     confidence = 0.86f; urgency = 0.90f; curiosity = 0.10f
                     playfulness = 0.02f; softness = 0.12f
+                }
+                empathetic -> {
+                    valence = 0.46f; arousal = 0.18f; warmth = 0.94f
+                    confidence = 0.68f; urgency = 0.02f; curiosity = 0.16f
+                    playfulness = 0.00f; softness = 0.94f
                 }
                 reassuring -> {
                     valence = 0.62f; arousal = 0.20f; warmth = 0.96f
@@ -132,6 +142,7 @@ internal object ExpressiveSpeech {
 
         val affectiveDescriptor = buildList {
             if (valence >= 0.78f) add("positive and upbeat")
+            if (valence <= 0.48f && warmth >= 0.90f) add("gentle and empathetic")
             if (warmth >= 0.82f) add("warm and supportive")
             if (confidence >= 0.80f) add("confident and assured")
             if (urgency >= 0.50f) add("alert and urgent")

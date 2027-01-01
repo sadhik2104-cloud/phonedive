@@ -37,6 +37,14 @@ object ModelPrompts {
     - During silent phone actions, confirmations, or quiet mode, produce no filler, laughter, breathing sounds, or other audio unless a spoken clarification/confirmation is required.
 """.trimIndent()
 
+    internal val AFFECTIVE_CONTEXT_RULES = """
+        # Contextual Affective Awareness
+        - Use the latest words, relevant conversation context and clearly available live-audio prosody as temporary conversational cues, not facts about the user's inner state.
+        - Adapt response wording and delivery to the moment: calm and practical for frustration, simple and patient for confusion, concise for urgency, warm for positive news, and gentle for difficult news.
+        - Never announce an emotion label unless the user asks. Do not diagnose, stereotype, over-personalise, or infer a lasting trait from one utterance.
+        - The user's explicit request and corrections always outrank inferred tone. Do not let emotion analysis delay a phone action, safety check or urgent answer.
+    """.trimIndent()
+
     fun systemPrompt(
         profile: ModelPromptProfile,
         languageMode: String = VoiceLanguages.DEFAULT_CODE,
@@ -86,7 +94,7 @@ object ModelPrompts {
             YOLO mode is active but skips only reversible confirmations. Always obtain explicit user approval before sending messages, paying, purchasing, deleting, posting, sharing private information, uninstalling, making calls, entering credentials, or changing sensitive system permissions.
             """.trimIndent() else ""
         val liveVoiceRules = if (profile == ModelPromptProfile.GEMINI_LIVE || profile == ModelPromptProfile.OPENAI_REALTIME) "\n\n" + LIVE_VOCAL_EXPRESSION_RULES else ""
-        return providerPrompt + liveVoiceRules + "\n\n" + JarvisPersona.systemRules(normalized, responseStyle, responseLength, voiceSpeedPercent) + "\n\n" + autonomousReasoningRules + "\n\n" + zeroTrustYoloRule + "\n\n" + researchAndVisualRules
+        return providerPrompt + liveVoiceRules + "\n\n" + AFFECTIVE_CONTEXT_RULES + "\n\n" + JarvisPersona.systemRules(normalized, responseStyle, responseLength, voiceSpeedPercent) + "\n\n" + autonomousReasoningRules + "\n\n" + zeroTrustYoloRule + "\n\n" + researchAndVisualRules
     }
 
     fun systemPrompt(

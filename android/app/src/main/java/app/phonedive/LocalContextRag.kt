@@ -68,20 +68,45 @@ object LocalContextRag {
  * It does not infer mental-health status, diagnose the user, or analyse voice/biometrics.
  */
 object DynamicPersonalityAdapter {
+    /**
+     * Uses only the current wording as a tentative conversational cue. This is not a diagnosis,
+     * a persistent user label, or a claim that the assistant knows the user's internal state.
+     */
     fun guidance(text: String, enabled: Boolean): String {
         if (!enabled) return ""
-        val q = text.lowercase()
+        val q = Words.norm(text)
         val frustrated = listOf(
-            "not working", "still not", "again", "black screen", "wrong", "doesn't work",
-            "does not work", "failed", "problem", "stuck", "quickly fix", "seekiram", "seri pannu"
+            "not working", "still not", "again", "black screen", "wrong", "doesnt work",
+            "does not work", "failed", "problem", "stuck", "quickly fix", "seekiram fix",
+            "work aagala", "panna maatuthu", "panna maattuthu", "pesave maatuthu",
+            "open aagala", "app open aagala", "thappu", "sari illa", "romba slow",
+            "வேலை செய்யவில்லை", "பேசவில்லை", "முடியவில்லை", "தவறு", "சரியில்லை",
         ).any(q::contains)
-        val confused = listOf("i don't understand", "dont understand", "explain simply", "confused", "puriyala", "eppadi", "how does").any(q::contains)
-        val urgent = listOf("urgent", "emergency", "right now", "immediately", "fast", "quick", "seekiram", "ippo").any(q::contains)
+        val urgent = listOf(
+            "urgent", "emergency", "right now", "immediately", "asap", "quickly",
+            "seekiram", "udane", "அவசரம்", "உடனே", "விரைவாக",
+        ).any(q::contains)
+        val confused = listOf(
+            "i dont understand", "i don't understand", "dont understand", "explain simply",
+            "confused", "puriyala", "puriyavillai", "theriyala", "eppadi", "epdi",
+            "how does", "எனக்கு புரியல", "புரியவில்லை", "எப்படி",
+        ).any(q::contains)
+        val concerned = listOf(
+            "worried", "scared", "sad", "nervous", "tension", "kavalai", "bayama",
+            "kashtam", "கவலை", "பயம்", "வருத்தம்", "கஷ்டம்",
+        ).any(q::contains)
+        val positive = listOf(
+            "great", "success", "completed", "excellent", "congratulations", "well done",
+            "super", "semma", "nalla irukku", "nandri", "thanks", "வெற்றி", "முடிந்தது",
+            "நன்று", "வாழ்த்துகள்", "நன்றி",
+        ).any(q::contains)
 
         return when {
-            frustrated -> "Interaction adaptation: use a calm, non-defensive tone. Briefly acknowledge the concrete issue, give the next corrective action first, and avoid repeating failed steps."
-            urgent -> "Interaction adaptation: prioritise the immediate next action, use concise wording, and defer optional background detail."
-            confused -> "Interaction adaptation: explain in small ordered steps, define technical terms simply, and check the key assumption without sounding patronising."
+            frustrated -> "Possible frustration cue in the latest wording (uncertain, do not label the user): acknowledge the specific issue briefly, stay calm and non-defensive, and give the next corrective action first. Do not repeat steps that already failed."
+            urgent -> "Possible urgency cue in the latest wording (uncertain): prioritise the immediate request, use concise language, and avoid optional explanation until the urgent step is handled."
+            confused -> "Possible confusion cue in the latest wording (uncertain): explain the next point in small, plain steps, define technical terms simply, and avoid sounding patronising."
+            concerned -> "Possible concern or sadness cue in the latest wording (uncertain): use gentle empathy and a steady, reassuring pace. Do not assume details or overstate what the user feels."
+            positive -> "Possible positive or excited cue in the latest wording (uncertain): respond warmly and naturally without forced enthusiasm or excessive praise."
             else -> ""
         }
     }

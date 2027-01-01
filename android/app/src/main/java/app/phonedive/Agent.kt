@@ -1396,19 +1396,8 @@ class Agent(private val svc: AgentService) {
         )
     }
 
-    private fun isLikelyAnswerOnlyQuestion(raw: String): Boolean {
-        val text = Words.norm(raw)
-        if (text.isBlank()) return false
-        // Keep short greetings and acknowledgements out of the screen/action planner.
-        if (Regex("^(hi|hello|hey|vanakkam|வணக்கம்|thanks|thank you|nandri|நன்றி|good morning|good evening|good night)[.!?]*$").containsMatchIn(text)) return true
-        // A question requesting a device action is not an answer-only question.
-        val action = Regex("^(?:(?:can you|could you|would you|please|how to)\\s+)?(open|launch|play|pause|stop|send|message|type|tap|click|search|find|install|download|set|create|delete|call|navigate|افتح|شغل|وقف|ابعت|ارسل|اكتب|ابحث)\\b")
-        if (action.containsMatchIn(text)) return false
-        return Regex("^(what|who|why|how|when|where|is|are|am|can|could|do|does|did|will|would|should|have|has|explain|define|tell me|compare|enna|eppadi|epdi|yen|yaar|eppo|evlo|என்ன|யார்|ஏன்|எப்படி|எதற்கு|விளக்கு|சொல்லு)\\b")
-            .containsMatchIn(text) ||
-            Regex("^(?:can you|could you|please)\\s+(?:explain|tell me|describe|define|compare|summarize)\\b")
-                .containsMatchIn(text)
-    }
+    private fun isLikelyAnswerOnlyQuestion(raw: String): Boolean =
+        ConversationalNlp.isAnswerOnlyQuestion(raw)
 
     private fun pauseActiveTask() {
         val active = current
