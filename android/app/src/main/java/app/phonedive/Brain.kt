@@ -353,3 +353,49 @@ class BridgePlanner(private val base: String, private val model: String, private
         }
     }
 }
+
+
+/**
+ * Groq Chat Completions planner. Fast text reasoning only; Gemini Live remains the voice-first default.
+ */
+class GroqPlanner(private val key: String, private val model: String) : Planner {
+    override val name = "groq:" + model
+
+    override suspend fun stream(turn: Turn, onText: (String) -> Unit) {
+        val userText = if (turn.image != null) {
+            turn.text + "\n[An image was attached, but this Groq model is text-only. Do not infer visual details from it.]"
+        } else turn.text
+        val body = JSONObject()
+            .put("model", model)
+            .put("stream", true)
+            .put("max_completion_tokens", 1200)
+            .put("reasoning_effort", "low")
+            .put("reasoning_format", "hidden")
+            .put("messages", JSONArray()
+                .put(JSONObject().put("role", "system").put("content", turn.system))
+                .put(JSONObject().put("role", "user").put("content", userText)))
+            .toString()
+        val req = Request.Builder()
+            .url("https://api.groq.com/openai/v1/chat/completions")
+            .header("Authorization", "Bearer " + key)
+            .header("Accept", "text/event-stream")
+            .post(body.toRequestBody(JSON_MEDIA))
+            .build()
+        executeCancellable(Http.cloud.newCall(req)) { res ->
+            if (!res.isSuccessful) {
+                val err = res.body?.string()?.take(300).orEmpty()
+                throw PlannerError("Groq HTTP " + res.code + " " + err)
+            }
+            val reader = res.body?.charStream()?.buffered() ?: return@executeCancellable
+            while (true) {
+                coroutineContext.ensureActive()
+                val line = reader.readLine() ?: break
+                if (!line.startsWith("data:")) continue
+                val data = line.substring(5).trim()
+                if (data == "[DONE]") break
+                val delta = extractChatDeltaContent(data)
+                if (!delta.isNullOrEmpty()) onText(delta)
+            }
+        }
+    }
+}
