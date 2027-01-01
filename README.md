@@ -134,3 +134,16 @@ phonedive/
 See [SADHIK JARVIS capability matrix](docs/sadhik-jarvis-capability-matrix.md) for current implementation boundaries, required Android permissions and integrations that still need separate development.
 
 See [NOTICE.md](NOTICE.md) for attributions and bundled open-source models.
+
+
+## Optional integrations (v1.9.47)
+
+- **Voice:** STT/TTS stay on the existing Android/Gemini Live voice stack. Gemini Live remains the voice-first default.
+- **Groq:** optional fast, text-only reasoning planner; default model `openai/gpt-oss-120b`. It does not replace Gemini Live or camera vision.
+- **Home Assistant:** reversible voice `turn on`, `turn off` and `toggle` actions for uniquely matched light, switch, fan, climate or input_boolean entities. Requires an HTTPS base URL and long-lived access token.
+- **Notifications:** opt-in Pushbullet, Pushover, HTTPS webhook and Twilio SMS destinations. Twilio messages may incur charges.
+- **LAN backup:** sends a single AES-GCM encrypted memory snapshot to a user-managed HTTPS receiver. API keys and raw voice transcripts are excluded. Restore works only on the same phone while its Android Keystore key remains available.
+- **Central logging:** opt-in minimal Graylog GELF HTTP task-status events; local log files rotate at 5 MB and retain three prior files.
+- **FCM:** not enabled because Firebase setup requires the owner's project-specific `google-services.json`. Pushbullet/Pushover/webhooks work without it.
+
+All configured external endpoints must use HTTPS. Keep credentials private and use a least-privilege Home Assistant token.
