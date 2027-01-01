@@ -1288,12 +1288,12 @@ class Executor(private val svc: AgentService) {
                 it.editable && "disabled" !in it.flags
             } ?: return Outcome(false, "Verified the $appName chat, but its message box was not uniquely identified. Nothing was typed.")
         }
-        val typed = type(Cmd("type", ref = compose.id, text = message, raw = "type draft #\${compose.id}"), chatObs)
+        val typed = type(Cmd("type", ref = compose.id, text = message, raw = "type draft #${compose.id}"), chatObs)
         if (!typed.ok) {
-            return Outcome(false, "Verified the $appName chat with \"\${contactRow.label}\", but the draft could not be typed: \${typed.note}")
+            return Outcome(false, "Verified the $appName chat with \"${contactRow.label}\", but the draft could not be typed: ${typed.note}")
         }
         if (!approved) {
-            return Outcome(true, "Verified the $appName chat with \"\${contactRow.label}\" and prepared the message. It was not sent.")
+            return Outcome(true, "Verified the $appName chat with \"${contactRow.label}\" and prepared the message. It was not sent.")
         }
         val recipientVerified: (Observation) -> Boolean = { fresh ->
             fresh.pkg == expectedPackage && fresh.elements.any { el ->
@@ -1405,12 +1405,12 @@ class Executor(private val svc: AgentService) {
         if (!svc.apps.launch(component)) return Outcome(false, "could not open \"$name\"")
         // Verify the target app really became foreground; startActivity can be silently blocked by Android BAL.
         val until = SystemClock.uptimeMillis() + if (thenTapLabel.isNullOrBlank()) 2600L else 3400L
-        while (svc.rootInActiveWindow?.packageName?.toString() != component.packageName &&
+        while (svc.frontApp() != component.packageName &&
             SystemClock.uptimeMillis() < until
         ) {
             delay(60)
         }
-        if (svc.rootInActiveWindow?.packageName?.toString() != component.packageName) {
+        if (svc.frontApp() != component.packageName) {
             val accessHint = if (!svc.apps.hasBackgroundLaunchAccess()) {
                 "Enable 'Display over other apps' for SADHIK JARVIS in Advanced Settings, then allow it in Android Settings. This permits voice app launches while JARVIS is minimized."
             } else {
@@ -1551,7 +1551,7 @@ class Executor(private val svc: AgentService) {
         val c2 = svc.apps.find(secondApp) ?: return Outcome(false, "could not find \"$secondApp\"")
         if (!svc.apps.launch(c1)) return Outcome(false, "could not open \"$firstApp\"")
         val until = SystemClock.uptimeMillis() + 2200
-        while (svc.rootInActiveWindow?.packageName?.toString() != c1.packageName && SystemClock.uptimeMillis() < until) {
+        while (svc.frontApp() != c1.packageName && SystemClock.uptimeMillis() < until) {
             delay(50)
         }
         delay(220)
