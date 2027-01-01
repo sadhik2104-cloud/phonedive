@@ -92,7 +92,7 @@ class Executor(private val svc: AgentService) {
         "spotify" -> spotifyPlay(cmd.text ?: "")
         "playstore" -> Teleport.playStoreSearch(svc, cmd.text ?: "")
         "websearch" -> Teleport.webSearch(svc, cmd.text ?: "")
-        "whatsapp" -> whatsapp(cmd.text ?: "", cmd.word ?: "")
+        "whatsapp" -> whatsapp(cmd.text ?: "", cmd.word ?: "", approved = authorization.allowSensitive)
         "sms" -> Teleport.smsDraft(svc, cmd.text ?: "", cmd.word ?: "")
         "mail" -> Teleport.emailDraft(svc, cmd.text ?: "", cmd.word ?: "", cmd.extra ?: "")
         "call" -> Teleport.dialNumber(svc, cmd.text ?: "")
@@ -167,7 +167,7 @@ class Executor(private val svc: AgentService) {
         "whatsapp" -> {
             val target = cmd.text ?: ""
             val digits = target.filter { it.isDigit() }
-            if (digits.length >= 7) Teleport.whatsappNumber(svc, digits, cmd.word ?: "") else null
+            if (digits.length >= 7) whatsapp(target, cmd.word ?: "", approved = authorization?.allowSensitive == true) else null
         }
         else -> null
         }
@@ -1177,11 +1177,34 @@ class Executor(private val svc: AgentService) {
         return Outcome(false, "timed out waiting ${timeoutMs}ms for \"$target\"")
     }
 
-    /** Opens only an exact, re-verified messaging contact. Message content is left as a draft. */
-    private suspend fun whatsapp(target: String, message: String): Outcome {
+    /** Sends a WhatsApp message only after the shared voice-confirmation gate approves it. */
+    private suspend fun whatsapp(target: String, message: String, approved: Boolean): Outcome {
         val digits = target.filter { it.isDigit() }
-        if (digits.length >= 7) return Teleport.whatsappNumber(svc, digits, message)
-        return verifiedMessagingChat("WhatsApp", setOf("com.whatsapp", "com.whatsapp.w4b"), target, message)
+        if (digits.length >= 7) {
+            val opened = Teleport.whatsappNumber(svc, digits, message)
+            if (!opened.ok || message.isBlank()) return opened
+            if (!approved) return Outcome(true, "Opened the WhatsApp draft. It was not sent because voice approval was not granted.")
+            val supported = setOf("com.whatsapp", "com.whatsapp.w4b")
+            val until = SystemClock.uptimeMillis() + 4500L
+            while (svc.frontApp() !in supported && SystemClock.uptimeMillis() < until) delay(75)
+            val chat = svc.screen.tree(forceFresh = true)
+            if (chat.pkg !in supported) {
+                return Outcome(true, "WhatsApp did not open a verifiable chat. The prepared message was not sent.")
+            }
+            val suffix = digits.takeLast(7)
+            val recipientVerified: (Observation) -> Boolean = { screen ->
+                screen.pkg == chat.pkg && screen.elements.any { el ->
+                    !el.editable && el.label.filter { it.isDigit() }.contains(suffix)
+                }
+            }
+            if (!recipientVerified(chat)) {
+                return Outcome(true, "I could not verify that the WhatsApp chat belongs to $target. The draft was left unsent.")
+            }
+            return sendWhatsAppDraft(chat.pkg, message, recipientVerified)
+        }
+        return verifiedMessagingChat(
+            "WhatsApp", setOf("com.whatsapp", "com.whatsapp.w4b"), target, message, approved
+        )
     }
 
     private suspend fun verifiedMessagingChat(
@@ -1189,6 +1212,7 @@ class Executor(private val svc: AgentService) {
         supportedPackages: Set<String>,
         target: String,
         message: String,
+        approved: Boolean,
     ): Outcome {
         if (target.isBlank()) return Outcome(false, "a contact name or phone number is required")
         val component = svc.apps.find(appName)
@@ -1264,12 +1288,81 @@ class Executor(private val svc: AgentService) {
                 it.editable && "disabled" !in it.flags
             } ?: return Outcome(false, "Verified the $appName chat, but its message box was not uniquely identified. Nothing was typed.")
         }
-        val typed = type(Cmd("type", ref = compose.id, text = message, raw = "type draft #${compose.id}"), chatObs)
-        return if (typed.ok) {
-            Outcome(true, "verified the $appName chat with \"${contactRow.label}\" and typed the message as a draft. It was not sent.")
-        } else {
-            Outcome(false, "Verified the $appName chat with \"${contactRow.label}\", but the draft could not be typed: ${typed.note}")
+        val typed = type(Cmd("type", ref = compose.id, text = message, raw = "type draft #\${compose.id}"), chatObs)
+        if (!typed.ok) {
+            return Outcome(false, "Verified the $appName chat with \"\${contactRow.label}\", but the draft could not be typed: \${typed.note}")
         }
+        if (!approved) {
+            return Outcome(true, "Verified the $appName chat with \"\${contactRow.label}\" and prepared the message. It was not sent.")
+        }
+        val recipientVerified: (Observation) -> Boolean = { fresh ->
+            fresh.pkg == expectedPackage && fresh.elements.any { el ->
+                !el.editable && isExactContactHeader(el.label, target)
+            }
+        }
+        return sendWhatsAppDraft(expectedPackage, message, recipientVerified)
+    }
+
+    /**
+     * Re-checks the recipient and exact draft, then activates one uniquely identified WhatsApp Send control.
+     * A single tap is attempted only after an explicit spoken approval; uncertain results are never retried.
+     */
+    private suspend fun sendWhatsAppDraft(
+        expectedPackage: String,
+        message: String,
+        recipientVerified: (Observation) -> Boolean,
+    ): Outcome {
+        val body = message.trim()
+        if (body.isEmpty()) return Outcome(true, "No message text was supplied; nothing was sent.")
+        val before = svc.screen.tree(forceFresh = true)
+        if (before.pkg != expectedPackage || !recipientVerified(before)) {
+            return Outcome(true, "The WhatsApp recipient changed before sending. The message was left unsent.")
+        }
+        fun isComposer(el: Element): Boolean =
+            el.editable && (Words.norm(el.label).contains("message") ||
+                el.viewId.contains("message", true) || el.viewId.contains("chat_message_edit_text", true))
+        val composer = before.elements.filter(::isComposer).singleOrNull()
+            ?: before.elements.filter { it.editable && "disabled" !in it.flags }.singleOrNull()
+        if (composer == null || composer.value.trim() != body) {
+            return Outcome(true, "The exact message draft could not be re-verified. I left it unsent.")
+        }
+
+        fun bodyCount(screen: Observation): Int = screen.elements.count { el ->
+            !el.editable && Words.norm(el.label).trim() == Words.norm(body).trim()
+        }
+        val previousBodyCount = bodyCount(before)
+        val sendIds = before.elements.filter { el ->
+            val id = el.viewId.substringAfterLast('/').lowercase()
+            id.contains("send") && el.node.isEnabled && el.node.isVisibleToUser &&
+                "disabled" !in el.flags && (el.node.isClickable || clickable(el.node) != null) &&
+                before.gridY(el.bounds.centerY()) >= 600
+        }
+        val sendLabels = before.elements.filter { el ->
+            val label = Words.norm(el.label)
+            label in setOf("send", "send message", "anupu", "anuppu", "அனுப்பு", "அனுப்ப") &&
+                el.node.isEnabled && el.node.isVisibleToUser && "disabled" !in el.flags &&
+                (el.node.isClickable || clickable(el.node) != null) &&
+                before.gridY(el.bounds.centerY()) >= 600
+        }
+        val candidates = (sendIds.ifEmpty { sendLabels }).distinctBy { it.id }
+        val sendButton = candidates.singleOrNull()
+            ?: return Outcome(true, "The message is ready in the verified WhatsApp chat, but its Send button was not uniquely identifiable. I left it unsent.")
+        val tapped = pointer(Cmd("tap", ref = sendButton.id, raw = "tap verified WhatsApp Send control"), before)
+        if (!tapped.ok) {
+            return Outcome(true, "WhatsApp did not activate its Send control. The draft remains available; I did not retry.")
+        }
+
+        svc.awaitIdle(quietMs = 250, maxMs = 1300)
+        delay(350L)
+        val after = svc.screen.tree(forceFresh = true)
+        val sentBubbleAppeared = bodyCount(after) > previousBodyCount
+        val composerAfter = after.elements.filter(::isComposer).singleOrNull()
+        val composerCleared = composerAfter == null || composerAfter.value.isBlank()
+        if (after.pkg == expectedPackage && recipientVerified(after) && sentBubbleAppeared && composerCleared) {
+            return Outcome(true, "WhatsApp message sent to the verified recipient and the sent message is visible in the chat.")
+        }
+        // Do not retry: the button may have sent the message even if WhatsApp exposes no accessible bubble.
+        return Outcome(true, "I activated WhatsApp Send once, but could not verify the final sent state. I will not tap again to avoid a duplicate; please check the chat.")
     }
 
     private fun isExactContactHeader(label: String, target: String): Boolean =
