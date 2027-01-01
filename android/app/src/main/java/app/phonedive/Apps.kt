@@ -1,8 +1,11 @@
 package app.phonedive
 
+import android.app.ActivityOptions
+import android.app.PendingIntent
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.os.SystemClock
 import android.provider.Settings
 
@@ -176,7 +179,31 @@ class Apps(private val context: Context) {
             .setComponent(component)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
         return runCatching {
-            context.startActivity(intent)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && hasBackgroundLaunchAccess()) {
+                // This is used only for an explicit user voice command and only after the user grants
+                // SYSTEM_ALERT_WINDOW. Android 15+ also requires the PendingIntent creator to opt in.
+                val creatorOptions = ActivityOptions.makeBasic().apply {
+                    setPendingIntentCreatorBackgroundActivityStartMode(
+                        ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
+                    )
+                }
+                val requestCode = component.flattenToShortString().hashCode() and 0x7fffffff
+                val pending = PendingIntent.getActivity(
+                    context,
+                    requestCode,
+                    intent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                    creatorOptions.toBundle(),
+                )
+                val senderOptions = ActivityOptions.makeBasic().apply {
+                    setPendingIntentBackgroundActivityStartMode(
+                        ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
+                    )
+                }
+                pending.send(null, 0, null, null, null, null, senderOptions.toBundle())
+            } else {
+                context.startActivity(intent)
+            }
             true
         }.getOrElse { error ->
             L.w("Apps", "launch failed for ${component.flattenToShortString()}: ${error.message ?: error.javaClass.simpleName}")
