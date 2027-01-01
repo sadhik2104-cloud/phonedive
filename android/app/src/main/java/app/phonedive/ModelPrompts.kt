@@ -600,7 +600,6 @@ internal object LiveReasoning {
         // Gemini 4 Live + LOW/MEDIUM/HIGH + NON_BLOCKING tool calls can stall on Free Tier.
         // MINIMAL is the supported fast path and keeps built-in phone tools responsive.
         model == "gemini-4-live" -> "MINIMAL"
-        model == "gemini-live-1" && preference in setOf("LOW", "MEDIUM") -> preference
         else -> "MINIMAL"
     }
 
