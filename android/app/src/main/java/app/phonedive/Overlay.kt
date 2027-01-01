@@ -58,7 +58,7 @@ enum class AgentState(val color: Int, val labelRes: Int) {
     FINISHING(0xFF0EA5E9.toInt(), R.string.state_processing),
     THINKING(0xFFF59E0B.toInt(), R.string.state_thinking),
     ACTING(0xFF10B981.toInt(), R.string.state_acting),
-    WAITING(0xFFEF4444.toInt(), R.string.state_confirm),
+    WAITING(0xFFF59E0B.toInt(), R.string.state_confirm),
     RECORDING(0xFFDC2626.toInt(), R.string.state_recording),
     DONE(0xFF10B981.toInt(), R.string.state_done),
 }
