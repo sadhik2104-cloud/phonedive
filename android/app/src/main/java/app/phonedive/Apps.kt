@@ -188,19 +188,20 @@ class Apps(private val context: Context) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && hasBackgroundLaunchAccess()) {
                 // This is used only for an explicit user voice command and only after the user grants
                 // SYSTEM_ALERT_WINDOW. Android 15+ also requires the PendingIntent creator to opt in.
-                val creatorOptions = ActivityOptions.makeBasic().apply {
-                    setPendingIntentCreatorBackgroundActivityStartMode(
-                        ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
-                    )
-                }
                 val requestCode = component.flattenToShortString().hashCode() and 0x7fffffff
-                val pending = PendingIntent.getActivity(
-                    context,
-                    requestCode,
-                    intent,
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-                    creatorOptions.toBundle(),
-                )
+                val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                val pending = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+                    // Android 15+ requires the PendingIntent creator to opt in as well.
+                    val creatorOptions = ActivityOptions.makeBasic().apply {
+                        setPendingIntentCreatorBackgroundActivityStartMode(
+                            ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
+                        )
+                    }
+                    PendingIntent.getActivity(context, requestCode, intent, flags, creatorOptions.toBundle())
+                } else {
+                    // Android 14 has the sender-side opt-in, but not the Android 15 creator API.
+                    PendingIntent.getActivity(context, requestCode, intent, flags)
+                }
                 val senderOptions = ActivityOptions.makeBasic().apply {
                     setPendingIntentBackgroundActivityStartMode(
                         ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
