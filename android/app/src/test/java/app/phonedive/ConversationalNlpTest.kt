@@ -54,7 +54,8 @@ class ConversationalNlpTest {
         val urgent = ExpressiveSpeech.profile("This is urgent, udane pannu", "natural", true, 1.0f)
         val empathetic = ExpressiveSpeech.profile("I'm sorry that happened. Romba kashtam.", "natural", true, 1.0f)
         val positive = ExpressiveSpeech.profile("Great, success aaiduchu!", "natural", true, 1.0f)
-        assertTrue(urgent.urgency > empathetic.urgency)
+        assertTrue(urgent.featureVector.contains("urgency=0.90"))
+        assertTrue(empathetic.featureVector.contains("urgency=0.02"))
         assertTrue(empathetic.featureVector.contains("softness=0.94"))
         assertTrue(positive.featureVector.contains("valence=0.90"))
     }
