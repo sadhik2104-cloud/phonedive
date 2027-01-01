@@ -482,7 +482,7 @@ class AgentService : AccessibilityService(), Voice.Listener {
         }
         val skydiveScreenShareAvailable = prefs.provider != "skydive" ||
             prefs.screenshotConsent || pendingProjectionIntent != null || projectionStream.isActive
-        if (skydiveScreenShareAvailable && (
+        if (!prefs.dictationModeEnabled && skydiveScreenShareAvailable && (
                 (prefs.provider == "skydive" && prefs.skydiveSignedIn) ||
                 (prefs.provider == "gemini_live" && !prefs.geminiKey.isNullOrBlank()) ||
                 (prefs.provider == "openai_realtime" && !prefs.openaiKey.isNullOrBlank())
@@ -492,13 +492,18 @@ class AgentService : AccessibilityService(), Voice.Listener {
                 else if (listenNow) agent.liveClient?.setMicActive(true)
                 return
             }
-        } else if (prefs.provider == "skydive" && prefs.skydiveSignedIn) {
+        } else if (!prefs.dictationModeEnabled && prefs.provider == "skydive" && prefs.skydiveSignedIn) {
             overlay.agentText(
                 "JARVIS is active in voice-only mode. Skydive visual mode needs explicit screen-sharing consent.",
                 6000L
             )
         }
         when {
+            prefs.dictationModeEnabled -> {
+                wake.stop()
+                voice.start(oneShot = false)
+                overlay.state(AgentState.LISTENING)
+            }
             prefs.micMode == "live" -> {
                 wake.stop()
                 voice.start(oneShot = false)
@@ -710,13 +715,93 @@ class AgentService : AccessibilityService(), Voice.Listener {
         }
     }
 
+    /**
+     * Inserts dictated words into the currently focused editor without activating its Send/Enter
+     * action. Password and other sensitive editors remain excluded.
+     */
+    private fun typeDictationText(raw: String): Boolean {
+        val text = raw.trim()
+        if (text.isEmpty()) return false
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val ime = inputMethod ?: return false
+            val info = ime.currentInputEditorInfo ?: return false
+            if (!ime.currentInputStarted) return false
+            if (EditorSecurity.isSensitiveInputType(
+                    info.inputType, info.hintText, info.label, info.fieldName
+                )
+            ) return false
+            val connection = ime.currentInputConnection ?: return false
+            val before = runCatching { connection.getTextBeforeCursor(1, 0)?.toString().orEmpty() }
+                .getOrDefault("")
+            val separator = if (
+                before.isNotEmpty() && !before.last().isWhitespace() &&
+                text.firstOrNull()?.isLetterOrDigit() == true
+            ) " " else ""
+            val inserted = connection.commitText(separator + text, 1, null)
+            if (inserted) {
+                contentSerial++
+                screen.invalidateCache()
+            }
+            return inserted
+        }
+
+        val node = rootInActiveWindow?.findFocus(android.view.accessibility.AccessibilityNodeInfo.FOCUS_INPUT)
+            ?: return false
+        runCatching { node.refresh() }
+        if (!node.isEditable || node.isPassword || EditorSecurity.isSensitiveInputType(
+                node.inputType, node.hintText, node.contentDescription, node.viewIdResourceName,
+                runCatching { node.labeledBy?.text }.getOrNull()
+            )
+        ) return false
+
+        val existing = if (node.isShowingHintText) "" else node.text?.toString().orEmpty()
+        val start = node.textSelectionStart.takeIf { it >= 0 }?.coerceIn(0, existing.length) ?: existing.length
+        val end = node.textSelectionEnd.takeIf { it >= 0 }?.coerceIn(start, existing.length) ?: start
+        val before = existing.take(start)
+        val separator = if (
+            before.isNotEmpty() && !before.last().isWhitespace() &&
+            text.firstOrNull()?.isLetterOrDigit() == true
+        ) " " else ""
+        val insertedText = separator + text
+        val updated = existing.substring(0, start) + insertedText + existing.substring(end)
+        val args = android.os.Bundle().apply {
+            putCharSequence(
+                android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,
+                updated
+            )
+        }
+        val inserted = node.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+        if (inserted) {
+            val caret = start + insertedText.length
+            val selection = android.os.Bundle().apply {
+                putInt(android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, caret)
+                putInt(android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, caret)
+            }
+            node.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_SET_SELECTION, selection)
+            contentSerial++
+            screen.invalidateCache()
+        }
+        return inserted
+    }
+
     // Voice.Listener
     override fun onSpeechStart() {
         if (wakeAsrActive || wakeGreetingActive) return
+        if (prefs.dictationModeEnabled) return
         agent.onSpeechStart()
     }
 
     override fun onSpeech(text: String, final: Boolean, nearField: Boolean) {
+        // Dictation is a text-entry mode, not an AI command. It types into the focused editor
+        // and deliberately never presses Enter or sends a message.
+        if (prefs.dictationModeEnabled) {
+            if (final && text.isNotBlank() && !typeDictationText(text)) {
+                L.i(TAG, "dictation skipped: no non-sensitive focused text editor")
+                Toast.makeText(this, "Tap a message or text field first", Toast.LENGTH_SHORT).show()
+            }
+            return
+        }
         // If the OEM Live PCM capture fails, Android SpeechRecognizer becomes the sole mic owner.
         // Send its completed transcript into the same Live conversation instead of the planner.
         if (liveTextFallbackActive) {
