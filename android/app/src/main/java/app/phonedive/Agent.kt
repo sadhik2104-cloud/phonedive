@@ -2944,7 +2944,7 @@ object Safety {
                 return "!" + res.getString(R.string.risk_call_fmt, num)
             }
             "whatsapp" -> if (!cmd.word.isNullOrBlank()) {
-                return "!Prepare a WhatsApp message draft for ${cmd.text.orEmpty()}; it will not be sent automatically."
+                return "!Send the prepared WhatsApp message to ${cmd.text.orEmpty()} now? It will be sent only after your clear spoken approval."
             }
             "sms" -> if (!cmd.word.isNullOrBlank()) {
                 return "!Prepare an SMS draft for ${cmd.text.orEmpty()}; it will not be sent automatically."
@@ -2974,7 +2974,7 @@ object Safety {
         val target = cmd.ref?.let { obs.element(it)?.label }?.takeIf { it.isNotBlank() }
         return when (cmd.verb) {
             "call" -> "Place a phone call to ${cmd.text.orEmpty()}?"
-            "whatsapp" -> "Prepare a WhatsApp message draft for ${cmd.text.orEmpty()}? It will not be sent automatically."
+            "whatsapp" -> "Send the prepared WhatsApp message to ${cmd.text.orEmpty()} now? It will be sent only after your clear spoken approval."
             "sms" -> "Prepare an SMS draft for ${cmd.text.orEmpty()}? It will not be sent automatically."
             "mail" -> "Prepare an email draft to ${cmd.text.orEmpty()}? It will not be sent automatically."
             "type", "replace" -> "Enter text into a sensitive field in $app?"
