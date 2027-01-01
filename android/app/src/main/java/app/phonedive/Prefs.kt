@@ -447,6 +447,10 @@ class Prefs(context: Context) {
     var localGatewayDns: String get() = str("local_gateway_dns", "1.1.1.1"); set(v) = put("local_gateway_dns", v.trim())
     var localGatewayBlockedDomains: String get() = str("local_gateway_blocklist", ""); set(v) = put("local_gateway_blocklist", v.trim())
     var localNetworkLearningEnabled: Boolean get() = bool("local_gateway_learning_enabled", false); set(v) = put("local_gateway_learning_enabled", v)
+    var networkApiHosts: String get() = str("network_api_hosts", ""); set(v) = put("network_api_hosts", v)
+    var networkProxyEndpoints: String get() = str("network_proxy_endpoints", ""); set(v) = put("network_proxy_endpoints", v)
+    var networkSessionEnabled: Boolean get() = bool("network_session_enabled", false); set(v) = put("network_session_enabled", v)
+    var networkApiBearerToken: String? get() = getSecret("network_api_bearer"); set(v) = setSecret("network_api_bearer", v)
 
     var geminiKey: String?
         get() = getSecret("gmk") ?: BuildConfig.SEED_GEMINI_KEY.takeIf { it.isNotBlank() }?.also { setSecret("gmk", it) }

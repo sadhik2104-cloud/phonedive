@@ -1,5 +1,6 @@
 package app.phonedive
 
+import android.content.Context
 import android.net.Uri
 import android.util.Xml
 import kotlinx.coroutines.Dispatchers
@@ -49,6 +50,7 @@ object WebResearch {
     )
 
     fun shouldSearch(query: String): Boolean {
+        if (NetworkAutomation.shouldPlan(query)) return true
         val q = Words.norm(query)
         if (q.isBlank()) return false
         if (explicitSearchTerms.containsMatchIn(query) || isNewsQuery(query)) return true
@@ -67,7 +69,8 @@ object WebResearch {
     }
 
     /** Returns a compact, source-linked context block ready for the model's next turn. */
-    suspend fun search(query: String): String = withContext(Dispatchers.IO) {
+    suspend fun search(query: String, context: Context? = null): String = withContext(Dispatchers.IO) {
+        if (NetworkAutomation.shouldPlan(query)) return@withContext NetworkAutomation.collect(context, query)
         val clean = query.trim().take(220)
         val key = Words.norm(clean)
         if (key.isBlank()) return@withContext "WEB RESEARCH: no usable search query."

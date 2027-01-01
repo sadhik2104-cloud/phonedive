@@ -648,7 +648,7 @@ class Agent(private val svc: AgentService) {
                 }
                 try {
                     val evidence = if (WebResearch.shouldSearch(nextQuestion)) {
-                        runCatching { WebResearch.search(nextQuestion) }
+                        runCatching { WebResearch.search(nextQuestion, svc) }
                             .getOrElse { "Live web lookup failed. Do not invent current facts." }
                     } else ""
                     val system = """
@@ -721,7 +721,7 @@ class Agent(private val svc: AgentService) {
         if (activeLive != null) {
             if (WebResearch.shouldSearch(q)) {
                 scope.launch {
-                    val evidence = runCatching { WebResearch.search(q) }
+                    val evidence = runCatching { WebResearch.search(q, svc) }
                         .getOrElse { "WEB RESEARCH STATUS: live search failed. Do not invent current facts." }
                     if (liveClient === activeLive) {
                         activeLive.sendText(
@@ -899,7 +899,7 @@ class Agent(private val svc: AgentService) {
             val activeLive = liveClient
             if (WebResearch.shouldSearch(trimmed)) {
                 scope.launch {
-                    val evidence = runCatching { WebResearch.search(trimmed) }
+                    val evidence = runCatching { WebResearch.search(trimmed, svc) }
                         .getOrElse { "WEB RESEARCH STATUS: live search failed. Do not invent current facts." }
                     if (liveClient === activeLive) {
                         activeLive?.sendText(
@@ -964,7 +964,7 @@ class Agent(private val svc: AgentService) {
                 svc.overlay.detail("Preparing a direct answer…")
                 val evidence = if (WebResearch.shouldSearch(question)) {
                     svc.overlay.detail("Checking current information…")
-                    runCatching { WebResearch.search(question) }
+                    runCatching { WebResearch.search(question, svc) }
                         .getOrElse { "LIVE RESEARCH UNAVAILABLE. Do not invent current facts." }
                 } else ""
                 val system = buildString {
