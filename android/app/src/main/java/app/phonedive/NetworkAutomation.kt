@@ -46,7 +46,7 @@ object NetworkAutomation {
     private const val MAX_BODY_BYTES = 1_500_000
     private const val MAX_REPORT_CHARS = 8_500
     private const val MIN_HOST_INTERVAL_MS = 2_000L
-    private const val USER_AGENT = "SADHIK-JARVIS/1.9.49 (Android; user-initiated research)"
+    private const val USER_AGENT = "SADHIK-JARVIS/1.9.50 (Android; user-initiated research)"
     private val urlPattern = Regex("""https?://[^\s<>"']+""", RegexOption.IGNORE_CASE)
     private val intentPattern = Regex(
         """(?i)\b(scrape|scraping|crawl|extract data|collect data|fetch api|get api|api endpoint|read url|inspect page|website data|webpage data|download json)\b|தரவை எடு|இணையதளத்தைப் படி"""
