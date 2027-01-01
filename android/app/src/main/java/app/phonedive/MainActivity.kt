@@ -1975,7 +1975,7 @@ class MainActivity : Activity() {
             }
             "gemini_live", "gemini_flash" -> {
                 if (prefs.provider == "gemini_live") {
-                    val models = listOf("gemini-live-1", "gemini-4-live")
+                    val models = listOf("gemini-3.8-live", "gemini-live-2.5-flash-native-audio")
                     val bar = segmentedContainer()
                     (models + prefs.geminiLiveModel).distinct().forEach { m ->
                         bar.addView(segmentBtn(m, prefs.geminiLiveModel == m) {
