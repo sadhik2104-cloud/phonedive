@@ -423,6 +423,18 @@ class AgentService : AccessibilityService(), Voice.Listener {
      * Skydive gets 30 FPS hardware WebRTC video and all other providers get ~5 ms GPU screenshots.
      */
     fun startSession(listenNow: Boolean = false, projectionIntent: Intent? = null) {
+        val speakActivationCue = listenNow && !sessionOn
+        var activationCueHandled = false
+        fun runAfterActivationCue(action: () -> Unit) {
+            if (speakActivationCue && !activationCueHandled) {
+                activationCueHandled = true
+                // The short acknowledgement is local Android TTS, so it does not wait for AI/network startup.
+                // Start the microphone after the cue to avoid feeding the greeting back into speech recognition.
+                voice.tts.speakCue("Sadhik", action)
+            } else {
+                action()
+            }
+        }
         if (!prefs.hasActiveCredentials) {
             if (sessionOn) endSession("sharing permission needed")
             val intent = Intent(this, MainActivity::class.java)
@@ -488,8 +500,8 @@ class AgentService : AccessibilityService(), Voice.Listener {
                 (prefs.provider == "openai_realtime" && !prefs.openaiKey.isNullOrBlank())
             )) {
             if (agent.startLiveIfSelected()) {
-                if (prefs.micMode == "wake") armWakeIfEnabled()
-                else if (listenNow) agent.liveClient?.setMicActive(true)
+                if (prefs.micMode == "wake") runAfterActivationCue { armWakeIfEnabled() }
+                else if (listenNow) runAfterActivationCue { agent.liveClient?.setMicActive(true) }
                 return
             }
         } else if (!prefs.dictationModeEnabled && prefs.provider == "skydive" && prefs.skydiveSignedIn) {
@@ -501,13 +513,17 @@ class AgentService : AccessibilityService(), Voice.Listener {
         when {
             prefs.dictationModeEnabled -> {
                 wake.stop()
-                voice.start(oneShot = false)
-                overlay.state(AgentState.LISTENING)
+                runAfterActivationCue {
+                    voice.start(oneShot = false)
+                    overlay.state(AgentState.LISTENING)
+                }
             }
             prefs.micMode == "live" -> {
                 wake.stop()
-                voice.start(oneShot = false)
-                overlay.state(AgentState.LISTENING)
+                runAfterActivationCue {
+                    voice.start(oneShot = false)
+                    overlay.state(AgentState.LISTENING)
+                }
             }
             prefs.micMode == "type" -> {
                 wake.stop()
@@ -518,12 +534,14 @@ class AgentService : AccessibilityService(), Voice.Listener {
             prefs.micMode == "wake" -> {
                 // Wake mode always arms the Hey Nova recognizer, even when Start was tapped.
                 voice.stop()
-                armWakeIfEnabled()
+                runAfterActivationCue { armWakeIfEnabled() }
             }
             listenNow -> {
-                wake.stop()
-                voice.start(oneShot = true)
-                overlay.state(AgentState.LISTENING)
+                runAfterActivationCue {
+                    wake.stop()
+                    voice.start(oneShot = true)
+                    overlay.state(AgentState.LISTENING)
+                }
             }
             else -> {
                 wake.stop()
@@ -734,7 +752,9 @@ class AgentService : AccessibilityService(), Voice.Listener {
             val connection = ime.currentInputConnection ?: return false
             // AccessibilityInputConnection exposes commitText but not the full
             // InputConnection query API on every Android release.
-            val inserted = connection.commitText(text, 1, null)
+            // AccessibilityInputConnection.commitText returns Unit on Android 14.
+            // Treat a non-throwing commit as success and retain the sensitive-field checks above.
+            val inserted = runCatching { connection.commitText(text, 1, null) }.isSuccess
             if (inserted) {
                 contentSerial++
                 screen.invalidateCache()
