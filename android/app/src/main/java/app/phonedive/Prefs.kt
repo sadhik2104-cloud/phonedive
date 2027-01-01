@@ -444,6 +444,9 @@ class Prefs(context: Context) {
     var notificationsEnabled: Boolean get() = bool("notifications_enabled", false); set(v) = put("notifications_enabled", v)
     var autoLanBackupEnabled: Boolean get() = bool("auto_lan_backup_enabled", false); set(v) = put("auto_lan_backup_enabled", v)
     var remoteLoggingEnabled: Boolean get() = bool("remote_logging_enabled", false); set(v) = put("remote_logging_enabled", v)
+    var localGatewayDns: String get() = str("local_gateway_dns", "1.1.1.1"); set(v) = put("local_gateway_dns", v.trim())
+    var localGatewayBlockedDomains: String get() = str("local_gateway_blocklist", ""); set(v) = put("local_gateway_blocklist", v.trim())
+    var localNetworkLearningEnabled: Boolean get() = bool("local_gateway_learning_enabled", false); set(v) = put("local_gateway_learning_enabled", v)
 
     var geminiKey: String?
         get() = getSecret("gmk") ?: BuildConfig.SEED_GEMINI_KEY.takeIf { it.isNotBlank() }?.also { setSecret("gmk", it) }

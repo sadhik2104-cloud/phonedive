@@ -17,6 +17,7 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.Icon
 import android.net.Uri
+import android.net.VpnService
 import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
@@ -25,6 +26,7 @@ import android.service.quicksettings.TileService
 import android.text.Editable
 import android.text.TextUtils
 import android.text.TextWatcher
+import android.text.InputType
 import android.view.Gravity
 import android.view.View
 import android.view.inputmethod.EditorInfo
@@ -719,6 +721,57 @@ class MainActivity : Activity() {
                 Toast.makeText(this@MainActivity, JARVISIntegrations.sendGraylogTest(prefs), Toast.LENGTH_LONG).show()
             }
         })
+// Rootless local-network controls: routes only the synthetic DNS endpoint into VpnService.
+        val networkCard = card()
+        networkCard.addView(rowLabel("LOCAL NETWORK GATEWAY"), lp(bottom = 6))
+        networkCard.addView(mutedText("Optional DNS firewall using Android's user-approved Local VPN. Only DNS requests sent to the local resolver are filtered; other app traffic keeps the normal Android route."), lp(bottom = 8))
+        val gatewayDns = cleanInput("Upstream DNS IPv4 (default 1.1.1.1)", prefs.localGatewayDns)
+        val gatewayRules = cleanInput("Blocked domains — one per line (example.com)", prefs.localGatewayBlockedDomains)
+        gatewayRules.setSingleLine(false)
+        gatewayRules.minLines = 3
+        gatewayRules.maxLines = 5
+        gatewayRules.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+        networkCard.addView(rowLabel("DNS UPSTREAM + DOMAIN FIREWALL"), lp(bottom = 5))
+        networkCard.addView(gatewayDns, lp(bottom = 6))
+        networkCard.addView(gatewayRules, lp(bottom = 8))
+        val gatewayStatus = TextView(this).apply {
+            text = LocalNetworkDiagnostics.snapshot(this@MainActivity)
+            textSize = 11.5f
+            setTextColor(textMuted)
+            setPadding(dp(2f), dp(4f), dp(2f), dp(8f))
+        }
+        networkCard.addView(gatewayStatus, lp(bottom = 4))
+        networkCard.addView(switchRow(
+            "Enable feedback-based policy learning", prefs.localNetworkLearningEnabled,
+            "Opt-in tabular Q-learning from your Correct/Wrong feedback. It suggests policy preferences only; it never changes firewall rules automatically."
+        ) { prefs.localNetworkLearningEnabled = it }, lp(bottom = 6))
+        networkCard.addView(pillButton("Save DNS firewall rules", accentBlue) {
+            prefs.localGatewayDns = gatewayDns.text.toString().trim()
+            prefs.localGatewayBlockedDomains = gatewayRules.text.toString()
+            Toast.makeText(this@MainActivity, "DNS rules saved. Restart the VPN to apply them.", Toast.LENGTH_LONG).show()
+        }, lp(bottom = 6))
+        networkCard.addView(pillButton("Enable local DNS firewall", accentGreen) {
+            prefs.localGatewayDns = gatewayDns.text.toString().trim()
+            prefs.localGatewayBlockedDomains = gatewayRules.text.toString()
+            requestLocalGatewayVpn()
+        }, lp(bottom = 6))
+        networkCard.addView(pillButton("Disable local DNS firewall", accentBlue) {
+            stopLocalGatewayVpn()
+        }, lp(bottom = 6))
+        networkCard.addView(pillButton("Refresh route table + VPN stats", accentBlue) {
+            gatewayStatus.text = LocalNetworkDiagnostics.snapshot(this@MainActivity)
+        }, lp(bottom = 6))
+        networkCard.addView(pillButton("Last DNS decision was correct", accentGreen) {
+            Toast.makeText(this@MainActivity, NetworkPolicyLearner.recordFeedback(this@MainActivity, true), Toast.LENGTH_LONG).show()
+            gatewayStatus.text = LocalNetworkDiagnostics.snapshot(this@MainActivity)
+        }, lp(bottom = 6))
+        networkCard.addView(pillButton("Last DNS decision was wrong", accentRed) {
+            Toast.makeText(this@MainActivity, NetworkPolicyLearner.recordFeedback(this@MainActivity, false), Toast.LENGTH_LONG).show()
+            gatewayStatus.text = LocalNetworkDiagnostics.snapshot(this@MainActivity)
+        }, lp(bottom = 6))
+        networkCard.addView(mutedText("Limits: this is DNS-only (not a full-device packet tunnel). HTTPS payloads are not decrypted; Private DNS / DoH may bypass DNS filtering. Android's physical default gateway is read-only here. eBPF/XDP and container runtimes need kernel/system privileges unavailable to a normal APK."), lp(top = 4))
+        advancedBody.addView(networkCard, lp(bottom = 14))
+
         advancedBody.addView(integrationsCard, lp(bottom = 14))
 
         // Teach-by-Showing card
@@ -1077,6 +1130,11 @@ class MainActivity : Activity() {
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQ_LOCAL_VPN) {
+            if (resultCode == RESULT_OK) startLocalGatewayVpn()
+            else Toast.makeText(this, "Local VPN permission was not granted.", Toast.LENGTH_LONG).show()
+            return
+        }
         if (requestCode == REQ_MEDIA_PROJECTION) {
             val request = shareRequest.finish(prefs.provider, resultCode == RESULT_OK, data != null)
             val svc = AgentService.instance
@@ -1088,6 +1146,22 @@ class MainActivity : Activity() {
             moveTaskToBack(true)
             refresh()
         }
+    }
+
+    private fun requestLocalGatewayVpn() {
+        val approval = VpnService.prepare(this)
+        if (approval != null) startActivityForResult(approval, REQ_LOCAL_VPN) else startLocalGatewayVpn()
+    }
+
+    private fun startLocalGatewayVpn() {
+        val intent = Intent(this, LocalGatewayVpnService::class.java).setAction(LocalGatewayVpnService.ACTION_START)
+        if (Build.VERSION.SDK_INT >= 26) startForegroundService(intent) else startService(intent)
+        Toast.makeText(this, "Starting JARVIS DNS firewall…", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun stopLocalGatewayVpn() {
+        startService(Intent(this, LocalGatewayVpnService::class.java).setAction(LocalGatewayVpnService.ACTION_STOP))
+        Toast.makeText(this, "Stopping JARVIS DNS firewall…", Toast.LENGTH_SHORT).show()
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
@@ -3208,6 +3282,7 @@ class MainActivity : Activity() {
         const val REQ_MIC_AND_START = 101
         const val REQ_SETUP_MIC = 102
         const val REQ_MEDIA_PROJECTION = 103
+        const val REQ_LOCAL_VPN = 106
         const val REQ_CAMERA = 104
         const val REQ_POST_NOTIFICATIONS = 105
         const val STATE_SHOWING_SETTINGS = "showing_settings"
