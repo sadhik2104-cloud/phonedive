@@ -54,7 +54,7 @@ jobs:
           editor_text = editor.read_text()
           editor_text = editor_text.replace(
               "import androidx.media3.effect.Presentation",
-              "import androidx.media3.effect.Presentation\\nimport androidx.media3.effect.StaticOverlaySettings"
+              "import androidx.media3.effect.Presentation" + chr(10) + "import androidx.media3.effect.StaticOverlaySettings"
           )
           editor_text = editor_text.replace(
               "BitmapOverlay.createStaticBitmapOverlay(this, it)",
