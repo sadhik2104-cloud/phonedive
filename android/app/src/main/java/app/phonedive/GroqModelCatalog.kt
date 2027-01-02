@@ -20,7 +20,7 @@ internal object GroqModelCatalog {
         "whisper", "transcribe", "translation", "tts", "speech", "audio",
         "embedding", "embed", "prompt-guard", "guard", "safeguard", "moderation",
     )
-    private val modelIdPattern = Regex("[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}")
+    private val modelIdPattern = Regex("[A-Za-z0-9][A-Za-z0-9._-]*(/[A-Za-z0-9][A-Za-z0-9._-]*)?")
 
     fun isValidModelId(id: String): Boolean =
         id.length in 1..128 && modelIdPattern.matches(id)
