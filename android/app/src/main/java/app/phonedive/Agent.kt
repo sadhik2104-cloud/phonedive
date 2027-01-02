@@ -277,6 +277,52 @@ class Agent(private val svc: AgentService) {
         svc.overlay.userText(text)
         if (handlePreferenceFeedback(text, fromLive = true)) return
 
+        // Live voice sessions do not pass through the turn-based Instant matcher. Route direct
+        // app-open and current-draft Send commands here so the model cannot silently omit them.
+        val directSend = Safety.isSendActionCommand(text)
+        val directOpenLine = if (directSend) null else Instant.match(text, lastScroll, svc.apps)
+            ?.singleOrNull()
+            ?.takeIf { Grammar.parse(it)?.verb == "open" }
+        val directLine = if (directSend) "send" else directOpenLine
+        if (directLine != null) {
+            val live = liveClient ?: return
+            val key = "$directLine:${Words.norm(text)}"
+            val now = SystemClock.uptimeMillis()
+            if (liveDirectCommandLastKey == key && now - liveDirectCommandLastAt < 2_500L) return
+            liveDirectCommandLastKey = key
+            liveDirectCommandLastAt = now
+            if (directSend) noteExplicitSendIntent(text)
+            live.suppressCurrentTurnForLocalCommand()
+            live.setMicActive(false)
+            scope.launch {
+                val cmd = Grammar.parse(directLine)
+                val outcome = try {
+                    if (cmd == null) Outcome(false, "The command could not be parsed.")
+                    else svc.executor.runFast(cmd) ?: Outcome(false, "The command is not available in the local action router.")
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Outcome(false, e.message ?: e.javaClass.simpleName)
+                }
+                val response = when {
+                    !outcome.ok -> outcome.note
+                    cmd?.verb == "send" -> "Message sent."
+                    cmd?.verb == "open" -> "Opened ${cmd.text ?: "the requested app"}."
+                    else -> outcome.note
+                }
+                conversation.record(ConversationTurn(text, cmd?.text ?: cmd?.verb.orEmpty(), response))
+                if (prefs.speakReplies) {
+                    svc.voice.say(response, force = true) {
+                        if (liveClient === live && prefs.micMode != "type") live.setMicActive(true)
+                    }
+                } else {
+                    if (!outcome.ok) svc.overlay.agentText(response, 3500L)
+                    if (liveClient === live && prefs.micMode != "type") live.setMicActive(true)
+                }
+            }
+            return
+        }
+
         // Route supported Home Assistant commands from the active Gemini Live transcript too.
         val haCommand = HomeAssistantVoiceCommand.parse(text)
         if (haCommand != null) {
@@ -913,11 +959,9 @@ class Agent(private val svc: AgentService) {
         if (busy && addWhileBusy(trimmed)) return
         svc.wake.stop()
 
-        // Zero-LLM fast path: an explicit Send command on an active supported message screen
-        // executes the verified one-draft action locally instead of paying for a planner round-trip.
-        if (Safety.isSendActionCommand(trimmed) &&
-            Safety.isSupportedMessagingPackage(svc.frontApp().orEmpty())
-        ) {
+        // Zero-LLM fast path: an explicit Send command operates on the active app's current draft.
+        // The executor still requires one unambiguous composer and one enabled Send control.
+        if (Safety.isSendActionCommand(trimmed) && !svc.frontApp().isNullOrBlank()) {
             log("explicit current-draft Send -> local fast path")
             runInstant(listOf("send"))
             return
@@ -1383,7 +1427,7 @@ class Agent(private val svc: AgentService) {
         val hasPendingSendIntent = if (cmd.verb == "send") consumeExplicitSendIntent() else false
         if (cmd.verb == "send" &&
             (Safety.isSendActionCommand(current?.text.orEmpty()) || hasPendingSendIntent) &&
-            Safety.isSupportedMessagingPackage(freshBefore.pkg)
+            freshBefore.pkg.isNotBlank()
         ) {
             recordActionAudit(auditId, cmd, freshBefore, "explicit_user_current_draft_send_authorized")
             return ActionAuthorization(true, true, auditId)
@@ -2370,6 +2414,8 @@ class Agent(private val svc: AgentService) {
     private var liveHomeAssistantCandidate: String? = null
     private var liveHomeAssistantHandled: String? = null
     @Volatile private var liveHomeAssistantExecuting = false
+    private var liveDirectCommandLastKey: String? = null
+    private var liveDirectCommandLastAt = 0L
 
     /** Shows every task update; throttles only speech so progress remains visible in silent mode. */
     private fun sayTaskProgress(tamil: String, english: String, announceNow: Boolean = false) {
@@ -3081,7 +3127,7 @@ object Safety {
 
     /** Fast-path verbs needing a screen snapshot before they can be authorized. */
     fun requiresFastPreflight(cmd: Cmd): Boolean = when (cmd.verb) {
-        "call" -> true
+        "send", "call" -> true
         "whatsapp" -> cmd.text.orEmpty().filter { it.isDigit() }.length >= 7 && !cmd.word.isNullOrBlank()
         "sms" -> !cmd.word.isNullOrBlank()
         "mail" -> !cmd.text.isNullOrBlank() && (!cmd.extra.isNullOrBlank() || !cmd.word.isNullOrBlank())

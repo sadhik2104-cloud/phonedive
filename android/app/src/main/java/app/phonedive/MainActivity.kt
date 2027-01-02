@@ -3445,6 +3445,26 @@ class MainActivity : Activity() {
     companion object {
         @Volatile private var activeActivity: MainActivity? = null
 
+        /**
+         * Launches an app from the resumed JARVIS Activity when it is visible. Android allows
+         * this foreground Activity launch without relying on background-start exemptions.
+         */
+        fun launchAppFromForeground(component: ComponentName): Boolean {
+            val activity = activeActivity ?: return false
+            if (activity.isFinishing || activity.isDestroyed) return false
+            return runCatching {
+                val intent = Intent(Intent.ACTION_MAIN)
+                    .addCategory(Intent.CATEGORY_LAUNCHER)
+                    .setComponent(component)
+                    .addFlags(Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+                activity.startActivity(intent)
+                true
+            }.getOrElse { error ->
+                L.w("Apps", "foreground launch failed for ${component.flattenToShortString()}: ${error.message ?: error.javaClass.simpleName}")
+                false
+            }
+        }
+
         fun updateVoiceLevel(level: Float) {
             val activity = activeActivity ?: return
             activity.runOnUiThread {

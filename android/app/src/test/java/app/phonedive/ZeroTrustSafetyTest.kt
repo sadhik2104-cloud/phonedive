@@ -21,6 +21,7 @@ class ZeroTrustSafetyTest {
     }
 
     @Test fun highImpactFastActionsRequireExplicitPreflight() {
+        assertTrue(Safety.requiresFastPreflight(Cmd("send", raw = "send")))
         assertTrue(Safety.requiresFastPreflight(Cmd("call", text = "+919876543210", raw = "call")))
         assertTrue(Safety.requiresFastPreflight(Cmd("whatsapp", text = "+919876543210", word = "hello", raw = "whatsapp")))
         assertTrue(Safety.requiresFastPreflight(Cmd("sms", text = "9876543210", word = "hello", raw = "sms")))

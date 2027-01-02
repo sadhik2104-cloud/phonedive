@@ -180,10 +180,18 @@ class Apps(private val context: Context) {
 
     /** Dispatches an explicit launcher intent; Executor verifies that the target actually reached foreground. */
     fun launch(component: ComponentName): Boolean {
+        // A visible JARVIS Activity is already foreground-eligible. Launch from it instead of
+        // asking the AccessibilityService to start another Activity from the background.
+        if (MainActivity.launchAppFromForeground(component)) return true
+
         val intent = Intent(Intent.ACTION_MAIN)
             .addCategory(Intent.CATEGORY_LAUNCHER)
             .setComponent(component)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && !hasBackgroundLaunchAccess()) {
+            L.w("Apps", "background app launch blocked by Android; open JARVIS first or grant Display over other apps")
+            return false
+        }
         return runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && hasBackgroundLaunchAccess()) {
                 // This is used only for an explicit user voice command and only after the user grants
@@ -246,6 +254,7 @@ object Instant {
     }
     private val repeat = setOf("again", "more", "a little more", "keep going", "كمان", "كمان مره", "زيد", "كمان شوي", "بعد")
     private val openPrefix = Regex("^(?:open|launch|start|افتح|افتحلي|افتح لي|شغل|شغللي|فوت على|روح على|ادخل على)\\s+(.+)$")
+    private val openSuffix = Regex("^(.+?)\\s+(?:open pannu|open pannidu|open pannunga|thira|thirakka|thirandhu vidu)$")
 
     private val leading = Regex("^(?:open|launch|go to|افتح|افتحلي|شغل|فوت على|روح على|ادخل على)\\s+(.+?)\\s+(?:and then|and|then|و بعدين|وبعدين|بعدين|و)\\s+.+$")
     private val leadingWa = Regex("^(?:افتح|افتحلي|شغل|فوت على|روح على|ادخل على)\\s+(\\S+(?:\\s\\S+)??)\\s+و\\S+.*$")
@@ -264,10 +273,14 @@ object Instant {
     /** Returns command lines, or null when the request needs the model. */
     fun match(text: String, lastScroll: String?, apps: Apps): List<String>? {
         val t = Words.norm(text)
+            .replace(Regex("^(hey\\s+)?(jarvis\\s+)?"), "")
+            .removePrefix("please ")
         phrases[t]?.let { return listOf(it) }
         if (t in repeat && lastScroll != null) return listOf(lastScroll)
-        openPrefix.matchEntire(t)?.let { m ->
-            val name = BilingualAppMatch.stripWrappers(m.groupValues[1])
+        val appName = openPrefix.matchEntire(t)?.groupValues?.get(1)
+            ?: openSuffix.matchEntire(t)?.groupValues?.get(1)
+        if (appName != null) {
+            val name = BilingualAppMatch.stripWrappers(appName)
             if (name.split(' ').size <= 4 && apps.find(name) != null) return listOf("open ${Observation.quote(name)}")
         }
         return null

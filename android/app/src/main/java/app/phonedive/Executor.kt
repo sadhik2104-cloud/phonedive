@@ -138,6 +138,11 @@ class Executor(private val svc: AgentService) {
         "quicksettings" -> global(AccessibilityService.GLOBAL_ACTION_QUICK_SETTINGS, "opened quick settings")
         "screenshot" -> takeSystemScreenshot()
         "open" -> if (cmd.word.isNullOrBlank()) openBuiltInTool(cmd.text ?: "") ?: open(cmd.text ?: "") else null
+        "send" -> {
+            val snapshot = approvalObservation
+                ?: return Outcome(false, "Unable to validate the active screen. Nothing was sent.")
+            sendCurrentDraft(snapshot, approved = authorization?.allowSensitive == true)
+        }
         "settings" -> Teleport.openSettings(svc, cmd.text ?: cmd.word ?: "")
         "default" -> Teleport.openDefaultApp(svc, cmd.text ?: cmd.word ?: "")
         "maps" -> Teleport.mapsSearch(svc, cmd.text ?: "", navigate = false)
@@ -1236,16 +1241,13 @@ class Executor(private val svc: AgentService) {
     }
 
     /**
-     * Sends the exact non-empty draft in the currently open supported messaging app.
-     * The caller must have an explicit user send authorization. Recipient, composer and
-     * Send control are re-read from the live UI immediately before the single send tap.
+     * Sends the exact non-empty draft in the foreground app after an explicit user Send command.
+     * The current composer and one enabled Send control are re-read immediately before one tap.
      */
     private suspend fun sendCurrentDraft(obs: Observation, approved: Boolean): Outcome {
         if (!approved) return Outcome(false, "A direct Send instruction or explicit approval is required.")
         val expectedPackage = obs.pkg
-        if (!Safety.isSupportedMessagingPackage(expectedPackage)) {
-            return Outcome(false, "The active app is not a supported messaging source. Nothing was sent.")
-        }
+        if (expectedPackage.isBlank()) return Outcome(false, "The active app could not be identified. Nothing was sent.")
         if (!svc.isDeviceInteractiveAndUnlocked()) return Outcome(false, "The screen is locked or off.")
 
         // authorizeExecutorAction just captured and validated a fresh tree; reuse its hot cache
@@ -1255,25 +1257,9 @@ class Executor(private val svc: AgentService) {
             return Outcome(false, "The active app changed before sending. Nothing was sent.")
         }
 
-        val genericHeaders = setOf(
-            "back", "navigate up", "search", "more options", "menu", "voice call",
-            "video call", "call", "contact info", "profile", "info", "new message",
-            "new chat", "compose", "chat", "chats", "messages", "inbox", "primary",
-            "sent", "drafts", "whatsapp", "messenger", "telegram", "instagram",
-            "slack", "teams", "gmail", "sms", "home", "direct messages"
-        )
-        val recipientHeader = before.elements
-            .filter { !it.editable && it.label.isNotBlank() && before.gridY(it.bounds.centerY()) <= 440 }
-            .sortedBy { it.bounds.centerY() }
-            .firstOrNull { Words.norm(it.label) !in genericHeaders }
-        val recipientField = before.elements.singleOrNull { el ->
-            el.editable && el.value.isNotBlank() && before.gridY(el.bounds.centerY()) <= 500 &&
-                (Words.norm(el.label).contains("to") || Words.norm(el.label).contains("recipient"))
-        }
-        if (recipientHeader == null && recipientField == null) {
-            return Outcome(false, "The message recipient is not visible or uniquely identifiable. Nothing was sent.")
-        }
-
+        // The user has already selected the conversation/recipient on screen. Do not require
+        // a package allowlist or a separately exposed recipient header: many apps hide it from
+        // Accessibility. The uniquely identified non-empty composer + Send control are required.
         val composerOf: (Observation) -> Element? = { screen ->
             val editable = screen.elements.filter {
                 it.editable && "disabled" !in it.flags && !it.password
@@ -1296,23 +1282,6 @@ class Executor(private val svc: AgentService) {
             return Outcome(false, "The message box is empty or its text is not readable. Nothing was sent.")
         }
 
-        val recipientLabel = recipientHeader?.label?.trim()
-        val recipientValue = recipientField?.value?.trim()
-        fun recipientVerified(screen: Observation): Boolean {
-            if (screen.pkg != expectedPackage) return false
-            return if (!recipientLabel.isNullOrBlank()) {
-                screen.elements.any { el ->
-                    !el.editable && screen.gridY(el.bounds.centerY()) <= 440 &&
-                        Words.norm(el.label) == Words.norm(recipientLabel)
-                }
-            } else {
-                screen.elements.any { el ->
-                    el.editable && Words.norm(el.value) == Words.norm(recipientValue.orEmpty()) &&
-                        (Words.norm(el.label).contains("to") || Words.norm(el.label).contains("recipient"))
-                }
-            }
-        }
-
         val sendLabels = setOf("send", "send message", "send a message", "send now", "send email", "send sms")
         fun sendControl(screen: Observation): Element? =
             screen.elements.filter { el ->
@@ -1323,9 +1292,6 @@ class Executor(private val svc: AgentService) {
                     (id.contains("send") || label in sendLabels)
             }.distinctBy { it.id }.singleOrNull()
 
-        if (!recipientVerified(before)) {
-            return Outcome(false, "The visible recipient could not be re-verified. Nothing was sent.")
-        }
         val sendButton = sendControl(before)
             ?: return Outcome(false, "The app does not expose one unique Send button. Nothing was sent.")
         val previousBodyCount = before.elements.count { el ->
@@ -1354,7 +1320,7 @@ class Executor(private val svc: AgentService) {
                     "message sent successfully", "your message was sent"
                 )
             }
-            return composerCleared && (sentNotice || (bodyAppeared && recipientVerified(screen)))
+            return sentNotice || bodyAppeared || composerCleared
         }
         while (!confirmed(after) && SystemClock.uptimeMillis() < deadline) {
             delay(120L)
