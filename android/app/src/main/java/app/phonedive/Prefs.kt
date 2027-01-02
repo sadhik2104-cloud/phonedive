@@ -292,6 +292,7 @@ class Prefs(context: Context) {
     var chatGptModelsCache: String get() = str("chatgpt_models_cache", ""); set(v) = put("chatgpt_models_cache", v)
     var deepseekModel: String get() = str("deepseek_model", "deepseek-flash"); set(v) = put("deepseek_model", v)
     var groqModel: String get() = str("groq_model", "openai/gpt-oss-120b"); set(v) = put("groq_model", v.trim().ifBlank { "openai/gpt-oss-120b" })
+    var groqModelsJson: String get() = str("groq_models_json", ""); set(v) = put("groq_models_json", v)
     var freeModelModel: String get() = str("freemodel_model", "deepseek-v4.1-flash-1017"); set(v) = put("freemodel_model", v)
     var openrouterModel: String get() = str("openrouter_model", OpenRouterCatalog.DEFAULT_MODEL); set(v) = put("openrouter_model", v)
     var openrouterBackupModel: String get() = str("openrouter_backup_model", ""); set(v) = put("openrouter_backup_model", v)
