@@ -35,6 +35,7 @@ class TtsEngine(private val context: Context, private val prefs: Prefs) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val main = Handler(Looper.getMainLooper())
     private val generation = AtomicLong(0L)
+    private val songAccompaniment = SongAccompaniment()
     private var sysTts: TextToSpeech? = null
     @Volatile private var sysReady = false
     private var activeEnginePkg: String = ""
@@ -152,6 +153,7 @@ class TtsEngine(private val context: Context, private val prefs: Prefs) {
         runCatching { sysTts?.engines?.map { it.name to it.label }.orEmpty() }.getOrDefault(emptyList())
 
     fun speakCue(text: String, after: (() -> Unit)? = null) {
+        SongRequestPolicy.extractMarked(text)?.let { lyrics -> speakSong(lyrics, after); return }
         if (text.isBlank()) {
             after?.invoke()
             return
@@ -201,6 +203,10 @@ class TtsEngine(private val context: Context, private val prefs: Prefs) {
 
     fun speak(text: String, force: Boolean = false, after: (() -> Unit)? = null) {
         val mode = prefs.ttsMode
+        SongRequestPolicy.extractMarked(text)?.let { lyrics ->
+            if (force || mode != "off") speakSong(lyrics, after) else after?.invoke()
+            return
+        }
         if ((!force && mode == "off") || text.isBlank()) {
             after?.invoke()
             return
@@ -241,6 +247,7 @@ class TtsEngine(private val context: Context, private val prefs: Prefs) {
     }
 
     fun stop() {
+        songAccompaniment.stop()
         // Invalidate first: delayed TTS callbacks and PCM loops must see the stop immediately.
         generation.incrementAndGet()
         activeSystemUtteranceId = null
@@ -270,6 +277,7 @@ class TtsEngine(private val context: Context, private val prefs: Prefs) {
     private fun finish(token: Long) {
         main.post {
             if (!isCurrent(token)) return@post
+            songAccompaniment.stop()
             speaking = false
             activeSystemUtteranceId = null
             activeSystemToken = -1L
@@ -498,13 +506,43 @@ class TtsEngine(private val context: Context, private val prefs: Prefs) {
         }.getOrNull()
     }
 
-    private fun speakGemini(text: String, token: Long, voiceName: String): GeminiSpeechOutcome {
+    private fun speakSong(text: String, after: (() -> Unit)? = null) {
+        if (text.isBlank()) { after?.invoke(); return }
+        main.post {
+            stop()
+            val token = generation.incrementAndGet()
+            speaking = true
+            onDone = after
+            songAccompaniment.start(text)
+            if (prefs.geminiKey.isNullOrBlank()) {
+                L.w(TAG, "No Gemini neural voice key; using local speech over the free local backing track")
+                speakSystem(text, token)
+                return@post
+            }
+            playJob = scope.launch {
+                val outcome = speakGemini(text, token, prefs.geminiVoice, singing = true)
+                if (!isCurrent(token)) return@launch
+                val fallback = outcome.fallbackText
+                if (fallback != null) {
+                    songAccompaniment.stop()
+                    main.post { if (isCurrent(token)) speakSystem(fallback, token) }
+                } else finish(token)
+            }
+        }
+    }
+
+    private fun speakGemini(
+        text: String,
+        token: Long,
+        voiceName: String,
+        singing: Boolean = false,
+    ): GeminiSpeechOutcome {
         val key = prefs.geminiKey ?: return GeminiSpeechOutcome(false, text)
         val chunks = SpeechTextChunks.split(text, maxChars = 220)
         if (chunks.isEmpty()) return GeminiSpeechOutcome(true)
         for (index in chunks.indices) {
             if (!isCurrent(token)) return GeminiSpeechOutcome(false)
-            val pcm = requestGeminiPcm(chunks[index], key, voiceName) ?: run {
+            val pcm = requestGeminiPcm(chunks[index], key, voiceName, singing) ?: run {
                 if (!isCurrent(token)) return GeminiSpeechOutcome(false)
                 return GeminiSpeechOutcome(false, chunks.drop(index).joinToString(" "))
             }
@@ -516,13 +554,19 @@ class TtsEngine(private val context: Context, private val prefs: Prefs) {
         return GeminiSpeechOutcome(true)
     }
 
-    private fun requestGeminiPcm(text: String, key: String, voiceName: String): ByteArray? {
+    private fun requestGeminiPcm(
+        text: String,
+        key: String,
+        voiceName: String,
+        singing: Boolean = false,
+    ): ByteArray? {
         val model = prefs.geminiTtsModel
         val style = ExpressiveSpeech.metadataStyle(
             text = text,
             responseStyle = prefs.responseStyle,
             adaptive = prefs.affectiveAdaptationEnabled,
             voiceSpeed = prefs.voiceSpeed,
+            singing = singing,
         )
         val contentPart = JSONObject()
             .put("type", "text")

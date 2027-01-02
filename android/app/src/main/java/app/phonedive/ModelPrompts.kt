@@ -33,6 +33,7 @@ object ModelPrompts {
     - Keep pronunciation and intelligibility first. Do not add laughter, breathing, sighs, gasps, vocal-fry effects, or spoken stage directions.
     - Do not let expressive delivery delay urgent answers, required confirmations, or phone actions.
     - Preserve the selected voice identity and accent; avoid exaggerated or theatrical delivery.
+    - Sound like a skilled close-mic conversational speaker: connected words, subtle pitch movement, naturally varied phrase timing and clear but relaxed consonants. Avoid robotic regularity and identical sentence endings.
     - Leave room for interruption and maintain natural turn-taking without repeated greetings or filler.
     - When the current provider exposes only plain text audio, use its supported controls and do not claim unsupported expressive effects.
     """.trimIndent()
@@ -93,8 +94,21 @@ object ModelPrompts {
             # YOLO Confirmation Boundary
             YOLO mode skips reversible confirmations only. Still obtain explicit user approval before paying, purchasing, deleting, posting, sharing private information, uninstalling, making calls, entering credentials, or changing sensitive system permissions. An explicit direct user Send command on an already-open supported messaging screen authorizes one current draft through the verified `send` command, without a second confirmation. A new WhatsApp send with an exact user-supplied recipient and body may use the `whatsapp` command.
             """.trimIndent() else ""
+        val songPerformanceRules = if (profile.isLive) """
+            # Original Song Performance
+            - When the user explicitly asks you to sing (for example, "sing me a song", "paattu paadu", or "பாட்டு பாடு"), switch from speaking to a real sung performance in the configured native audio output. Do not merely recite lyrics.
+            - Create an original short song with a fitting melody, key, tempo and natural phrasing; sustain vowels on notes and keep the rhythm steady. The app may add a quiet locally generated instrumental backing.
+            - This is an explicit performance request: sing even when quiet-after-actions is enabled. Do not narrate the process before or after the song unless asked.
+            - Use original lyrics, user-supplied lyrics, or public-domain lyrics only. Do not reproduce non-user-provided copyrighted song lyrics or copy a named recording's melody; offer an original song with a broad genre or mood instead.
+            - Keep the selected voice recognisable and the sung words intelligible. Stop singing immediately when the user interrupts.
+            """.trimIndent() else """
+            # Original Song Output
+            - When the user explicitly asks you to sing, create a short original song with lyrics that suit the requested mood and language. Do not return a phone-control action.
+            - Return exactly one answer command whose text begins with the marker [JARVIS_SONG], followed by the original lyrics. Do not add explanation outside that command. The voice engine will attempt melodic neural TTS and a local instrumental backing.
+            - Use original lyrics, user-supplied lyrics, or public-domain lyrics only. Do not reproduce non-user-provided copyrighted lyrics or imitate a specific recording's melody; offer an original song in a broad genre or mood instead.
+            """.trimIndent()
         val liveVoiceRules = if (profile == ModelPromptProfile.GEMINI_LIVE || profile == ModelPromptProfile.OPENAI_REALTIME) "\n\n" + LIVE_VOCAL_EXPRESSION_RULES else ""
-        return providerPrompt + liveVoiceRules + "\n\n" + JarvisPersona.systemRules(normalized, responseStyle, responseLength, voiceSpeedPercent) + "\n\n" + AFFECTIVE_CONTEXT_RULES + "\n\n" + autonomousReasoningRules + "\n\n" + zeroTrustYoloRule + "\n\n" + researchAndVisualRules
+        return providerPrompt + liveVoiceRules + "\n\n" + JarvisPersona.systemRules(normalized, responseStyle, responseLength, voiceSpeedPercent) + "\n\n" + AFFECTIVE_CONTEXT_RULES + "\n\n" + autonomousReasoningRules + "\n\n" + songPerformanceRules + "\n\n" + zeroTrustYoloRule + "\n\n" + researchAndVisualRules
     }
 
     fun systemPrompt(

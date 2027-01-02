@@ -72,6 +72,17 @@ class GeminiLiveClient(
     private val startMicOnStart: Boolean = true,
 ) : LiveSession {
     private val recorder = LiveTurnRecorder()
+    private val songAccompaniment = SongAccompaniment()
+    @Volatile private var singingTurnActive = false
+
+    private fun activateSongModeIfRequested(text: String) {
+        if (!singingTurnActive && SongRequestPolicy.isSingingRequest(text)) {
+            singingTurnActive = true
+            songAccompaniment.start(text)
+            L.i(TAG, "live: original song mode activated with local instrumental backing")
+        }
+    }
+
     private fun recordTurn() { recorder.turn(lastObservedTree?.app.orEmpty())?.let(onTurnRecorded) }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val main = Handler(Looper.getMainLooper())
@@ -213,6 +224,7 @@ class GeminiLiveClient(
         recorder.heard(text)
         turnHadAudioOutput = false
         stopPlayback()
+        activateSongModeIfRequested(text)
         ensureConnected()
         lastActivityAt = SystemClock.uptimeMillis()
         modelBusy = true
@@ -276,6 +288,8 @@ class GeminiLiveClient(
     }
 
     override fun stopPlayback() {
+        singingTurnActive = false
+        songAccompaniment.stop()
         MainActivity.interruptSpatialRealAvatar()
         playQueue.clear()
         playbackFallbacks.clear()
@@ -290,6 +304,8 @@ class GeminiLiveClient(
     }
 
     override fun close() {
+        singingTurnActive = false
+        songAccompaniment.stop()
         closed = true
         micStreaming = false
         confirmBox?.complete(false)
@@ -678,7 +694,10 @@ class GeminiLiveClient(
                     val box = confirmBox
                     // A confirmation answer belongs to the pending authorization only; do not
                     // feed "yes" or "no" back to the model as a fresh command.
-                    if (box == null) onUserTranscript(text)
+                    if (box == null) {
+                        activateSongModeIfRequested(text)
+                        onUserTranscript(text)
+                    }
                     recorder.heard(text)
                     // The mic is reopened only after the prompt ends. Do not depend on a
                     // separate ACTIVITY_START packet: some Live sessions deliver transcription
@@ -1100,7 +1119,13 @@ class GeminiLiveClient(
                     }
                     if (bytes.isEmpty()) {
                         MainActivity.endSpatialRealTurn()
-                        val fallback = playbackFallbacks.poll().orEmpty()
+                        val wasSinging = singingTurnActive
+                        singingTurnActive = false
+                        if (wasSinging) songAccompaniment.stop()
+                        val rawFallback = playbackFallbacks.poll().orEmpty()
+                        val fallback = if (wasSinging && rawFallback.isNotBlank()) {
+                            SongRequestPolicy.mark(rawFallback)
+                        } else rawFallback
                         // AudioTrack.write() accepting bytes does not prove the PCM contains audible speech.
                         // If the Live stream is silent (or the device rejects playback), speak its text locally.
                         if (fallback.isNotBlank() && (!turnHadAudioOutput || !turnHadAudioPlayback)) {
