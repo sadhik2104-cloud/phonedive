@@ -147,6 +147,15 @@ class Prefs(context: Context) {
                 .putBoolean("fast_pause_020_v1937", true)
                 .apply()
         }
+
+        // v1.9.65: prefer natural conversational speed instead of the old forced 1.5x default.
+        if (!sp.getBoolean("natural_voice_speed_v1965", false)) {
+            val oldSpeed = sp.getInt("voice_speed_percent", VoiceSpeedPolicy.DEFAULT_PERCENT)
+            sp.edit()
+                .putInt("voice_speed_percent", if (oldSpeed >= 145) 112 else oldSpeed.coerceIn(85, 150))
+                .putBoolean("natural_voice_speed_v1965", true)
+                .apply()
+        }
     }
 
     private fun str(name: String, default: String) = sp.getString(name, default) ?: default

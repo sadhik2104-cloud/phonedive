@@ -2673,11 +2673,12 @@ class Agent(private val svc: AgentService) {
         when (cmd.verb) {
             "answer" -> {
                 val s = cmd.text ?: ""
-                log("answer: $s")
-                task.lastAgentMessage = s
-                svc.overlay.agentText(s, 10_000L)
+                val display = SongRequestPolicy.displayText(s)
+                log("answer: ${display.take(180)}")
+                task.lastAgentMessage = display
+                svc.overlay.agentText(display, 10_000L)
                 svc.voice.say(s)
-                task.log += "answered"
+                task.log += if (SongRequestPolicy.isMarkedSong(s)) "sang original song" else "answered"
                 return null
             }
             "done" -> {
