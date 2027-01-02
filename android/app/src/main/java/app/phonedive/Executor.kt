@@ -1279,7 +1279,7 @@ class Executor(private val svc: AgentService) {
             val labelled = editable.filter { el ->
                 val cue = Words.norm(el.label + " " + el.viewId)
                 screen.gridY(el.bounds.centerY()) >= 350 &&
-                    listOf("message", "chat_message", "compose", "reply", "body").any(cue::contains)
+                    listOf("message", "chat_message", "compose", "reply", "body").any { cue.contains(it) }
             }
             when {
                 labelled.size == 1 -> labelled.single()
