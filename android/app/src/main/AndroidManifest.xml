@@ -124,5 +124,11 @@
         <activity android:name=".CameraVisionActivity" android:exported="false"/>
         <activity android:name=".SyncBundleActivity" android:exported="false"/>
 
+        <activity android:name=".VideoEditActivity" android:exported="true" android:label="JARVIS Video" android:theme="@style/Theme.PhoneDive">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity>
     </application>
 </manifest>

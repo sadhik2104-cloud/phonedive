@@ -164,7 +164,7 @@ class CameraVisionActivity : ComponentActivity() {
         status = TextView(this).apply {
             text = "Checking camera permission…"
             textSize = 13f
-            setTextColor(DivePalette.SKY_CYAN)
+            setTextColor(DivePalette.SEA_LIGHT)
             gravity = Gravity.CENTER
         }
         root.addView(status, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = 10.dp() })

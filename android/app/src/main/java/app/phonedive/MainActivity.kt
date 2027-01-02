@@ -141,8 +141,8 @@ class MainActivity : Activity() {
     private val textPrimary = DivePalette.INK
     private val textMuted = DivePalette.DETAIL
     private val textHint = DivePalette.MUTED
-    private val accentBlue = DivePalette.SKY_BLUE
-    private val accentBlueDeep = DivePalette.SKY_DEEP
+    private val accentBlue get() = DivePalette.SKY_BLUE
+    private val accentBlueDeep get() = DivePalette.SKY_DEEP
     private val accentGreen = DivePalette.SEA
     private val accentRed = DivePalette.CORAL_DEEP
     private val dialogTheme = android.R.style.Theme_DeviceDefault_Light_Dialog_Alert
@@ -160,6 +160,7 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        applyAccent(Prefs(this).uiAccent)
         try {
         applyLightEdgeToEdge(this)
         prefs = Prefs(this)
@@ -333,6 +334,13 @@ class MainActivity : Activity() {
             LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(6f) }
         )
         cockpitMain.addView(cameraAction, lp(bottom = 14))
+
+        cockpitMain.addView(
+            pillButton("VIDEO EDITOR", accentBlue) {
+                startActivity(Intent(this@MainActivity, VideoEditActivity::class.java))
+            },
+            lp(bottom = 14)
+        )
 
         // Actionable Coded Session Fault Card (PD-60..PD-65)
         faultCardBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
@@ -519,6 +527,29 @@ class MainActivity : Activity() {
             refresh()
         })
         settingsPage.addView(voiceCard, lp(bottom = 18))
+
+        settingsPage.addView(sectionLabel("Appearance"), lp(bottom = 8))
+        val lookCard = card()
+        lookCard.addView(rowLabel("Font"), lp(bottom = 6))
+        val fontBar = segmentedContainer()
+        listOf("" to "Default", "sans-serif-light" to "Light", "serif" to "Serif",
+            "sans-serif-condensed" to "Narrow", "monospace" to "Mono").forEach { (family, name) ->
+            fontBar.addView(segmentBtn(name, prefs.uiFont == family) { prefs.uiFont = family; recreate() })
+        }
+        lookCard.addView(fontBar, lp(bottom = 12))
+        lookCard.addView(rowLabel("Spacing"), lp(bottom = 6))
+        val spaceBar = segmentedContainer()
+        listOf(75 to "Compact", 100 to "Normal", 130 to "Roomy").forEach { (pct, name) ->
+            spaceBar.addView(segmentBtn(name, prefs.uiSpacing == pct) { prefs.uiSpacing = pct; recreate() })
+        }
+        lookCard.addView(spaceBar)
+        lookCard.addView(rowLabel("Color"), lp(top = 12, bottom = 6))
+        val colorBar = segmentedContainer()
+        listOf("Violet", "Blue", "Green", "Orange", "Pink").forEachIndexed { index, name ->
+            colorBar.addView(segmentBtn(name, prefs.uiAccent == index) { prefs.uiAccent = index; recreate() })
+        }
+        lookCard.addView(colorBar)
+        settingsPage.addView(lookCard, lp(bottom = 18))
 
         // ---- Section 3: Access (Required + Keep Alive) ----
         settingsPage.addView(sectionLabel(getString(R.string.section_required_access)), lp(bottom = 8))
@@ -986,6 +1017,8 @@ class MainActivity : Activity() {
             addView(frame, FrameLayout.LayoutParams(-1, -1))
         }
         setContentView(shell)
+        // Screens are rebuilt in code, so re-apply the chosen font whenever the layout changes.
+        shell.viewTreeObserver.addOnGlobalLayoutListener { applyFont(shell) }
         setSettingsVisible(showingSettings, sync = false)
         } catch (failure: Exception) {
             showStartupRecovery(failure)
@@ -2800,7 +2833,7 @@ class MainActivity : Activity() {
 
     private fun card() = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        setPadding(dp(16f), dp(14f), dp(16f), dp(14f))
+        setPadding(space(16f), space(14f), space(16f), space(14f))
         background = diveCardDrawable(d, 24f)
         applySkyElevation(4f)
     }
@@ -3438,7 +3471,34 @@ class MainActivity : Activity() {
     }
 
     private fun lp(top: Int = 0, bottom: Int = 0) =
-        LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(top.toFloat()); bottomMargin = dp(bottom.toFloat()) }
+        LinearLayout.LayoutParams(-1, -2).apply { topMargin = space(top.toFloat()); bottomMargin = space(bottom.toFloat()) }
+
+    private fun applyAccent(index: Int) {
+        val (main, start, deep) = listOf(
+            Triple(0xFF5B4DF5, 0xFF4F6BFF, 0xFF5B34D6),
+            Triple(0xFF1D6FE0, 0xFF2684FF, 0xFF1552B5),
+            Triple(0xFF0B8457, 0xFF12A36D, 0xFF086B45),
+            Triple(0xFFC2560C, 0xFFE06A14, 0xFF9E4308),
+            Triple(0xFFC02670, 0xFFE0388A, 0xFF99185A),
+        )[index]
+        DivePalette.SKY_BLUE = main.toInt()
+        DivePalette.SKY_START = start.toInt()
+        DivePalette.SKY_DEEP = deep.toInt()
+    }
+
+    private fun space(v: Float) = dp(v * prefs.uiSpacing / 100f)
+
+    private fun applyFont(view: View) {
+        val family = prefs.uiFont
+        if (family.isEmpty()) return
+        if (view is TextView) {
+            val style = view.typeface?.style ?: Typeface.NORMAL
+            val wanted = Typeface.create(Typeface.create(family, Typeface.NORMAL), style)
+            if (view.typeface != wanted) view.typeface = wanted
+        } else if (view is android.view.ViewGroup) {
+            for (i in 0 until view.childCount) applyFont(view.getChildAt(i))
+        }
+    }
 
     private val shareRequest = ShareRequest()
 

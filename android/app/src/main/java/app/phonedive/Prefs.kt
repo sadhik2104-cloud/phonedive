@@ -353,6 +353,11 @@ class Prefs(context: Context) {
     /** Silence that ends an utterance, in milliseconds. Used by the Gemini speech-to-text. */
     var pauseMs: Int get() = int("pause_ms", 200).coerceIn(200, 5000); set(v) = put("pause_ms", v.coerceIn(200, 5000))
 
+    /** Appearance: font family name ("" keeps the default) and spacing factor in percent. */
+    var uiFont: String get() = str("ui_font", ""); set(v) = put("ui_font", v)
+    var uiAccent: Int get() = int("ui_accent", 0).coerceIn(0, 4); set(v) = put("ui_accent", v)
+    var uiSpacing: Int get() = int("ui_spacing", 100).coerceIn(70, 140); set(v) = put("ui_spacing", v.coerceIn(70, 140))
+
     // ---- Natural Voice Output (TTS) ----
     // "off" (quiet, text card only) | "gemini_tts" (free Gemini neural Arabic+English) | "system" (Android / Sherpa-ONNX engine)
     var ttsMode: String

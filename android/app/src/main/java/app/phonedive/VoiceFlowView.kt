@@ -77,7 +77,7 @@ class VoiceFlowView(context: Context) : View(context) {
     private fun startAnimator() {
         if (!animationsAllowed() || visibility != VISIBLE || (!listening && !speaking) || animator != null) return
         animator = ValueAnimator.ofFloat(0f, (PI * 2.0).toFloat()).apply {
-            duration = 1800L
+            duration = 700L
             repeatCount = ValueAnimator.INFINITE
             interpolator = LinearInterpolator()
             addUpdateListener {
