@@ -962,6 +962,8 @@ class Agent(private val svc: AgentService) {
         // Zero-LLM fast path: an explicit Send command operates on the active app's current draft.
         // The executor still requires one unambiguous composer and one enabled Send control.
         if (Safety.isSendActionCommand(trimmed) && !svc.frontApp().isNullOrBlank()) {
+            // Also covers typed requests and callers that do not pass through Voice.Listener.
+            noteExplicitSendIntent(trimmed)
             log("explicit current-draft Send -> local fast path")
             runInstant(listOf("send"))
             return
