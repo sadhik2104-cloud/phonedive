@@ -1367,9 +1367,19 @@ class Agent(private val svc: AgentService) {
             return ActionAuthorization(false, false, auditId, "The screen changed before confirmation. Nothing was executed; please retry.")
         }
 
-        // A direct user-requested WhatsApp send is pre-authorized by the user's command.
-        // Keep the fresh screen/state guard above, then let Executor verify recipient + exact draft
-        // before it presses Send. No second spoken approval is requested for this one action.
+        // A short, explicit spoken "send" command authorizes exactly one current draft
+        // across supported messaging apps. Executor still rechecks the visible recipient,
+        // non-empty draft and unique Send control before performing a single tap.
+        val hasPendingSendIntent = consumeExplicitSendIntent()
+        if (cmd.verb == "send" &&
+            (Safety.isSendActionCommand(current?.text.orEmpty()) || hasPendingSendIntent) &&
+            Safety.isSupportedMessagingPackage(freshBefore.pkg)
+        ) {
+            recordActionAudit(auditId, cmd, freshBefore, "explicit_user_current_draft_send_authorized")
+            return ActionAuthorization(true, true, auditId)
+        }
+
+        // Direct WhatsApp sends with a recipient and exact body remain pre-authorized too.
         if (cmd.verb == "whatsapp" && Safety.isDirectWhatsAppSendRequest(
                 current?.text.orEmpty(), cmd.text.orEmpty(), cmd.word.orEmpty()
             )
@@ -2314,6 +2324,23 @@ class Agent(private val svc: AgentService) {
         }
     }
 
+    @Volatile private var explicitSendIntentExpiresAt = 0L
+
+    /** Preserves a just-spoken direct Send instruction when a Live model invokes its tool asynchronously. */
+    fun noteExplicitSendIntent(text: String) {
+        explicitSendIntentExpiresAt = if (Safety.isSendActionCommand(text)) {
+            SystemClock.uptimeMillis() + 12_000L
+        } else {
+            0L
+        }
+    }
+
+    private fun consumeExplicitSendIntent(): Boolean {
+        val expiresAt = explicitSendIntentExpiresAt
+        explicitSendIntentExpiresAt = 0L
+        return expiresAt > SystemClock.uptimeMillis()
+    }
+
     private var lastProgressSpokenAt = 0L
     private var lastProgressSpokenText = ""
     private var earlyMediaCommand: QuickCommand? = null
@@ -2363,7 +2390,7 @@ class Agent(private val svc: AgentService) {
             "screen-ல் தேவையான பகுதியைப் பார்க்கிறேன்." to "I'm moving to the relevant part of the screen."
         "maps", "navigate" ->
             "இப்போ வழியைத் திறக்கிறேன்." to "I'm opening the route."
-        "sms", "mail", "whatsapp", "call" ->
+        "sms", "mail", "whatsapp", "send", "call" ->
             "அடுத்த communication step-ஐச் செய்கிறேன்." to "I'm handling the next communication step."
         else ->
             "அடுத்த படியைச் செய்கிறேன்." to "I'm performing the next step."
@@ -2794,6 +2821,7 @@ class Agent(private val svc: AgentService) {
             "yt" -> res.getString(R.string.step_youtube)
             "playstore" -> res.getString(R.string.step_store)
             "whatsapp" -> res.getString(R.string.step_whatsapp)
+            "send" -> "Send message"
             "sms" -> res.getString(R.string.step_sms)
             "mail" -> res.getString(R.string.step_email)
             "call" -> res.getString(R.string.step_call)
@@ -2945,6 +2973,28 @@ object Safety {
             normalizedRequest.contains(normalizedMessage)
     }
 
+    /**
+     * Only short imperative utterances count as a one-tap Send command. Full sentences that
+     * merely mention "send" remain ordinary dictation so message bodies are not misrouted.
+     */
+    fun isSendActionCommand(request: String): Boolean {
+        val normalized = Words.norm(request)
+        if (normalized.isBlank() || explicitNoSendIntent.containsMatchIn(normalized)) return false
+        val command = normalized.replace(Regex("^(hey\\s+)?(jarvis\\s+)?"), "").trim()
+        return command in setOf(
+            "send", "send it", "send this", "send that", "send now",
+            "send message", "send the message", "send this message", "send it now",
+            "send message now", "send pannu", "send pannidu", "send pannunga",
+            "send pannidu now", "send pannunga now", "send pannu now",
+            "anupu", "anuppu", "anupidu", "anuppidu", "anupunga", "anuppunga",
+            "message anupu", "message anuppu", "message anupidu", "message anuppidu",
+            "itha anupu", "itha anuppu", "idha anuppu", "ithai anuppu",
+            "tap send", "click send", "press send",
+            "அனுப்பு", "அனுப்பிடு", "அனுப்புங்க", "அனுப்புங்கள்",
+            "அனுப்பிவிடு", "அனுப்பி விடு"
+        )
+    }
+
     /** Passwords and OS permission dialogs still require explicit approval (never auto-proceed). */
     fun requiresManualApproval(text: String): Boolean {
         val n = Words.norm(text)
@@ -2952,9 +3002,15 @@ object Safety {
     }
     private val messaging = setOf(
         "com.whatsapp", "com.whatsapp.w4b", "com.google.android.apps.messaging",
-        "com.google.android.gm", "com.instagram.android", "com.facebook.orca", "com.twitter.android",
-        "com.snapchat.android", "com.linkedin.android", "com.microsoft.teams", "com.slack"
+        "com.android.mms", "com.samsung.android.messaging", "com.google.android.gm",
+        "com.instagram.android", "com.facebook.orca", "com.twitter.android",
+        "com.snapchat.android", "com.linkedin.android", "com.microsoft.teams", "com.slack",
+        "org.telegram.messenger", "org.thoughtcrime.securesms", "com.discord",
+        "com.viber.voip", "com.skype.raider"
     )
+
+    fun isSupportedMessagingPackage(packageName: String): Boolean =
+        packageName.lowercase() in messaging
 
     fun risk(cmd: Cmd, obs: Observation, svc: AgentService): String? {
         val res = Strings.of(svc, svc.agent.userArabic)
@@ -2991,6 +3047,7 @@ object Safety {
                 if (cmd.verb == "type_enter" && obs.pkg in messaging) return "!" + res.getString(R.string.risk_send_message)
             }
             "enter" -> if (obs.pkg in messaging) return "!" + res.getString(R.string.risk_send_message)
+            "send" -> return "!Send the current visible message draft to the recipient shown in $app?"
             "call" -> {
                 val num = cmd.text.orEmpty()
                 return "!" + res.getString(R.string.risk_call_fmt, num)
@@ -3025,6 +3082,7 @@ object Safety {
         }
         val target = cmd.ref?.let { obs.element(it)?.label }?.takeIf { it.isNotBlank() }
         return when (cmd.verb) {
+            "send" -> "Send the current message draft to the visible recipient in $app?"
             "call" -> "Place a phone call to ${cmd.text.orEmpty()}?"
             "whatsapp" -> "Send the prepared WhatsApp message to ${cmd.text.orEmpty()} now? It will be sent only after your clear spoken approval."
             "sms" -> "Prepare an SMS draft for ${cmd.text.orEmpty()}? It will not be sent automatically."
