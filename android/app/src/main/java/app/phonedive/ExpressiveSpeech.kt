@@ -29,7 +29,7 @@ internal object ExpressiveSpeech {
         val profile = profile(text, responseStyle, adaptive, voiceSpeed)
         return listOfNotNull(
             if (singing) "perform the supplied original lyrics as a genuine melodic sung vocal, not spoken or read aloud; sustain vowel notes naturally, follow a consistent tune and keep consonants clear" else null,
-            "natural close-mic human-like speech, connected articulation, subtle pitch drift across phrases, relaxed consonant transitions and non-uniform meaning-based micro-pauses",
+            "natural close-mic human-like speech, connected articulation, subtle pitch drift across phrases, varied phrase rhythm, relaxed consonant transitions and non-uniform meaning-based micro-pauses",
             "avoid flat monotone delivery, identical sentence endings, robotic timing or exaggerated theatrical effects",
             profile.styleDirective,
             profile.affectiveDescriptor,
