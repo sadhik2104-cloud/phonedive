@@ -50,6 +50,18 @@ jobs:
               raise SystemExit("Could not set the expected Android version fields.")
           gradle.write_text(text)
 
+          editor = Path("android/app/src/main/java/app/phonedive/VideoEditActivity.kt")
+          editor_text = editor.read_text()
+          editor_text = editor_text.replace(
+              "import androidx.media3.effect.Presentation",
+              "import androidx.media3.effect.Presentation\\nimport androidx.media3.effect.StaticOverlaySettings"
+          )
+          editor_text = editor_text.replace(
+              "BitmapOverlay.createStaticBitmapOverlay(this, it)",
+              "BitmapOverlay.createStaticBitmapOverlay(this, it, StaticOverlaySettings.Builder().build())"
+          )
+          editor.write_text(editor_text)
+
           main = Path("android/app/src/main/java/app/phonedive/MainActivity.kt")
           text = main.read_text()
           marker = "        cockpitMain.addView(cameraAction, lp(bottom = 14))"
