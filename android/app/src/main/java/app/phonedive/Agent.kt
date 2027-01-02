@@ -913,6 +913,17 @@ class Agent(private val svc: AgentService) {
         if (busy && addWhileBusy(trimmed)) return
         svc.wake.stop()
 
+        // Zero-LLM fast path: an explicit Send command on an active supported message screen
+        // executes the verified one-draft action locally instead of paying for a planner round-trip.
+        if (Safety.isSendActionCommand(trimmed) &&
+            Safety.isSupportedMessagingPackage(svc.frontApp().orEmpty())
+        ) {
+            log("explicit current-draft Send -> local fast path")
+            runInstant(listOf("send"))
+            conversation.record(ConversationTurn(trimmed, "", "current message send requested and verified by executor"))
+            return
+        }
+
         // Deterministic local requests must bypass Live/cloud sessions.
         // 1. Zero-LLM 0ms Offline Phone Tools (math, conversions, world clock, battery, storage).
         LocalTools.answer(svc, trimmed)?.let { ans ->
