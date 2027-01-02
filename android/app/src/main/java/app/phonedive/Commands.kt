@@ -13,7 +13,7 @@ package app.phonedive
  *   type_enter "text" [#N | -> "Field"]
  *   search "query"                     appsearch "App" -> "query"
  *   key clear|backspace|search|select_all|copy|paste|undo|tab|enter
- *   enter | hide_keyboard | back | home | recents | notifications | quicksettings
+ *   enter | send | hide_keyboard | back | home | recents | notifications | quicksettings
  *   open "App"                         open "App" -> "TabLabel"
  *   list_apps ["query"]                device_info
  *   settings "wifi|bluetooth|..."      default "camera|browser|maps|..."
@@ -42,7 +42,7 @@ data class Cmd(
     companion object {
         val MUTATING = setOf(
             "tap", "long", "double", "drag", "swipe", "stroke", "circle", "scroll", "scroll_until", "wait_for",
-            "type", "replace", "type_enter", "search", "appsearch", "key", "enter", "hide_keyboard",
+            "type", "replace", "type_enter", "search", "appsearch", "key", "enter", "send", "hide_keyboard",
             "back", "home", "recents", "notifications", "quicksettings", "screenshot",
             "open", "settings", "default", "maps", "navigate", "yt", "yt_play", "yt_home", "yt_pause", "yt_resume", "yt_stop", "yt_fullscreen", "spotify", "playstore", "websearch",
             "whatsapp", "sms", "mail", "call", "set_clip", "volume", "timer", "alarm", "url", "diagram"
@@ -50,7 +50,7 @@ data class Cmd(
         val DRAWING = setOf("stroke", "circle")
         val SCREEN_CHANGING = setOf(
             "tap", "long", "double", "drag", "swipe", "scroll", "scroll_until", "type_enter", "search", "appsearch",
-            "enter", "hide_keyboard", "back", "home", "recents", "notifications", "quicksettings", "screenshot",
+            "enter", "send", "hide_keyboard", "back", "home", "recents", "notifications", "quicksettings", "screenshot",
             "open", "settings", "default", "maps", "navigate", "yt", "yt_play", "yt_home", "yt_pause", "yt_resume", "yt_stop", "yt_fullscreen", "spotify", "playstore", "websearch",
             "whatsapp", "sms", "mail", "call", "timer", "alarm", "url", "diagram"
         )
@@ -105,7 +105,7 @@ object Grammar {
         "notifs" to "read_notifs", "clipboard" to "read_clip", "noop" to "ignore",
     )
     private val bare = setOf(
-        "enter", "hide_keyboard", "back", "home", "recents", "notifications", "quicksettings", "screenshot",
+        "enter", "send", "hide_keyboard", "back", "home", "recents", "notifications", "quicksettings", "screenshot",
         "yt_home", "yt_pause", "yt_resume", "yt_stop", "yt_fullscreen", "clear", "look", "ignore", "read_notifs", "read_clip", "device_info"
     )
     private val stringVerbs = setOf(

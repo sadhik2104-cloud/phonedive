@@ -390,6 +390,8 @@
     <string name="hint_quiet_auto_end">بعد دقيقتين دون استخدام تنتهي الجلسة وتتوقف مشاركة الشاشة.</string>
     <string name="switch_yolo_mode">وضع YOLO (تخطي التأكيدات)</string>
     <string name="hint_yolo_mode">تنفيذ جميع الأوامر مباشرة دون إظهار نافذة التأكيد (نعم/لا).</string>
+    <string name="switch_live_dictation">الإملاء المباشر — الكتابة في أي تطبيق</string>
+    <string name="hint_live_dictation">أثناء التفعيل، يظهر الكلام أثناء التحدث داخل حقل النص المحدد في واتساب أو الرسائل أو البحث أو البريد أو أي تطبيق آخر. لا يضغط زر الإرسال. قل “stop dictation” للإيقاف.</string>
     <string name="badge_yolo">YOLO</string>
     <string name="openrouter_preset_label">السرعة مقابل الدقة</string>
     <string name="openrouter_preset_fastest">الأسرع</string>

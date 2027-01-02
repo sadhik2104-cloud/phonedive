@@ -39,12 +39,15 @@ class VoiceService : Service() {
 
     override fun onDestroy() {
         releaseSessionWakeLock()
+        micFgsReady.value = false
         projectionFgsReady.value = false
         super.onDestroy()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_END) {
+            micFgsReady.value = false
+            projectionFgsReady.value = false
             PhoneDiveVoiceInteractionService.instance?.pauseNovaListener()
             AgentService.instance?.endSession("notification")
             stopSelf()
@@ -71,22 +74,34 @@ class VoiceService : Service() {
         if (hasMic) fgType = fgType or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
         if (wantProjection) fgType = fgType or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
         if (fgType == 0) {
+            micFgsReady.value = false
+            projectionFgsReady.value = false
             L.i("PhoneDive", "voice service not started: neither microphone permission nor screen projection active")
             stopSelf()
             return START_NOT_STICKY
         }
         runCatching { startForeground(1, notification, fgType) }
             .onSuccess {
+                micFgsReady.value = hasMic
                 projectionFgsReady.value = wantProjection
+                L.i("PhoneDive", "microphone foreground service ready=$hasMic")
                 acquireSessionWakeLock()
             }
             .onFailure {
+                micFgsReady.value = false
                 projectionFgsReady.value = false
                 L.i("PhoneDive", "voice service failed with type=$fgType (${it.message}); retrying mic-only")
                 if (hasMic && wantProjection) {
                     runCatching { startForeground(1, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE) }
-                        .onSuccess { acquireSessionWakeLock() }
-                        .onFailure { stopSelf() }
+                        .onSuccess {
+                            micFgsReady.value = true
+                            L.i("PhoneDive", "microphone foreground service ready=true (projection fallback)")
+                            acquireSessionWakeLock()
+                        }
+                        .onFailure {
+                            micFgsReady.value = false
+                            stopSelf()
+                        }
                 } else {
                     stopSelf()
                 }
@@ -98,7 +113,13 @@ class VoiceService : Service() {
         const val CHANNEL = "session"
         const val ACTION_END = "app.phonedive.END"
         const val EXTRA_WITH_PROJECTION = "with_projection"
+        val micFgsReady = MutableStateFlow(false)
         val projectionFgsReady = MutableStateFlow(false)
+
+        suspend fun awaitMicReady(timeoutMs: Long = 2_500L): Boolean {
+            if (micFgsReady.value) return true
+            return withTimeoutOrNull(timeoutMs) { micFgsReady.first { it } } == true
+        }
 
         suspend fun awaitProjectionReady(timeoutMs: Long = 2_500L): Boolean {
             if (projectionFgsReady.value) return true

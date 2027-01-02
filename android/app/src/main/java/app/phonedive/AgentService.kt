@@ -54,6 +54,7 @@ class AgentService : AccessibilityService(), Voice.Listener {
     @Volatile var voiceSessionActive = false
     @Volatile var editorBinding: EditorBinding? = null
     @Volatile var pendingProjectionIntent: Intent? = null
+    @Volatile private var liveTextFallbackActive = false
     @Volatile private var liveCameraActive = false
     @Volatile private var liveCameraFrameBase64: String? = null
     @Volatile private var liveCameraFrameAtMs = 0L
@@ -124,15 +125,12 @@ class AgentService : AccessibilityService(), Voice.Listener {
         if (!prefs.hasActiveCredentials ||
             checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED
         ) return
-        if (!sessionOn) startSession(listenNow = true)
-        if (!sessionOn || prefs.micMode == "type") return
-        wake.stop()
-        if (agent.liveClient != null) {
-            agent.liveClient?.setMicActive(true)
-        } else {
-            voice.start(oneShot = false)
+        if (!sessionOn) {
+            startSession(listenNow = true)
+            return
         }
-        if (!agent.busy) overlay.state(AgentState.LISTENING)
+        if (prefs.micMode == "type") return
+        activateMicrophoneAfterForeground(oneShot = false, useLiveClient = true)
     }
 
     /** Launch PhoneDive's native tools from voice, AI tool calls, or task commands. */
@@ -175,7 +173,7 @@ class AgentService : AccessibilityService(), Voice.Listener {
         if (!sessionOn || !::screen.isInitialized) return
         treeRefreshJob?.cancel()
         treeRefreshJob = scope.launch(Dispatchers.Default) {
-            delay(90)
+            delay(45)
             screen.refreshCacheInBackground()
         }
     }
@@ -193,6 +191,7 @@ class AgentService : AccessibilityService(), Voice.Listener {
         executor = Executor(this)
         overlay = Overlay(this)
         apps = Apps(this)
+        apps.preload()
         projectionStream = MediaProjectionStream(this)
         voice = Voice(this, prefs, this)
         wake = WakeWord(this) { onWakeWordDetected() }
@@ -416,14 +415,52 @@ class AgentService : AccessibilityService(), Voice.Listener {
     }
 
     /**
+     * Open audio input only after Android confirms that the microphone foreground service is active.
+     * Android 14 can reject AudioRecord/SpeechRecognizer microphone access while the app is backgrounded
+     * if the microphone FGS has not completed startForeground() yet.
+     */
+    private fun activateMicrophoneAfterForeground(oneShot: Boolean, useLiveClient: Boolean) {
+        val id = sessionId
+        scope.launch {
+            val ready = VoiceService.awaitMicReady()
+            if (!sessionOn || sessionId != id) return@launch
+            val permission = checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) ==
+                android.content.pm.PackageManager.PERMISSION_GRANTED
+            if (!ready || !permission) {
+                voiceSessionActive = false
+                MainActivity.updateVoiceActivity(false, false)
+                L.w(TAG, "microphone activation blocked (foregroundReady=$ready, permission=$permission)")
+                android.widget.Toast.makeText(
+                    this@AgentService,
+                    "JARVIS microphone could not start. Check Microphone permission and try Activate again.",
+                    android.widget.Toast.LENGTH_LONG
+                ).show()
+                overlay.state(AgentState.IDLE)
+                return@launch
+            }
+
+            wake.stop()
+            if (useLiveClient && agent.liveClient != null) {
+                agent.liveClient?.setMicActive(true)
+                voiceSessionActive = true
+            } else {
+                voice.start(oneShot = oneShot)
+                voiceSessionActive = voice.listening
+            }
+            MainActivity.updateVoiceActivity(voiceSessionActive, false)
+            L.i(TAG, "microphone activation requested (liveClient=${useLiveClient && agent.liveClient != null}, oneShot=$oneShot)")
+            overlay.state(AgentState.LISTENING)
+        }
+    }
+
+    /**
      * Starts a PhoneDive session.
      * In SMART mode (default), mic starts OFF unless [listenNow]=true (e.g. triggered by Assistant/Widget)!
      * When [projectionIntent] is provided, upgrades the foreground service with `mediaProjection` so
      * Skydive gets 30 FPS hardware WebRTC video and all other providers get ~5 ms GPU screenshots.
      */
     fun startSession(listenNow: Boolean = false, projectionIntent: Intent? = null) {
-        if (!prefs.hasActiveCredentials || (prefs.provider == "skydive" && projectionIntent == null &&
-            pendingProjectionIntent == null && !prefs.screenshotConsent)) {
+        if (!prefs.hasActiveCredentials) {
             if (sessionOn) endSession("sharing permission needed")
             val intent = Intent(this, MainActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
@@ -437,6 +474,7 @@ class AgentService : AccessibilityService(), Voice.Listener {
         if (!sessionOn) {
             sessionId++
             sessionOn = true
+            liveTextFallbackActive = false
             lastFault = null
             onStateChanged?.invoke()
             overlay.show()
@@ -446,11 +484,22 @@ class AgentService : AccessibilityService(), Voice.Listener {
                     screenOffRegistered = true
                 }
             }
+            // Reset readiness for this session; microphone capture must wait for onStartCommand/startForeground.
+            VoiceService.micFgsReady.value = false
+            if (!withProjection) VoiceService.projectionFgsReady.value = false
             val vsIntent = Intent(this, VoiceService::class.java)
                 .putExtra(VoiceService.EXTRA_WITH_PROJECTION, withProjection)
             runCatching { startForegroundService(vsIntent) }
-                .onFailure { L.w(TAG, "foreground service failed: ${it.message}") }
-            agent.warm()
+                .onFailure {
+                    L.w(TAG, "foreground service failed: ${it.message}")
+                    VoiceService.micFgsReady.value = false
+                }
+            // Do not hold the first microphone/Live connection behind planner warm-up.
+            // Prepare the turn-based fallback after the initial voice path has had time to connect.
+            scope.launch {
+                delay(700L)
+                if (sessionOn) agent.warm()
+            }
             apps.preload()
             TileService.requestListeningState(this, ComponentName(this, StartTile::class.java))
             L.i(TAG, "session started (provider=${prefs.provider}, micMode=${prefs.micMode}, projection=$withProjection)")
@@ -479,20 +528,37 @@ class AgentService : AccessibilityService(), Voice.Listener {
                 }
             }
         }
-        if ((prefs.provider == "skydive" && prefs.skydiveSignedIn) ||
-            (prefs.provider == "gemini_live" && !prefs.geminiKey.isNullOrBlank()) ||
-            (prefs.provider == "openai_realtime" && !prefs.openaiKey.isNullOrBlank())) {
-            if (agent.startLiveIfSelected()) {
-                if (prefs.micMode == "wake") armWakeIfEnabled()
-                else if (listenNow) agent.liveClient?.setMicActive(true)
+        val skydiveScreenShareAvailable = prefs.provider != "skydive" ||
+            prefs.screenshotConsent || pendingProjectionIntent != null || projectionStream.isActive
+        if (!prefs.dictationModeEnabled && skydiveScreenShareAvailable && (
+                (prefs.provider == "skydive" && prefs.skydiveSignedIn) ||
+                (prefs.provider == "gemini_live" && !prefs.geminiKey.isNullOrBlank()) ||
+                (prefs.provider == "openai_realtime" && !prefs.openaiKey.isNullOrBlank())
+            )) {
+            if (agent.startLiveIfSelected(startMicOnStart = false)) {
+                val shouldListen = listenNow || prefs.micMode == "live" || prefs.dictationModeEnabled
+                if (shouldListen) {
+                    // The Live WebSocket/audio output can preconnect now; only the actual mic waits for FGS readiness.
+                    activateMicrophoneAfterForeground(oneShot = false, useLiveClient = true)
+                } else if (prefs.micMode == "wake") {
+                    // Legacy wake-word mode is disabled; keep the session idle rather than opening an always-on mic.
+                    voice.stop()
+                    overlay.state(AgentState.IDLE)
+                }
                 return
             }
+        } else if (!prefs.dictationModeEnabled && prefs.provider == "skydive" && prefs.skydiveSignedIn) {
+            overlay.agentText(
+                "JARVIS is active in voice-only mode. Skydive visual mode needs explicit screen-sharing consent.",
+                6000L
+            )
         }
         when {
+            prefs.dictationModeEnabled -> {
+                activateMicrophoneAfterForeground(oneShot = false, useLiveClient = false)
+            }
             prefs.micMode == "live" -> {
-                wake.stop()
-                voice.start(oneShot = false)
-                overlay.state(AgentState.LISTENING)
+                activateMicrophoneAfterForeground(oneShot = false, useLiveClient = false)
             }
             prefs.micMode == "type" -> {
                 wake.stop()
@@ -501,20 +567,74 @@ class AgentService : AccessibilityService(), Voice.Listener {
                 if (listenNow) overlay.showCommandBar()
             }
             prefs.micMode == "wake" -> {
-                // Wake mode always arms the Hey Nova recognizer, even when Start was tapped.
-                voice.stop()
-                armWakeIfEnabled()
+                // Always-on wake word is disabled; an explicit Activate still opens one voice turn.
+                if (listenNow) activateMicrophoneAfterForeground(oneShot = true, useLiveClient = false)
+                else {
+                    voice.stop()
+                    overlay.state(AgentState.IDLE)
+                }
             }
             listenNow -> {
-                wake.stop()
-                voice.start(oneShot = true)
-                overlay.state(AgentState.LISTENING)
+                activateMicrophoneAfterForeground(oneShot = true, useLiveClient = false)
             }
             else -> {
                 wake.stop()
                 voice.stop()
                 overlay.state(AgentState.IDLE)
             }
+        }
+    }
+
+    /**
+     * Fallback path for OEM devices where AudioRecord opens but fails to deliver microphone audio.
+     * Android SpeechRecognizer transcribes locally/on-device, then the active Live model receives
+     * the recognised text and still returns its normal spoken response and phone-tool behaviour.
+     */
+    fun isLiveTextFallbackActive(): Boolean = liveTextFallbackActive
+
+    fun startLiveTextFallback(reason: String) {
+        if (!sessionOn || agent.liveClient == null || liveTextFallbackActive) return
+        liveTextFallbackActive = true
+        voiceSessionActive = true
+        MainActivity.updateVoiceActivity(true, false)
+        prefs.sttEngine = "android"
+        L.w(TAG, "live text-input fallback enabled: $reason")
+        voice.start(oneShot = false)
+        overlay.state(AgentState.LISTENING)
+    }
+
+    /**
+     * Starts or upgrades a session with an explicit whole-display MediaProjection grant.
+     * The model is prompted only after the frame stream is live, so the first request cannot
+     * race ahead and receive a stale/empty screenshot.
+     */
+    fun attachScreenCast(projectionIntent: Intent, listenNow: Boolean, prompt: String) {
+        if (liveTextFallbackActive) {
+            liveTextFallbackActive = false
+            voice.stop()
+        }
+        if (prefs.provider == "skydive") {
+            overlay.agentText("Screen Cast is currently supported with Gemini Live, OpenAI Realtime and turn-based providers.", 6500L)
+            return
+        }
+        if (!prefs.hasActiveCredentials) {
+            overlay.agentText("Connect an AI provider before starting Screen Cast.", 4500L)
+            return
+        }
+        startSession(listenNow = listenNow, projectionIntent = projectionIntent)
+        val id = sessionId
+        scope.launch {
+            val deadline = SystemClock.uptimeMillis() + 8_000L
+            while (sessionOn && sessionId == id && !projectionStream.isActive &&
+                SystemClock.uptimeMillis() < deadline
+            ) delay(100L)
+            if (!sessionOn || sessionId != id) return@launch
+            if (!projectionStream.isActive) {
+                overlay.agentText("Screen Cast could not start. Please try again and approve Android's screen-sharing prompt.", 6500L)
+                return@launch
+            }
+            agent.liveClient?.pushScreenIfChanged(force = true)
+            if (prompt.isNotBlank()) agent.handle(prompt)
         }
     }
 
@@ -534,6 +654,7 @@ class AgentService : AccessibilityService(), Voice.Listener {
     /** Call after the provider, the Live model, or the microphone mode changes. It restarts the listening setup. */
     fun applySettings() {
         if (!sessionOn) return
+        liveTextFallbackActive = false
         if (prefs.provider == "skydive" && projectionStream.isActive) {
             projectionStream.stop()
         }
@@ -563,26 +684,24 @@ class AgentService : AccessibilityService(), Voice.Listener {
         }
         PhoneDiveVoiceInteractionService.instance?.pauseNovaListener()
         wakeAsrActive = false
-        wakeGreetingActive = true
+        // Skip the spoken "Sadhik Basha" wake greeting; it delayed the user's first command.
+        wakeGreetingActive = false
         voice.stop()
         overlay.state(AgentState.HEARING)
-        voice.say("Sadhik Basha", force = true) {
-            wakeGreetingActive = false
-            if (!sessionOn) return@say
-            if (command.isNotBlank()) {
-                if (agent.liveClient != null) {
-                    agent.sendFollowUp(command)
-                    agent.liveClient?.setMicActive(true)
-                } else {
-                    agent.onSpeech(command, final = true, nearField = true)
-                }
-            } else if (agent.liveClient != null) {
+        if (!sessionOn) return
+        if (command.isNotBlank()) {
+            if (agent.liveClient != null) {
+                agent.sendFollowUp(command)
                 agent.liveClient?.setMicActive(true)
-                overlay.state(AgentState.LISTENING)
             } else {
-                voice.start(oneShot = true)
-                overlay.state(AgentState.LISTENING)
+                agent.onSpeech(command, final = true, nearField = true)
             }
+        } else if (agent.liveClient != null) {
+            agent.liveClient?.setMicActive(true)
+            overlay.state(AgentState.LISTENING)
+        } else {
+            voice.start(oneShot = true)
+            overlay.state(AgentState.LISTENING)
         }
     }
 
@@ -603,6 +722,9 @@ class AgentService : AccessibilityService(), Voice.Listener {
         if (reason != "service destroyed") prefs.resumeUntil = 0
         if (!sessionOn) return
         sessionOn = false
+        voiceSessionActive = false
+        MainActivity.updateVoiceActivity(false, false)
+        liveTextFallbackActive = false
         wakeAsrActive = false
         wakeGreetingActive = false
         onStateChanged?.invoke()
@@ -647,15 +769,139 @@ class AgentService : AccessibilityService(), Voice.Listener {
         }
     }
 
+    /**
+     * Inserts dictated words into the currently focused editor without activating its Send/Enter
+     * action. Password and other sensitive editors remain excluded.
+     */
+    private fun typeDictationText(raw: String): Boolean {
+        val text = raw.trim()
+        if (text.isEmpty()) return false
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val ime = inputMethod
+            val info = runCatching { ime?.currentInputEditorInfo }.getOrNull()
+            if (info != null && EditorSecurity.isSensitiveInputType(
+                    info.inputType, info.hintText, info.label, info.fieldName
+                )
+            ) return false
+            val connection = if (ime != null && runCatching { ime.currentInputStarted }.getOrDefault(false)) {
+                runCatching { ime.currentInputConnection }.getOrNull()
+            } else null
+            val inserted = connection?.let {
+                runCatching { it.commitText(text, 1, null) }.isSuccess
+            } == true
+            if (inserted) {
+                contentSerial++
+                screen.invalidateCache()
+                return true
+            }
+            L.w(TAG, "dictation: InputConnection failed or was unavailable; trying the focused accessibility field")
+        }
+
+        val node = rootInActiveWindow?.findFocus(android.view.accessibility.AccessibilityNodeInfo.FOCUS_INPUT)
+            ?: return false
+        runCatching { node.refresh() }
+        if (!node.isEditable || node.isPassword || EditorSecurity.isSensitiveInputType(
+                node.inputType, node.hintText, node.contentDescription, node.viewIdResourceName,
+                runCatching { node.labeledBy?.text }.getOrNull()
+            )
+        ) return false
+
+        val existing = if (node.isShowingHintText) "" else node.text?.toString().orEmpty()
+        val start = node.textSelectionStart.takeIf { it >= 0 }?.coerceIn(0, existing.length) ?: existing.length
+        val end = node.textSelectionEnd.takeIf { it >= 0 }?.coerceIn(start, existing.length) ?: start
+        val before = existing.take(start)
+        val separator = if (
+            before.isNotEmpty() && !before.last().isWhitespace() &&
+            text.firstOrNull()?.isLetterOrDigit() == true
+        ) " " else ""
+        val insertedText = separator + text
+        val updated = existing.substring(0, start) + insertedText + existing.substring(end)
+        val args = android.os.Bundle().apply {
+            putCharSequence(
+                android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,
+                updated
+            )
+        }
+        val inserted = node.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+        if (inserted) {
+            val caret = start + insertedText.length
+            val selection = android.os.Bundle().apply {
+                putInt(android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, caret)
+                putInt(android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, caret)
+            }
+            node.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_SET_SELECTION, selection)
+            contentSerial++
+            screen.invalidateCache()
+        }
+        return inserted
+    }
+
+    /**
+     * Detect a currently focused, non-sensitive editor. When one is active, spoken words are
+     * treated as dictation even if the explicit Dictation Mode switch is off.
+     */
+    private fun hasSafeFocusedTextEditor(): Boolean = runCatching {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val ime = inputMethod ?: return@runCatching false
+            val info = ime.currentInputEditorInfo ?: return@runCatching false
+            if (!ime.currentInputStarted) return@runCatching false
+            !EditorSecurity.isSensitiveInputType(
+                info.inputType, info.hintText, info.label, info.fieldName
+            )
+        } else {
+            val node = rootInActiveWindow?.findFocus(android.view.accessibility.AccessibilityNodeInfo.FOCUS_INPUT)
+                ?: return@runCatching false
+            runCatching { node.refresh() }
+            node.isEditable && !node.isPassword && !EditorSecurity.isSensitiveInputType(
+                node.inputType, node.hintText, node.contentDescription, node.viewIdResourceName,
+                runCatching { node.labeledBy?.text }.getOrNull()
+            )
+        }
+    }.getOrDefault(false)
+
     // Voice.Listener
     override fun onSpeechStart() {
-        if (!wakeAsrActive && !wakeGreetingActive) agent.onSpeechStart()
+        if (wakeAsrActive || wakeGreetingActive) return
+        if (prefs.dictationModeEnabled) return
+        agent.onSpeechStart()
     }
 
     override fun onSpeech(text: String, final: Boolean, nearField: Boolean) {
-        // Legacy Hey Nova standby has been removed; voice input is only started explicitly.
+        // An explicit, short Send command must reach the phone-action router even while a
+        // composer owns focus. Ordinary speech remains dictation and never submits by itself.
+        val explicitSendCommand = final && Safety.isSendActionCommand(text)
+        if (explicitSendCommand) agent.noteExplicitSendIntent(text)
+        val focusedEditor = !explicitSendCommand && !prefs.dictationModeEnabled && hasSafeFocusedTextEditor()
+        if (!explicitSendCommand && (prefs.dictationModeEnabled || focusedEditor)) {
+            if (final && text.isNotBlank()) {
+                if (typeDictationText(text)) {
+                    L.i(TAG, "dictation: inserted final speech into focused editor")
+                } else {
+                    L.i(TAG, "dictation skipped: focused editor is no longer available")
+                    val notice = if (prefs.dictationModeEnabled) {
+                        "Tap a message or text field first"
+                    } else {
+                        "Could not type into the focused text field"
+                    }
+                    Toast.makeText(this, notice, Toast.LENGTH_SHORT).show()
+                }
+            }
+            return
+        }
+        // If the OEM Live PCM capture fails, Android SpeechRecognizer becomes the sole mic owner.
+        // Send its completed transcript into the same Live conversation instead of the planner.
+        if (liveTextFallbackActive) {
+            if (final && text.isNotBlank()) {
+                if (explicitSendCommand) agent.onSpeech(text, final = true, nearField = nearField)
+                else agent.liveClient?.sendText(text)
+            }
+            return
+        }
         agent.onSpeech(text, final, nearField)
     }
+
+
 
     override fun onLevel(rms: Float) {
         if (!wakeAsrActive) {
@@ -679,6 +925,7 @@ class AgentService : AccessibilityService(), Voice.Listener {
     }
 
     override fun onListening(on: Boolean, followUp: Boolean) {
+        voiceSessionActive = on
         MainActivity.updateVoiceActivity(on, voice.tts.speaking)
         if (!sessionOn || agent.busy || agent.waiting || memory.isRecording || wakeGreetingActive) return
         if (wakeAsrActive) {

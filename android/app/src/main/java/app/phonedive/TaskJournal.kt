@@ -144,3 +144,91 @@ class TaskJournal(private val prefs: Prefs) {
             status in setOf("paused", "interrupted", "blocked", "failed")
     }
 }
+
+
+/** Minimal encrypted audit record. Message bodies, passwords and typed text are never stored. */
+data class ActionAuditRecord(
+    val id: String,
+    val timestamp: Long,
+    val action: String,
+    val target: String,
+    val app: String,
+    val packageName: String,
+    val decision: String,
+)
+
+object ActionAuditCodec {
+    const val MAX_ENTRIES = 100
+
+    fun append(existing: String?, record: ActionAuditRecord): String {
+        val previous = runCatching { JSONArray(existing ?: "[]") }.getOrDefault(JSONArray())
+        val next = JSONArray()
+        val start = (previous.length() - (MAX_ENTRIES - 1)).coerceAtLeast(0)
+        for (i in start until previous.length()) {
+            val item = previous.optJSONObject(i) ?: continue
+            next.put(item)
+        }
+        next.put(JSONObject()
+            .put("id", record.id)
+            .put("timestamp", record.timestamp)
+            .put("action", record.action.take(40))
+            .put("target", record.target.take(120))
+            .put("app", record.app.take(100))
+            .put("package", record.packageName.take(140))
+            .put("decision", record.decision.take(80)))
+        return next.toString()
+    }
+
+    fun decode(raw: String?): List<ActionAuditRecord> = runCatching {
+        val json = JSONArray(raw ?: "[]")
+        buildList {
+            for (i in 0 until json.length()) {
+                val item = json.optJSONObject(i) ?: continue
+                add(ActionAuditRecord(
+                    id = item.optString("id"),
+                    timestamp = item.optLong("timestamp"),
+                    action = item.optString("action"),
+                    target = item.optString("target"),
+                    app = item.optString("app"),
+                    packageName = item.optString("package"),
+                    decision = item.optString("decision"),
+                ))
+            }
+        }
+    }.getOrDefault(emptyList())
+}
+
+class ActionAuditJournal(private val prefs: Prefs) {
+    @Synchronized
+    fun record(record: ActionAuditRecord) {
+        prefs.actionAuditTrail = ActionAuditCodec.append(prefs.actionAuditTrail, record)
+    }
+
+    @Synchronized
+    fun recent(limit: Int = 25): List<ActionAuditRecord> =
+        ActionAuditCodec.decode(prefs.actionAuditTrail).takeLast(limit.coerceIn(1, ActionAuditCodec.MAX_ENTRIES))
+}
+
+/** Context token used to reject approval when the foreground screen changed while waiting. */
+data class ActionStateSnapshot(
+    val packageName: String,
+    val app: String,
+    val windowSerial: Int,
+    val fingerprint: Int,
+)
+
+object ActionStateGuard {
+    fun capture(obs: Observation) = ActionStateSnapshot(
+        packageName = obs.pkg,
+        app = obs.app,
+        windowSerial = obs.windowSerial,
+        fingerprint = obs.fingerprint,
+    )
+
+    fun unchanged(before: ActionStateSnapshot, after: ActionStateSnapshot): Boolean =
+        before.packageName.isNotBlank() &&
+            before.packageName == after.packageName &&
+            before.windowSerial == after.windowSerial &&
+            before.fingerprint != 0 &&
+            before.fingerprint == after.fingerprint
+}

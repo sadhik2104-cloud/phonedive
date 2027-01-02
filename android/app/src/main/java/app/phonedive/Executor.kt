@@ -49,7 +49,10 @@ class Executor(private val svc: AgentService) {
     fun isPasswordInput(type: Int, vararg fieldCues: CharSequence?): Boolean =
         EditorSecurity.isSensitiveInputType(type, *fieldCues)
 
-    suspend fun run(cmd: Cmd, obs: Observation, allowSensitive: Boolean = false): Outcome = when (cmd.verb) {
+    suspend fun run(cmd: Cmd, obs: Observation, allowSensitive: Boolean = false): Outcome {
+        val authorization = svc.agent.authorizeExecutorAction(cmd, obs)
+        if (!authorization.approved) return Outcome(false, authorization.message)
+        val outcome = when (cmd.verb) {
         "tap", "long", "double" -> pointer(cmd, obs)
         "drag" -> drag(cmd, obs)
         "swipe" -> {
@@ -62,7 +65,7 @@ class Executor(private val svc: AgentService) {
         "scroll" -> scroll(cmd, obs)
         "scroll_until" -> scrollUntil(cmd.text ?: "", cmd.word ?: "down", obs)
         "wait_for" -> waitFor(cmd.text ?: "", (cmd.nums.firstOrNull() ?: 6000).toLong().coerceIn(500, 10_000))
-        "type", "replace", "type_enter" -> type(cmd, obs, allowSensitive = allowSensitive)
+        "type", "replace", "type_enter" -> type(cmd, obs, allowSensitive = allowSensitive || authorization.allowSensitive)
         "search" -> inAppSearch(cmd.text ?: "", obs)
         "appsearch" -> appSearch(cmd.text ?: "", cmd.word ?: "")
         "key" -> sendKey(cmd.text ?: cmd.word ?: "")
@@ -89,7 +92,8 @@ class Executor(private val svc: AgentService) {
         "spotify" -> spotifyPlay(cmd.text ?: "")
         "playstore" -> Teleport.playStoreSearch(svc, cmd.text ?: "")
         "websearch" -> Teleport.webSearch(svc, cmd.text ?: "")
-        "whatsapp" -> whatsapp(cmd.text ?: "", cmd.word ?: "")
+        "whatsapp" -> whatsapp(cmd.text ?: "", cmd.word ?: "", approved = authorization.allowSensitive)
+        "send" -> sendCurrentDraft(obs, approved = authorization.allowSensitive)
         "sms" -> Teleport.smsDraft(svc, cmd.text ?: "", cmd.word ?: "")
         "mail" -> Teleport.emailDraft(svc, cmd.text ?: "", cmd.word ?: "", cmd.extra ?: "")
         "call" -> Teleport.dialNumber(svc, cmd.text ?: "")
@@ -105,6 +109,9 @@ class Executor(private val svc: AgentService) {
             Outcome(true, "opened link")
         }.getOrElse { Outcome(false, "could not open the link") }
         else -> Outcome(false, "unknown command")
+        }
+        svc.agent.recordExecutorActionResult(authorization.auditId, cmd, obs, outcome, "action")
+        return outcome
     }
 
     /**
@@ -116,7 +123,14 @@ class Executor(private val svc: AgentService) {
      *
      * Returns null only when the command genuinely needs the current screen.
      */
-    suspend fun runFast(cmd: Cmd): Outcome? = when (cmd.verb) {
+    suspend fun runFast(cmd: Cmd): Outcome? {
+        val approvalObservation = if (Safety.requiresFastPreflight(cmd)) {
+            runCatching { svc.screen.tree(forceFresh = true) }.getOrNull()
+                ?: return Outcome(false, "Unable to validate the active screen. Nothing was executed.")
+        } else null
+        val authorization = approvalObservation?.let { svc.agent.authorizeExecutorAction(cmd, it) }
+        if (authorization != null && !authorization.approved) return Outcome(false, authorization.message)
+        val outcome = when (cmd.verb) {
         "back" -> global(AccessibilityService.GLOBAL_ACTION_BACK, "went back")
         "home" -> global(AccessibilityService.GLOBAL_ACTION_HOME, "went home")
         "recents" -> global(AccessibilityService.GLOBAL_ACTION_RECENTS, "opened recent apps")
@@ -124,6 +138,11 @@ class Executor(private val svc: AgentService) {
         "quicksettings" -> global(AccessibilityService.GLOBAL_ACTION_QUICK_SETTINGS, "opened quick settings")
         "screenshot" -> takeSystemScreenshot()
         "open" -> if (cmd.word.isNullOrBlank()) openBuiltInTool(cmd.text ?: "") ?: open(cmd.text ?: "") else null
+        "send" -> {
+            val snapshot = approvalObservation
+                ?: return Outcome(false, "Unable to validate the active screen. Nothing was sent.")
+            sendCurrentDraft(snapshot, approved = authorization?.allowSensitive == true)
+        }
         "settings" -> Teleport.openSettings(svc, cmd.text ?: cmd.word ?: "")
         "default" -> Teleport.openDefaultApp(svc, cmd.text ?: cmd.word ?: "")
         "maps" -> Teleport.mapsSearch(svc, cmd.text ?: "", navigate = false)
@@ -154,9 +173,15 @@ class Executor(private val svc: AgentService) {
         "whatsapp" -> {
             val target = cmd.text ?: ""
             val digits = target.filter { it.isDigit() }
-            if (digits.length >= 7) Teleport.whatsappNumber(svc, digits, cmd.word ?: "") else null
+            if (digits.length >= 7) whatsapp(target, cmd.word ?: "", approved = authorization?.allowSensitive == true) else null
         }
         else -> null
+        }
+        if (outcome != null) {
+            val auditId = authorization?.auditId ?: java.util.UUID.randomUUID().toString()
+            svc.agent.recordExecutorActionResult(auditId, cmd, approvalObservation, outcome, "fast")
+        }
+        return outcome
     }
 
     /**
@@ -533,6 +558,14 @@ class Executor(private val svc: AgentService) {
 
     private fun findElementByLabel(query: String, obs: Observation): Element? = obs.findByLabel(query)
 
+    private fun hasActiveObservationFocus(obs: Observation): Boolean =
+        InputFocusGuard.matchesObservation(
+            expectedWindowId = obs.windowId,
+            expectedWindowSerial = obs.windowSerial,
+            expectedPackage = obs.pkg,
+            actual = InputFocusGuard.capture(svc),
+        )
+
     private fun refreshPoint(cmd: Cmd, obs: Observation): Pair<Float, Float>? {
         if (svc.windowSerial != obs.windowSerial || svc.screen.activeWindowId() != obs.windowId) return null
         if (cmd.ref == null && cmd.nums.size == 2) {
@@ -668,6 +701,10 @@ class Executor(private val svc: AgentService) {
      */
     private suspend fun type(cmd: Cmd, obs: Observation, allowSensitive: Boolean = false): Outcome {
         val text = cmd.text ?: return Outcome(false, "nothing to type")
+        var activeObs = obs
+        if (!hasActiveObservationFocus(obs)) {
+            return Outcome(false, "The active app or input focus changed; nothing was typed. Recheck the text field.")
+        }
         val targetEl: Element? = when {
             cmd.ref != null -> obs.element(cmd.ref)
                 ?: return Outcome(false, "target field #${cmd.ref} not found on current screen; nothing was typed. Tap the field first.")
@@ -680,11 +717,42 @@ class Executor(private val svc: AgentService) {
             node.refresh()
             if (!node.isEditable) node = editableInside(node)
         }
-        // Focus target field first if needed.
-        if (node != null && !node.isFocused) {
-            node.performAction(AccessibilityNodeInfo.ACTION_CLICK) || node.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
-            delay(140)
-            node.refresh()
+        // Recheck the foreground window before focusing or writing into a candidate editor.
+        if (node != null) {
+            if (node.packageName?.toString() != obs.pkg || !node.isVisibleToUser) {
+                return Outcome(false, "The target field belongs to a different or inactive app; nothing was typed.")
+            }
+            if (!node.isFocused) {
+                runCatching {
+                    node.performAction(AccessibilityNodeInfo.ACTION_CLICK) ||
+                        node.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+                }.getOrDefault(false)
+                delay(90)
+                if (!runCatching { node.refresh() }.getOrDefault(false) || !node.isFocused) {
+                    return Outcome(false, "The text field did not receive input focus; nothing was typed.")
+                }
+                // Opening the keyboard updates Accessibility window serials. Rebase only after
+                // confirming the same app and a focused editable field are still active.
+                val fresh = svc.screen.tree(forceFresh = true)
+                val focusNow = InputFocusGuard.capture(svc)
+                if (fresh.pkg != obs.pkg || !InputFocusGuard.isUsable(focusNow) ||
+                    focusNow.packageName != obs.pkg || fresh.windowId != focusNow.windowId
+                ) {
+                    return Outcome(false, "The active app changed while focusing the text field; nothing was typed.")
+                }
+                val originalViewId = node.viewIdResourceName.orEmpty()
+                val candidateNode = fresh.elements.firstOrNull { element ->
+                    element.editable && element.node.isFocused &&
+                        (originalViewId.isBlank() || element.viewId == originalViewId)
+                }?.node ?: focusedField()
+                val verifiedNode = candidateNode
+                    ?: return Outcome(false, "The focused text field could not be re-verified; nothing was typed.")
+                if (!verifiedNode.isFocused || verifiedNode.packageName?.toString() != obs.pkg) {
+                    return Outcome(false, "The focused text field could not be re-verified; nothing was typed.")
+                }
+                node = verifiedNode
+                activeObs = fresh
+            }
         }
         val shouldReplace = cmd.verb == "replace"
         val shouldSubmit = cmd.verb == "type_enter"
@@ -693,7 +761,8 @@ class Executor(private val svc: AgentService) {
             val ime = svc.inputMethod
             val info = ime?.currentInputEditorInfo
             val conn = if (ime != null && ime.currentInputStarted) ime.currentInputConnection else null
-            val activeWinId = svc.screen.activeWindowId()
+            val activeFocus = InputFocusGuard.capture(svc)
+            val activeWinId = activeFocus.windowId
             val imeCues = info?.let {
                 listOfNotNull(it.hintText, it.label, it.fieldName)
                     .map { s -> s.toString().trim() }
@@ -719,29 +788,76 @@ class Executor(private val svc: AgentService) {
                 node?.contentDescription,
                 node?.viewIdResourceName,
             )
-            val treeLessAllowed = node == null && info != null &&
+            val treeLessAllowed = node == null && info != null && info.packageName == activeObs.pkg &&
                 (allowSensitive || svc.editorBinding?.matches(activeWinId, info.packageName, info.inputType, imeCues) == true)
             val nodeAllowed = node != null && (allowSensitive || !nodeSensitive)
-            val imeAllowed = info != null && (allowSensitive || !imeSensitive)
-            if (conn != null && imeAllowed && (nodeAllowed || treeLessAllowed)) {
+            val imeAllowed = info != null && info.packageName == activeObs.pkg && (allowSensitive || !imeSensitive)
+            val focusedNodeOrIme = (node?.isFocused == true) || (ime?.currentInputStarted == true && info?.packageName == activeObs.pkg)
+            if (conn != null && imeAllowed && focusedNodeOrIme &&
+                InputFocusGuard.matchesObservation(activeObs.windowId, activeObs.windowSerial, activeObs.pkg, activeFocus) &&
+                (nodeAllowed || treeLessAllowed)
+            ) {
+                if (!hasActiveObservationFocus(activeObs)) {
+                    return Outcome(false, "Input focus changed before text entry; nothing was typed.")
+                }
                 val existing = node?.let { if (it.isShowingHintText) "" else it.text?.toString().orEmpty() } ?: ""
                 if (shouldReplace && existing.isNotEmpty()) {
                     conn.performContextMenuAction(android.R.id.selectAll)
                 }
-                conn.commitText(text, 1, null)
-                node?.let {
-                    val r = Rect().also(it::getBoundsInScreen)
-                    if (!r.isEmpty) svc.overlay.cursorTo(r.exactCenterX(), r.exactCenterY(), press = false)
+                val selectionBeforeCommit = node?.let(::readField)
+                val expectedAfterCommit = when {
+                    node == null -> null
+                    shouldReplace -> text
+                    selectionBeforeCommit != null ->
+                        EditorSecurity.spliceText(existing, selectionBeforeCommit.start, selectionBeforeCommit.end, text)?.first
+                    else -> null
                 }
-                if (shouldSubmit) {
-                    delay(100)
-                    val sub = enter()
-                    return Outcome(true, "typed via IME and ${sub.note}")
+                if (!hasActiveObservationFocus(activeObs) ||
+                    (node != null && !node.isFocused && !(ime.currentInputStarted && info?.packageName == activeObs.pkg))
+                ) {
+                    return Outcome(false, "Input focus changed before text commit; nothing was typed.")
                 }
-                return Outcome(true, if (shouldReplace) "replaced via IME" else "typed via IME")
+                val commitAccepted = runCatching { conn.commitText(text, 1, null) }.isSuccess
+                if (commitAccepted) {
+                    delay(55)
+                    val visibleAfter = node?.let { field ->
+                        runCatching {
+                            if (field.refresh()) {
+                                if (field.isShowingHintText) "" else field.text?.toString().orEmpty()
+                            } else null
+                        }.getOrNull()
+                    }
+                    val verified = when {
+                        visibleAfter == null -> treeLessAllowed && commitAccepted
+                        expectedAfterCommit != null -> visibleAfter == expectedAfterCommit
+                        else -> visibleAfter != existing && visibleAfter.contains(text)
+                    }
+                    if (verified) {
+                        node?.let {
+                            val r = Rect().also(it::getBoundsInScreen)
+                            if (!r.isEmpty) svc.overlay.cursorTo(r.exactCenterX(), r.exactCenterY(), press = false)
+                        }
+                        if (shouldSubmit) {
+                            delay(80)
+                            if (!hasActiveObservationFocus(activeObs)) {
+                                return Outcome(false, "Text was entered, but focus changed before submit; the message was not submitted.")
+                            }
+                            val sub = enter()
+                            return Outcome(sub.ok, "typed via IME and ${sub.note}")
+                        }
+                        return Outcome(true, if (shouldReplace) "replaced via IME" else "typed via IME")
+                    }
+                    // The IME call may return without updating the real field. Use the node
+                    // setter below instead of reporting false success.
+                }
             }
         }
         node ?: return Outcome(false, "no text field is focused; tap a field first")
+        if (!hasActiveObservationFocus(activeObs) || !node.refresh() || !node.isFocused ||
+            node.packageName?.toString() != obs.pkg || !node.isVisibleToUser
+        ) {
+            return Outcome(false, "The active window no longer owns the text cursor; nothing was typed.")
+        }
         val fallbackSensitive = node.isPassword || EditorSecurity.isSensitiveInputType(
             node.inputType,
             node.hintText,
@@ -763,8 +879,16 @@ class Executor(private val svc: AgentService) {
         }
         rememberEdit(node)
         val args = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, finalText) }
+        if (!hasActiveObservationFocus(activeObs) || !node.isFocused) {
+            return Outcome(false, "Input focus changed before text commit; nothing was typed.")
+        }
         val ok = node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
         if (ok) {
+            runCatching { node.refresh() }
+            val visibleText = runCatching { node.text?.toString() }.getOrNull()
+            if (visibleText != null && visibleText != finalText) {
+                return Outcome(false, "The editor accepted the text action, but its visible value did not match the requested text.")
+            }
             val end = Bundle().apply {
                 putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, caretPos)
                 putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, caretPos)
@@ -1116,11 +1240,157 @@ class Executor(private val svc: AgentService) {
         return Outcome(false, "timed out waiting ${timeoutMs}ms for \"$target\"")
     }
 
-    /** Opens only an exact, re-verified messaging contact. Message content is left as a draft. */
-    private suspend fun whatsapp(target: String, message: String): Outcome {
+    /**
+     * Sends the exact non-empty draft in the foreground app after an explicit user Send command.
+     * The current composer and one enabled Send control are re-read immediately before one tap.
+     */
+    private suspend fun sendCurrentDraft(obs: Observation, approved: Boolean): Outcome {
+        if (!approved) return Outcome(false, "A direct Send instruction or explicit approval is required.")
+        val expectedPackage = obs.pkg
+        if (expectedPackage.isBlank()) return Outcome(false, "The active app could not be identified. Nothing was sent.")
+        if (!svc.isDeviceInteractiveAndUnlocked()) return Outcome(false, "The screen is locked or off.")
+
+        // authorizeExecutorAction just captured and validated a fresh tree; reuse its hot cache
+        // unless a window/content event invalidated it, rather than traversing the whole UI twice.
+        val before = svc.screen.tree()
+        if (before.pkg != expectedPackage) {
+            return Outcome(false, "The active app changed before sending. Nothing was sent.")
+        }
+
+        // The user has already selected the conversation/recipient on screen. Do not require
+        // a package allowlist or a separately exposed recipient header: many apps hide it from
+        // Accessibility. The uniquely identified non-empty composer + Send control are required.
+        val composerOf: (Observation) -> Element? = { screen ->
+            val editable = screen.elements.filter {
+                it.editable && "disabled" !in it.flags && !it.password
+            }
+            val labelled = editable.filter { el ->
+                val cue = Words.norm(el.label + " " + el.viewId)
+                screen.gridY(el.bounds.centerY()) >= 350 &&
+                    listOf("message", "chat_message", "compose", "reply", "body").any { cue.contains(it) }
+            }
+            when {
+                labelled.size == 1 -> labelled.single()
+                labelled.size > 1 -> null
+                else -> editable.filter { screen.gridY(it.bounds.centerY()) >= 520 }.singleOrNull()
+            }
+        }
+        val composer = composerOf(before)
+            ?: return Outcome(false, "A unique message composer could not be identified. Nothing was sent.")
+        val body = composer.value.trim()
+        if (body.isEmpty()) {
+            return Outcome(false, "The message box is empty or its text is not readable. Nothing was sent.")
+        }
+
+        val sendLabels = setOf("send", "send message", "send a message", "send now", "send email", "send sms")
+        fun sendControl(screen: Observation): Element? =
+            screen.elements.filter { el ->
+                val id = el.viewId.substringAfterLast('/').lowercase()
+                val label = Words.norm(el.label)
+                el.node.isEnabled && el.node.isVisibleToUser &&
+                    (el.node.isClickable || clickable(el.node) != null) &&
+                    (id.contains("send") || label in sendLabels)
+            }.distinctBy { it.id }.singleOrNull()
+
+        val sendButton = sendControl(before)
+            ?: return Outcome(false, "The app does not expose one unique Send button. Nothing was sent.")
+        val previousBodyCount = before.elements.count { el ->
+            !el.editable && Words.norm(el.label) == Words.norm(body)
+        }
+
+        val tapped = pointer(
+            Cmd("tap", ref = sendButton.id, raw = "tap verified current-message Send control"),
+            before,
+        )
+        if (!tapped.ok) return Outcome(false, "The verified Send control could not be activated: ${tapped.note}")
+
+        // Never blindly repeat a send. Wait for visible outgoing-message or sent-status evidence.
+        val deadline = SystemClock.uptimeMillis() + 2600L
+        var after = svc.screen.tree(forceFresh = true)
+        fun confirmed(screen: Observation): Boolean {
+            if (screen.pkg != expectedPackage) return false
+            val currentComposer = composerOf(screen)
+            val composerCleared = currentComposer == null || currentComposer.value.isBlank()
+            val bodyAppeared = screen.elements.count { el ->
+                !el.editable && Words.norm(el.label) == Words.norm(body)
+            } > previousBodyCount
+            val sentNotice = screen.elements.any { el ->
+                Words.norm(el.label) in setOf(
+                    "message sent", "email sent", "sent successfully",
+                    "message sent successfully", "your message was sent"
+                )
+            }
+            return sentNotice || bodyAppeared || composerCleared
+        }
+        while (!confirmed(after) && SystemClock.uptimeMillis() < deadline) {
+            delay(120L)
+            after = svc.screen.tree(forceFresh = true)
+        }
+        if (confirmed(after)) {
+            return Outcome(true, "Message sent; the app visibly confirmed the outgoing message or sent status.")
+        }
+        return Outcome(
+            false,
+            "The Send control was tapped once, but the app did not expose clear sent evidence. I did not tap again to prevent duplicate messages; check this conversation before retrying."
+        )
+    }
+
+    /** Sends a WhatsApp message only after the shared voice-confirmation gate approves it. */
+    private suspend fun whatsapp(target: String, message: String, approved: Boolean): Outcome {
         val digits = target.filter { it.isDigit() }
-        if (digits.length >= 7) return Teleport.whatsappNumber(svc, digits, message)
-        return verifiedMessagingChat("WhatsApp", setOf("com.whatsapp", "com.whatsapp.w4b"), target, message)
+        if (digits.length >= 7) {
+            val opened = Teleport.whatsappNumber(svc, digits, message)
+            if (!opened.ok || message.isBlank()) return opened
+            if (!approved) return Outcome(true, "Opened the WhatsApp draft. It was not sent because voice approval was not granted.")
+            val supported = setOf("com.whatsapp", "com.whatsapp.w4b")
+            val until = SystemClock.uptimeMillis() + 4500L
+            while (svc.frontApp()?.let { it in supported } != true && SystemClock.uptimeMillis() < until) delay(75)
+            val chat = svc.screen.tree(forceFresh = true)
+            if (chat.pkg !in supported) {
+                return Outcome(false, "WhatsApp did not open a chat screen. The prepared message was not sent.")
+            }
+            val suffix = digits.takeLast(7)
+            fun hasChatHeader(screen: Observation): Boolean = screen.elements.any { el ->
+                !el.editable && screen.gridY(el.bounds.centerY()) <= 320 && el.label.isNotBlank()
+            }
+            fun hasMessageComposer(screen: Observation): Boolean = screen.elements.any { el ->
+                el.editable && "disabled" !in el.flags &&
+                    (el.viewId.contains("message", true) || Words.norm(el.label).contains("message") ||
+                        screen.gridY(el.bounds.centerY()) >= 520)
+            }
+            // wa.me is an explicit recipient deep link. A saved contact is normally shown by
+            // display name, not by phone number, so require the opened WhatsApp chat UI rather
+            // than insisting that the number itself is rendered in the title.
+            if (!hasChatHeader(chat) || !hasMessageComposer(chat)) {
+                return Outcome(false, "WhatsApp opened, but the expected conversation and message box were not both visible. Nothing was sent.")
+            }
+            val genericHeaderLabels = setOf(
+                "back", "navigate up", "search", "more options", "menu", "voice call",
+                "video call", "call", "contact info", "profile", "info"
+            )
+            val expectedHeader = chat.elements
+                .filter { el -> !el.editable && chat.gridY(el.bounds.centerY()) <= 320 && el.label.isNotBlank() }
+                .sortedBy { it.bounds.centerY() }
+                .firstOrNull { el ->
+                    val label = Words.norm(el.label)
+                    label.isNotBlank() && label !in genericHeaderLabels &&
+                        !label.startsWith("last seen") && label != "online" && label != "typing"
+                }?.label?.let { Words.norm(it) }
+                ?: return Outcome(false, "WhatsApp opened, but its recipient title could not be identified. Nothing was sent.")
+            // Saved contacts display a name rather than their phone digits. Recheck this title
+            // on every fresh observation before the send tap.
+            val recipientVerified: (Observation) -> Boolean = { screen ->
+                screen.pkg == chat.pkg && hasMessageComposer(screen) &&
+                    screen.elements.any { el ->
+                        !el.editable && screen.gridY(el.bounds.centerY()) <= 320 &&
+                            Words.norm(el.label) == expectedHeader
+                    }
+            }
+            return sendWhatsAppDraft(chat.pkg, message, recipientVerified)
+        }
+        return verifiedMessagingChat(
+            "WhatsApp", setOf("com.whatsapp", "com.whatsapp.w4b"), target, message, approved
+        )
     }
 
     private suspend fun verifiedMessagingChat(
@@ -1128,6 +1398,7 @@ class Executor(private val svc: AgentService) {
         supportedPackages: Set<String>,
         target: String,
         message: String,
+        approved: Boolean,
     ): Outcome {
         if (target.isBlank()) return Outcome(false, "a contact name or phone number is required")
         val component = svc.apps.find(appName)
@@ -1181,7 +1452,8 @@ class Executor(private val svc: AgentService) {
             return Outcome(false, "$appName left the expected app after selecting \"${contactRow.label}\". No message was typed.")
         }
         val headerMatches = chatObs.elements.any { el ->
-            !el.editable && isExactContactHeader(el.label, target)
+            !el.editable && chatObs.gridY(el.bounds.centerY()) <= 320 &&
+                isExactContactHeader(el.label, target)
         }
         if (!headerMatches) {
             svc.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
@@ -1204,11 +1476,156 @@ class Executor(private val svc: AgentService) {
             } ?: return Outcome(false, "Verified the $appName chat, but its message box was not uniquely identified. Nothing was typed.")
         }
         val typed = type(Cmd("type", ref = compose.id, text = message, raw = "type draft #${compose.id}"), chatObs)
-        return if (typed.ok) {
-            Outcome(true, "verified the $appName chat with \"${contactRow.label}\" and typed the message as a draft. It was not sent.")
-        } else {
-            Outcome(false, "Verified the $appName chat with \"${contactRow.label}\", but the draft could not be typed: ${typed.note}")
+        if (!typed.ok) {
+            return Outcome(false, "Verified the $appName chat with \"${contactRow.label}\", but the draft could not be typed: ${typed.note}")
         }
+        if (!approved) {
+            return Outcome(true, "Verified the $appName chat with \"${contactRow.label}\" and prepared the message. It was not sent.")
+        }
+        val recipientVerified: (Observation) -> Boolean = { fresh ->
+            fresh.pkg == expectedPackage && fresh.elements.any { el ->
+                !el.editable && fresh.gridY(el.bounds.centerY()) <= 320 &&
+                    isExactContactHeader(el.label, target)
+            }
+        }
+        return sendWhatsAppDraft(expectedPackage, message, recipientVerified)
+    }
+
+    /**
+     * Re-checks the recipient and exact draft, then activates one uniquely identified WhatsApp Send control.
+     * A single tap is attempted only after an explicit spoken approval; uncertain results are never retried.
+     */
+    private suspend fun sendWhatsAppDraft(
+        expectedPackage: String,
+        message: String,
+        recipientVerified: (Observation) -> Boolean,
+    ): Outcome {
+        val body = message.trim()
+        if (body.isEmpty()) return Outcome(false, "No message text was supplied; nothing was sent.")
+
+        fun isComposer(el: Element): Boolean =
+            el.editable && (Words.norm(el.label).contains("message") ||
+                el.viewId.contains("message", true) || el.viewId.contains("chat_message_edit_text", true))
+
+        fun composerOf(screen: Observation): Element? =
+            screen.elements.filter(::isComposer).singleOrNull()
+                ?: screen.elements.filter { it.editable && "disabled" !in it.flags &&
+                    screen.gridY(it.bounds.centerY()) >= 520 }.singleOrNull()
+
+        fun bodyCount(screen: Observation): Int = screen.elements.count { el ->
+            !el.editable && Words.norm(el.label).trim() == Words.norm(body).trim()
+        }
+
+        fun sendControl(screen: Observation, composer: Element): Element? {
+            fun eligible(el: Element): Boolean =
+                el.node.isEnabled && el.node.isVisibleToUser && "disabled" !in el.flags &&
+                    (el.node.isClickable || clickable(el.node) != null) &&
+                    kotlin.math.abs(el.bounds.centerY() - composer.bounds.centerY()) <=
+                        maxOf(composer.bounds.height() * 2, screen.height / 20)
+
+            val sendIds = screen.elements.filter { el ->
+                val id = el.viewId.substringAfterLast('/').lowercase()
+                eligible(el) && id.contains("send") && screen.gridY(el.bounds.centerY()) >= 520
+            }
+            if (sendIds.size == 1) return sendIds.single()
+
+            val sendLabels = screen.elements.filter { el ->
+                val label = Words.norm(el.label)
+                eligible(el) && label in setOf(
+                    "send", "send message", "send a message", "send now",
+                    "anupu", "anuppu", "anupidu", "அனுப்பு", "அனுப்ப",
+                    "ارسال", "ارسل", "bhejo", "bhej"
+                ) && screen.gridY(el.bounds.centerY()) >= 520
+            }
+            if (sendLabels.size == 1) return sendLabels.single()
+
+            // Some WhatsApp builds expose the paper-plane as an unlabeled ImageButton.
+            // Only accept one small, clickable control at the right edge of the composer row.
+            val iconCandidates = screen.elements.filter { el ->
+                eligible(el) && el.role in setOf("icon", "button", "item") &&
+                    screen.gridY(el.bounds.centerY()) >= 520 &&
+                    el.bounds.centerX() >= screen.width * 0.70f &&
+                    el.bounds.width() <= screen.width * 0.34f &&
+                    el.bounds.height() <= screen.height * 0.12f &&
+                    !el.viewId.contains("attach", true) &&
+                    !el.viewId.contains("camera", true)
+            }
+            return iconCandidates.singleOrNull()
+        }
+
+        val before = svc.screen.tree(forceFresh = true)
+        if (before.pkg != expectedPackage || !recipientVerified(before)) {
+            return Outcome(false, "The WhatsApp recipient or chat screen changed before sending. The message was left unsent.")
+        }
+        val composer = composerOf(before)
+        if (composer == null || composer.value.trim() != body) {
+            return Outcome(false, "The exact message draft could not be re-verified in the chat. Nothing was sent.")
+        }
+
+        val previousBodyCount = bodyCount(before)
+        val sendButton = sendControl(before, composer)
+            ?: return Outcome(false, "The message is ready, but WhatsApp's Send control could not be identified safely. Nothing was sent.")
+
+        // Try the semantic accessibility click first.
+        val semanticTap = pointer(
+            Cmd("tap", ref = sendButton.id, raw = "tap verified WhatsApp Send control"),
+            before,
+        )
+
+        fun sentVerified(screen: Observation): Boolean {
+            val composerAfter = composerOf(screen)
+            val composerCleared = composerAfter == null || composerAfter.value.isBlank()
+            return screen.pkg == expectedPackage && recipientVerified(screen) &&
+                bodyCount(screen) > previousBodyCount && composerCleared
+        }
+        fun exactDraftStillPresent(screen: Observation): Boolean {
+            val currentComposer = composerOf(screen)
+            return screen.pkg == expectedPackage && recipientVerified(screen) &&
+                bodyCount(screen) <= previousBodyCount &&
+                currentComposer != null && currentComposer.value.trim() == body
+        }
+
+        // The OS may accept an accessibility click even if WhatsApp ignores it. Check the
+        // visible message state first; use one verified coordinate fallback only if the exact
+        // draft remains in the same chat. Never retry after the draft clears or a bubble appears.
+        var after = svc.screen.tree(forceFresh = true)
+        val firstVerifyUntil = SystemClock.uptimeMillis() + 750L
+        while (!sentVerified(after) && exactDraftStillPresent(after) &&
+            SystemClock.uptimeMillis() < firstVerifyUntil
+        ) {
+            delay(100L)
+            after = svc.screen.tree(forceFresh = true)
+        }
+        if (!sentVerified(after)) {
+            if (!exactDraftStillPresent(after)) {
+                return Outcome(false, "WhatsApp's Send result changed the screen, but the sent message could not yet be verified. I did not retry.")
+            }
+            val retryComposer = composerOf(after)
+                ?: return Outcome(false, "The message draft is no longer visible. I did not retry.")
+            val retryButton = sendControl(after, retryComposer)
+                ?: return Outcome(false, "The exact draft remains, but WhatsApp's Send control could not be identified on the refreshed screen.")
+            val gridX = after.gridX(retryButton.bounds.centerX())
+            val gridY = after.gridY(retryButton.bounds.centerY())
+            val coordinateTap = pointer(
+                Cmd("tap", nums = listOf(gridX, gridY), raw = "tap verified WhatsApp Send icon coordinates"),
+                after,
+            )
+            if (!coordinateTap.ok) {
+                return Outcome(false, "The message remains in the composer, but the verified Send tap failed: ${coordinateTap.note}")
+            }
+            val verifyUntil = SystemClock.uptimeMillis() + 3200L
+            after = svc.screen.tree(forceFresh = true)
+            while (!sentVerified(after) && SystemClock.uptimeMillis() < verifyUntil) {
+                if (after.pkg != expectedPackage || !recipientVerified(after)) break
+                svc.awaitIdle(quietMs = 120, maxMs = 320)
+                delay(120L)
+                after = svc.screen.tree(forceFresh = true)
+            }
+        }
+        if (sentVerified(after)) {
+            return Outcome(true, "WhatsApp message sent and the outgoing message is visible in the verified chat.")
+        }
+        return Outcome(false, "WhatsApp Send was attempted, but the outgoing message could not be verified. I did not tap again; check the chat before sending another copy.")
     }
 
     private fun isExactContactHeader(label: String, target: String): Boolean =
@@ -1249,10 +1666,20 @@ class Executor(private val svc: AgentService) {
             return Outcome(false, "no installed app matched \"$name\".$hint")
         }
         if (!svc.apps.launch(component)) return Outcome(false, "could not open \"$name\"")
-        // Wait briefly for the launched app window to actually move to the foreground so the model sees it immediately.
-        val until = SystemClock.uptimeMillis() + if (thenTapLabel.isNullOrBlank()) 1600 else 2600
-        while (svc.rootInActiveWindow?.packageName?.toString() != component.packageName && SystemClock.uptimeMillis() < until) {
-            delay(50)
+        // Verify the target app really became foreground; startActivity can be silently blocked by Android BAL.
+        val until = SystemClock.uptimeMillis() + if (thenTapLabel.isNullOrBlank()) 2600L else 3400L
+        while (svc.frontApp() != component.packageName &&
+            SystemClock.uptimeMillis() < until
+        ) {
+            delay(30)
+        }
+        if (svc.frontApp() != component.packageName) {
+            val accessHint = if (!svc.apps.hasBackgroundLaunchAccess()) {
+                "Enable 'Display over other apps' for SADHIK JARVIS in Advanced Settings, then allow it in Android Settings. This permits voice app launches while JARVIS is minimized."
+            } else {
+                "Android did not bring the target app to the foreground. Keep the phone unlocked and try again."
+            }
+            return Outcome(false, "Could not verify that \"$name\" opened. $accessHint")
         }
         if (thenTapLabel.isNullOrBlank()) return Outcome(true, "opened ${component.packageName}")
 
@@ -1387,7 +1814,7 @@ class Executor(private val svc: AgentService) {
         val c2 = svc.apps.find(secondApp) ?: return Outcome(false, "could not find \"$secondApp\"")
         if (!svc.apps.launch(c1)) return Outcome(false, "could not open \"$firstApp\"")
         val until = SystemClock.uptimeMillis() + 2200
-        while (svc.rootInActiveWindow?.packageName?.toString() != c1.packageName && SystemClock.uptimeMillis() < until) {
+        while (svc.frontApp() != c1.packageName && SystemClock.uptimeMillis() < until) {
             delay(50)
         }
         delay(220)

@@ -98,6 +98,8 @@ class OpenAIRealtimeClient(
     private val conversationContext: () -> String,
     /** A turn has new content. The same turn can arrive more than one time while it grows. */
     private val onTurnRecorded: (ConversationTurn) -> Unit,
+    /** Defer initial microphone capture until the local activation acknowledgement completes. */
+    private val startMicOnStart: Boolean = true,
 ) : LiveSession {
     private val recorder = LiveTurnRecorder()
     private fun recordTurn() { recorder.turn(lastObservedTree?.app.orEmpty())?.let(onTurnRecorded) }
@@ -148,7 +150,7 @@ class OpenAIRealtimeClient(
 
     override fun start() {
         closed = false
-        if (!autoSleep) setMicActive(true)
+        if (!autoSleep && startMicOnStart) setMicActive(true)
     }
 
     override fun setMicActive(active: Boolean, hold: Boolean) {

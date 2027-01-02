@@ -12,6 +12,8 @@ class JarvisPersonaTest {
             assertTrue("$profile missing verifier mode", prompt.contains("VERIFIER"))
             assertTrue("$profile missing recovery mode", prompt.contains("RECOVERY ENGINEER"))
             assertTrue("$profile missing command safety contract", prompt.contains("command"))
+            assertTrue("$profile missing natural dialogue rules", prompt.contains("naturally attentive conversation partner"))
+            assertTrue("$profile missing non-repetitive acknowledgements", prompt.contains("do not stack phrases"))
         }
     }
 
@@ -33,10 +35,38 @@ class JarvisPersonaTest {
     }
 
     @Test
+    fun runtimeCapabilitiesAndSettingsMustBeVerifiedRatherThanAssumed() {
+        val rules = JarvisPersona.systemRules("en")
+        assertTrue(rules.contains("tools/functions actually exposed"))
+        assertTrue(rules.contains("An exported default is not proof of the current runtime setting"))
+        assertTrue(rules.contains("user-initiated and read-only"))
+        assertTrue(rules.contains("Never claim something was saved"))
+    }
+
+    @Test
+    fun constitutionalReviewAndRlhfInspiredFeedbackAreExplicitlyBounded() {
+        val rules = JarvisPersona.systemRules("en")
+        assertTrue(rules.contains("CONSTITUTIONAL AI"))
+        assertTrue(rules.contains("Critique and revise"))
+        assertTrue(rules.contains("RLHF-INSPIRED LOCAL PREFERENCE FEEDBACK"))
+        assertTrue(rules.contains("not model-weight training"))
+        assertTrue(rules.contains("Current instructions always override old feedback"))
+    }
+
+    @Test
     fun specialistModesAreOneModelNotTenIndependentServices() {
         val rules = JarvisPersona.systemRules("en")
         assertTrue(rules.contains("not ten independent AI agents"))
         assertTrue(rules.contains("SECURITY SENTINEL"))
         assertTrue(rules.contains("CONNECTOR STEWARD"))
     }
+    @Test
+    fun personaSupportsExpressiveCharacterAndTransparentResearch() {
+        val rules = JarvisPersona.systemRules("en")
+        assertTrue(rules.contains("playful teasing when invited"))
+        assertTrue(rules.contains("Sleepy and snack-hungry"))
+        assertTrue(rules.contains("Checking on this now"))
+        assertTrue(rules.contains("instead of opening a phone browser"))
+    }
+
 }

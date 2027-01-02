@@ -75,16 +75,51 @@ class ModelPromptsTest {
     }
 
     @Test
-    fun liveVoicePromptsIncludeContextualAudioExpressionsButTurnBasedPromptsDoNot() {
-        val requiredCues = listOf("soft inhale", "chuckle", "genuine laugh", "curiosity", "empathy", "relief")
+    fun autoLanguagePreservesNaturalTamilEnglishCodeSwitching() {
+        val prompt = ModelPrompts.systemPrompt(
+            ModelPromptProfile.GEMINI_LIVE,
+            languageMode = "auto",
+            quietAfterActions = false,
+        )
+        assertTrue(prompt.contains("same natural conversational Tamil-English mix"))
+        assertTrue(prompt.contains("Do not impose Tamil-only or English-only replies"))
+        assertTrue(prompt.contains("When the user speaks English, reply naturally in English"))
+        assertFalse(prompt.contains("LANGUAGE LOCK (STRICT TAMIL"))
+    }
+
+    @Test
+    fun geminiLiveDoesNotInventSecurityRefusalsForPermittedPhoneTasks() {
+        val prompt = ModelPrompts.systemPrompt(
+            ModelPromptProfile.GEMINI_LIVE,
+            languageMode = "auto",
+            quietAfterActions = false,
+        )
+        assertTrue(prompt.contains("Never refuse a permitted task merely by saying"))
+        assertTrue(prompt.contains("Do not invent an AI security rule"))
+        assertTrue(prompt.contains("attempt the appropriate available tool"))
+        assertTrue(prompt.contains("never bypass Android permissions"))
+        assertTrue(prompt.contains("Report success only after the screen or tool result verifies it"))
+    }
+
+    @Test
+    fun liveVoicePromptsUseExpressiveProsodyAndEmotionalToneWithoutAddedEffects() {
+        val requiredCues = listOf(
+            "Expressive Prosody & Emotional Voice Synthesis",
+            "natural phrase rhythm",
+            "varied pitch",
+            "warm for positive news",
+            "curious for exploration",
+            "firm and clear for urgent warnings",
+            "Contextual Affective Awareness",
+        )
+        val forbiddenEffects = listOf("soft inhale", "chuckle", "genuine laugh", "vocal fry")
         for (profile in listOf(ModelPromptProfile.GEMINI_LIVE, ModelPromptProfile.OPENAI_REALTIME)) {
             val prompt = ModelPrompts.systemPrompt(profile, languageMode = "en", quietAfterActions = true)
             for (cue in requiredCues) assertTrue("$profile missing voice cue: $cue", prompt.contains(cue, ignoreCase = true))
-            assertTrue(prompt.contains("visible transcript text"))
-            assertTrue(prompt.contains("silent phone actions"))
+            for (effect in forbiddenEffects) assertFalse("$profile contains unwanted voice effect: $effect", prompt.contains(effect, ignoreCase = true))
         }
         val standard = ModelPrompts.systemPrompt(ModelPromptProfile.CHATGPT, languageMode = "en")
-        assertFalse(standard.contains("Natural Human-Like Live Voice"))
+        assertFalse(standard.contains("Expressive Prosody & Emotional Voice Synthesis"))
     }
 
     @Test
@@ -121,6 +156,18 @@ class ModelPromptsTest {
     }
 
     @Test
+    fun liveAndTurnBasedPromptsSupportOriginalSinging() {
+        val live = ModelPrompts.systemPrompt(ModelPromptProfile.GEMINI_LIVE, languageMode = "auto")
+        assertTrue(live.contains("real sung performance"))
+        assertTrue(live.contains("configured native audio output"))
+        assertTrue(live.contains("public-domain lyrics only"))
+        val text = ModelPrompts.systemPrompt(ModelPromptProfile.CHATGPT, languageMode = "auto")
+        assertTrue(text.contains("[JARVIS_SONG]"))
+        assertTrue(text.contains("instrumental backing"))
+        assertTrue(text.contains("Do not reproduce non-user-provided copyrighted lyrics"))
+    }
+
+    @Test
     fun adaptiveThinkingKeepsRoutineTurnsFastAndEscalatesTrickyTurns() {
         // Routine turns 1..7: off for fast TTFT
         assertFalse(AdaptiveThinking.shouldThink("auto", turnNumber = 1, stuckCount = 0, elementCount = 14, lastLog = null))
@@ -141,6 +188,8 @@ class ModelPromptsTest {
         // Think early for complex/multi-step requests, while single quick commands remain fast.
         assertFalse(AdaptiveThinking.shouldThink("auto", turnNumber = 1, stuckCount = 0, elementCount = 15, lastLog = null, taskContext = "open YouTube"))
         assertTrue(AdaptiveThinking.shouldThink("auto", turnNumber = 1, stuckCount = 0, elementCount = 15, lastLog = null, taskContext = "research and compare three laptop models"))
+        assertTrue(AdaptiveThinking.shouldThink("auto", turnNumber = 1, stuckCount = 0, elementCount = 15, lastLog = null, taskContext = "Explain how a transformer works"))
+        assertTrue(AdaptiveThinking.shouldThink("auto", turnNumber = 1, stuckCount = 0, elementCount = 15, lastLog = null, taskContext = "Why does this machine vibrate?"))
         assertTrue(AdaptiveThinking.shouldThink("auto", turnNumber = 1, stuckCount = 0, elementCount = 15, lastLog = null, taskContext = "Open Settings and then enable Bluetooth"))
         assertTrue(AdaptiveThinking.shouldThink("auto", turnNumber = 1, stuckCount = 0, elementCount = 15, lastLog = null, taskContext = "YouTube திறந்து search பண்ணிட்டு video play பண்ணு"))
 
@@ -157,12 +206,30 @@ class ModelPromptsTest {
     }
 
     @Test
+    fun explicitCurrentDraftSendsDoNotAskForAnExtraConfirmationAcrossMessagingApps() {
+        for (profile in ModelPromptProfile.entries) {
+            val normal = ModelPrompts.systemPrompt(
+                profile, languageMode = "en", quietAfterActions = true, yoloMode = false
+            )
+            val yolo = ModelPrompts.systemPrompt(
+                profile, languageMode = "en", quietAfterActions = true, yoloMode = true
+            )
+            assertTrue(normal.contains("dedicated `send` command"))
+            assertTrue(normal.contains("do not ask for a second confirmation"))
+            assertTrue(normal.contains("the `whatsapp` command remains available"))
+            assertFalse(normal.contains("Messages through apps other than WhatsApp still require their normal confirmation boundary."))
+            assertTrue(yolo.contains("An explicit direct user Send command"))
+            assertTrue(yolo.contains("verified `send` command"))
+        }
+    }
+
+    @Test
     fun yoloModeRemovesConfirmationRequirementsFromAllPrompts() {
         for (profile in ModelPromptProfile.entries) {
             val safe = ModelPrompts.systemPrompt(profile, languageMode = "en", quietAfterActions = true, yoloMode = false)
             val yolo = ModelPrompts.systemPrompt(profile, languageMode = "en", quietAfterActions = true, yoloMode = true)
             assertNotEquals(safe, yolo)
-            assertTrue("Expected YOLO mode note in $profile", yolo.contains("YOLO mode is active"))
+            assertTrue("Expected YOLO mode note in $profile", yolo.contains("YOLO mode skips reversible confirmations only"))
         }
         val sdSafe = SkydiveInstructions.build(720, 1280, yoloMode = false)
         val sdYolo = SkydiveInstructions.build(720, 1280, yoloMode = true)

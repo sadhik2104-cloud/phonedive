@@ -239,6 +239,19 @@ class ModelSheet(
             return
         }
         val current = if (shown == prefs.provider) Assistants.currentModel(prefs) else null
+        if (shown == "groq") {
+            for (model in Assistants.models(prefs, shown)) {
+                body.addView(modelRow(model.name, model.note, current == model.id) { choose(model.id) })
+            }
+            body.addView(primary(str(if (busy) R.string.groq_models_loading else R.string.groq_refresh_models)) {
+                refreshGroqModels()
+            })
+            if (error.isNotBlank()) {
+                body.addView(text(error, 12.5f, DivePalette.CORAL_DEEP),
+                    LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8f) })
+            }
+            return
+        }
         if (shown == "openrouter") {
             val presets = listOf(
                 OpenRouterPreset.FASTEST to R.string.openrouter_preset_fastest,
@@ -267,6 +280,31 @@ class ModelSheet(
         }
         for (m in Assistants.models(prefs, shown)) {
             body.addView(modelRow(m.name, m.note, current == m.id) { choose(m.id) })
+        }
+    }
+
+    private fun refreshGroqModels() {
+        if (busy) return
+        val key = prefs.groqKey?.takeIf { it.isNotBlank() }
+        if (key == null) {
+            error = str(R.string.err_add_groq_key)
+            renderDetail()
+            return
+        }
+        val target = shown
+        busy = true
+        error = ""
+        renderDetail()
+        scope.launch {
+            val result = runCatching { GroqModelCatalog.fetchModels(key) }
+            busy = false
+            if (result.isSuccess) {
+                prefs.groqModelsJson = GroqModelCatalog.encodeModels(result.getOrThrow())
+                error = ""
+            } else {
+                error = result.exceptionOrNull()?.message ?: "Could not load Groq models."
+            }
+            if (dialog.isShowing && shown == target) render()
         }
     }
 
@@ -393,6 +431,7 @@ class ModelSheet(
             "openai_realtime" -> R.string.hint_openai_key
             "openrouter" -> R.string.hint_openrouter_key
             "deepseek" -> R.string.hint_deepseek_key
+            "groq" -> R.string.hint_groq_key
             else -> R.string.hint_gemini_key
         }
         val field = EditText(activity).apply {
@@ -413,6 +452,7 @@ class ModelSheet(
                 "openai_realtime" -> prefs.openaiKey = key
                 "openrouter" -> prefs.openrouterKey = key
                 "deepseek" -> prefs.deepseekKey = key
+                "groq" -> prefs.groqKey = key
                 else -> prefs.geminiKey = key
             }
             onChanged()
@@ -454,6 +494,7 @@ class ModelSheet(
             "openai_realtime" to R.string.about_openai_realtime,
             "chatgpt" to R.string.about_chatgpt,
             "gemini_flash" to R.string.about_gemini_flash,
+            "groq" to R.string.about_groq,
             "deepseek" to R.string.about_deepseek,
             "openrouter" to R.string.about_openrouter,
             "claude" to R.string.about_claude,

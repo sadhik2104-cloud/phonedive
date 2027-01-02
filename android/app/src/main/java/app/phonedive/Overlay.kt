@@ -58,7 +58,7 @@ enum class AgentState(val color: Int, val labelRes: Int) {
     FINISHING(0xFF0EA5E9.toInt(), R.string.state_processing),
     THINKING(0xFFF59E0B.toInt(), R.string.state_thinking),
     ACTING(0xFF10B981.toInt(), R.string.state_acting),
-    WAITING(0xFFEF4444.toInt(), R.string.state_confirm),
+    WAITING(0xFFF59E0B.toInt(), R.string.state_confirm),
     RECORDING(0xFFDC2626.toInt(), R.string.state_recording),
     DONE(0xFF10B981.toInt(), R.string.state_done),
 }
@@ -458,7 +458,7 @@ class Overlay(private val svc: AgentService) {
 
     // ---- Confirm Card (Skydive-style 6s auto-proceed countdown or manual explicit confirm for passwords) ----
 
-    fun showConfirm(question: String, yes: String, no: String, autoProceedSec: Int = 6) = main.post {
+    fun showConfirm(question: String, yes: String, no: String, autoProceedSec: Int = 6, requestId: String? = null) = main.post {
         hideConfirmNow()
         val uiRes = Strings.of(svc, svc.prefs)
         val rtl = Words.hasArabic(question) || Strings.isRtl(svc.prefs.appLanguage)
@@ -507,7 +507,7 @@ class Overlay(private val svc: AgentService) {
         fun button(label: String, color: Int, answer: Boolean) = Button(svc).apply {
             text = label; isAllCaps = false; textSize = 14.5f; setTypeface(typeface, Typeface.BOLD); setTextColor(Color.WHITE)
             background = GradientDrawable().apply { setColor(color); cornerRadius = dp(14f) }
-            setOnClickListener { hideConfirm(); svc.agent.confirmTapped(answer) }
+            setOnClickListener { hideConfirm(); svc.agent.confirmTapped(answer, requestId) }
         }
         val cancelLabel = if (isAuto) uiRes.getString(R.string.btn_cancel) else no
         val proceedLabel = if (isAuto) uiRes.getString(R.string.confirm_proceed_now) else yes
@@ -615,12 +615,8 @@ class Overlay(private val svc: AgentService) {
     /** Live sessions are voice-only: never paint status or transcript text over the current app. */
     private fun liveVoiceOnly(): Boolean = runCatching { svc.agent.liveClient != null }.getOrDefault(false)
 
-    /** Short live status and answer bubbles; the overlay remains touch-transparent. */
-    fun detail(text: String?) {
-        if (liveVoiceOnly()) return
-        val message = text?.trim()?.takeIf { it.isNotEmpty() } ?: return
-        main.post { if (shown && !liveVoiceOnly()) canvasView.bubble(message.take(220), false, 2600L) }
-    }
+    /** Voice-only UI: never display interim/final transcripts or flowing status messages. */
+    fun detail(text: String?) = Unit
     fun voiceActivity(speaking: Boolean) = main.post { pill.setVoiceSpeaking(speaking); canvasView.invalidate() }
     fun level(rms: Float) = main.post {
         pill.target = if (rms > 1f) ((rms + 2f) / 12f).coerceIn(0f, 1f) else rms.coerceIn(0f, 1f)
@@ -634,13 +630,11 @@ class Overlay(private val svc: AgentService) {
     fun arrow(x1: Float, y1: Float, x2: Float, y2: Float, label: String?) = main.post { canvasView.arrow(x1, y1, x2, y2, label) }
     fun inkStroke(colorName: String, widthDp: Float, pts: FloatArray) = main.post { canvasView.ink(colorName, widthDp, pts) }
     fun clearMarks() = main.post { canvasView.clearMarks() }
-    /** Voice-only input: recognized commands are not displayed as transcript text. */
-    fun userText(text: String) = Unit
-    fun agentText(text: String, holdMs: Long = 5500) {
-        if (liveVoiceOnly()) return
-        val message = text.trim().takeIf { it.isNotEmpty() } ?: return
-        main.post { if (shown && !liveVoiceOnly()) canvasView.bubble(message.take(900), false, holdMs.coerceIn(1200L, 15000L)) }
-    }
+    /** Voice-only mode: speech transcripts stay private and are never drawn over other apps. */
+    fun userText(text: String, partial: Boolean = false) = Unit
+
+    /** Spoken replies are delivered through audio; never paint text bubbles over the current app. */
+    fun agentText(text: String, holdMs: Long = 5500) = Unit
 
     // ---- Full-Screen Skydive Canvas (Expressive Pointer, Boxes, Arrows, Vector Ink, Status Capsule) ----
 

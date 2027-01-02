@@ -17,6 +17,7 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.Icon
 import android.net.Uri
+import android.net.VpnService
 import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
@@ -25,6 +26,7 @@ import android.service.quicksettings.TileService
 import android.text.Editable
 import android.text.TextUtils
 import android.text.TextWatcher
+import android.text.InputType
 import android.view.Gravity
 import android.view.View
 import android.view.inputmethod.EditorInfo
@@ -120,6 +122,7 @@ class MainActivity : Activity() {
     private lateinit var voiceSpeedHint: TextView
     private lateinit var macrosContainer: LinearLayout
     private lateinit var notesContainer: LinearLayout
+    private var appLaunchPermissionHint: TextView? = null
     private lateinit var advancedBody: LinearLayout
     private lateinit var advancedToggle: TextView
     private var showingSettings = false
@@ -138,15 +141,16 @@ class MainActivity : Activity() {
     private val textPrimary = DivePalette.INK
     private val textMuted = DivePalette.DETAIL
     private val textHint = DivePalette.MUTED
-    private val accentBlue = DivePalette.SKY_BLUE
-    private val accentBlueDeep = DivePalette.SKY_DEEP
+    private val accentBlue get() = DivePalette.SKY_BLUE
+    private val accentBlueDeep get() = DivePalette.SKY_DEEP
     private val accentGreen = DivePalette.SEA
     private val accentRed = DivePalette.CORAL_DEEP
     private val dialogTheme = android.R.style.Theme_DeviceDefault_Light_Dialog_Alert
 
     override fun attachBaseContext(newBase: Context) {
-        val lang = Prefs(newBase).appLanguage
-        super.attachBaseContext(Strings.localizedContext(newBase, lang))
+        val lang = runCatching { Prefs(newBase).appLanguage }.getOrDefault(Strings.LANG_EN)
+        val localized = runCatching { Strings.localizedContext(newBase, lang) }.getOrDefault(newBase)
+        super.attachBaseContext(localized)
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -156,6 +160,8 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        applyAccent(Prefs(this).uiAccent)
+        try {
         applyLightEdgeToEdge(this)
         prefs = Prefs(this)
         memory = Memory(this)
@@ -314,16 +320,27 @@ class MainActivity : Activity() {
         heroStage.addView(startButton, LinearLayout.LayoutParams(-1, -2))
         cockpitMain.addView(heroStage, lp(bottom = 14))
 
-        // Keep Live Camera available; web-search shortcut is intentionally omitted.
+        // Keep Live Camera and explicit whole-display Screen Cast available from the home page.
         val cameraAction = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
         }
         cameraAction.addView(
             pillButton("LIVE CAMERA", accentBlue) { openLiveCamera() },
-            LinearLayout.LayoutParams(-1, -2)
+            LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(6f) }
+        )
+        cameraAction.addView(
+            pillButton("SCREEN CAST", accentGreen) { requestScreenCast() },
+            LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(6f) }
         )
         cockpitMain.addView(cameraAction, lp(bottom = 14))
+
+        cockpitMain.addView(
+            pillButton("VIDEO EDITOR", accentBlue) {
+                startActivity(Intent(this@MainActivity, VideoEditActivity::class.java))
+            },
+            lp(bottom = 14)
+        )
 
         // Actionable Coded Session Fault Card (PD-60..PD-65)
         faultCardBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
@@ -463,7 +480,7 @@ class MainActivity : Activity() {
         micBar = segmentedContainer()
         voiceCard.addView(micBar, lp(bottom = 6))
         micHint = mutedText("")
-        voiceCard.addView(micHint, lp(bottom = 14))
+        voiceCard.addView(micHint, lp(bottom = 6))
         voiceCard.addView(rowLabel(getString(R.string.busy_label)), lp(bottom = 6))
         busyBar = segmentedContainer()
         voiceCard.addView(busyBar, lp(bottom = 6))
@@ -510,6 +527,29 @@ class MainActivity : Activity() {
             refresh()
         })
         settingsPage.addView(voiceCard, lp(bottom = 18))
+
+        settingsPage.addView(sectionLabel("Appearance"), lp(bottom = 8))
+        val lookCard = card()
+        lookCard.addView(rowLabel("Font"), lp(bottom = 6))
+        val fontBar = segmentedContainer()
+        listOf("" to "Default", "sans-serif-light" to "Light", "serif" to "Serif",
+            "sans-serif-condensed" to "Narrow", "monospace" to "Mono").forEach { (family, name) ->
+            fontBar.addView(segmentBtn(name, prefs.uiFont == family) { prefs.uiFont = family; recreate() })
+        }
+        lookCard.addView(fontBar, lp(bottom = 12))
+        lookCard.addView(rowLabel("Spacing"), lp(bottom = 6))
+        val spaceBar = segmentedContainer()
+        listOf(75 to "Compact", 100 to "Normal", 130 to "Roomy").forEach { (pct, name) ->
+            spaceBar.addView(segmentBtn(name, prefs.uiSpacing == pct) { prefs.uiSpacing = pct; recreate() })
+        }
+        lookCard.addView(spaceBar)
+        lookCard.addView(rowLabel("Color"), lp(top = 12, bottom = 6))
+        val colorBar = segmentedContainer()
+        listOf("Violet", "Blue", "Green", "Orange", "Pink").forEachIndexed { index, name ->
+            colorBar.addView(segmentBtn(name, prefs.uiAccent == index) { prefs.uiAccent = index; recreate() })
+        }
+        lookCard.addView(colorBar)
+        settingsPage.addView(lookCard, lp(bottom = 18))
 
         // ---- Section 3: Access (Required + Keep Alive) ----
         settingsPage.addView(sectionLabel(getString(R.string.section_required_access)), lp(bottom = 8))
@@ -583,6 +623,238 @@ class MainActivity : Activity() {
         }
         capCard.addView(langField, lp(top = 8))
         advancedBody.addView(capCard, lp(bottom = 14))
+
+        // External integration settings. Credentials are stored in the existing Android Keystore vault.
+        val integrationsCard = card()
+        integrationsCard.addView(rowLabel("EXTERNAL INTEGRATIONS"), lp(bottom = 6))
+        integrationsCard.addView(mutedText("Configure optional smart-home control, push alerts, HTTPS webhooks, LAN memory backup and Graylog telemetry."), lp(bottom = 10))
+
+        val haUrl = cleanInput("Home Assistant HTTPS base URL", prefs.homeAssistantUrl)
+        val haToken = cleanInput(
+            if (prefs.homeAssistantToken.isNullOrBlank()) "Home Assistant long-lived access token" else "Home Assistant token saved · paste to replace",
+            "", secret = true
+        )
+        integrationsCard.addView(rowLabel("HOME ASSISTANT"), lp(bottom = 5))
+        integrationsCard.addView(haUrl, lp(bottom = 6))
+        integrationsCard.addView(haToken, lp(bottom = 10))
+
+        val pushbullet = cleanInput(
+            if (prefs.pushbulletToken.isNullOrBlank()) "Pushbullet access token" else "Pushbullet token saved · paste to replace",
+            "", secret = true
+        )
+        val pushoverApp = cleanInput(
+            if (prefs.pushoverAppToken.isNullOrBlank()) "Pushover application token" else "Pushover app token saved · paste to replace",
+            "", secret = true
+        )
+        val pushoverUser = cleanInput(
+            if (prefs.pushoverUserKey.isNullOrBlank()) "Pushover user key" else "Pushover user key saved · paste to replace",
+            "", secret = true
+        )
+        val webhookUrl = cleanInput("Notification webhook HTTPS URL", prefs.notificationWebhookUrl)
+        val webhookSecret = cleanInput(
+            if (prefs.notificationWebhookSecret.isNullOrBlank()) "Optional webhook bearer token" else "Webhook token saved · paste to replace",
+            "", secret = true
+        )
+        val twilioSid = cleanInput(
+            if (prefs.twilioAccountSid.isNullOrBlank()) "Twilio Account SID (optional)" else "Twilio SID saved · paste to replace",
+            "", secret = true
+        )
+        val twilioAuth = cleanInput(
+            if (prefs.twilioAuthToken.isNullOrBlank()) "Twilio Auth Token (optional)" else "Twilio auth token saved · paste to replace",
+            "", secret = true
+        )
+        val twilioFrom = cleanInput("Twilio sender number in E.164 format", prefs.twilioFrom)
+        val twilioTo = cleanInput("SMS recipient number in E.164 format", prefs.twilioTo)
+        integrationsCard.addView(rowLabel("PUSH / WEBHOOK / SMS ALERTS"), lp(bottom = 5))
+        listOf(pushbullet, pushoverApp, pushoverUser, webhookUrl, webhookSecret).forEach {
+            integrationsCard.addView(it, lp(bottom = 6))
+        }
+        integrationsCard.addView(mutedText("Twilio SMS may incur charges. It sends only when SID, auth token, sender and recipient are all configured."), lp(bottom = 5))
+        listOf(twilioSid, twilioAuth, twilioFrom, twilioTo).forEach { integrationsCard.addView(it, lp(bottom = 6)) }
+
+        val backupUrl = cleanInput("LAN backup HTTPS receiver URL", prefs.lanBackupUrl)
+        val backupToken = cleanInput(
+            if (prefs.lanBackupToken.isNullOrBlank()) "Optional LAN backup bearer token" else "LAN backup token saved · paste to replace",
+            "", secret = true
+        )
+        integrationsCard.addView(rowLabel("LOCAL NETWORK BACKUP"), lp(bottom = 5))
+        integrationsCard.addView(mutedText("Uploads one AES-GCM encrypted memory snapshot. API keys and raw voice transcripts are excluded. Restore requires this phone's Android Keystore key."), lp(bottom = 6))
+        integrationsCard.addView(backupUrl, lp(bottom = 6))
+        integrationsCard.addView(backupToken, lp(bottom = 8))
+
+        val graylogUrl = cleanInput("Graylog GELF HTTP input HTTPS URL", prefs.graylogGelfUrl)
+        val graylogToken = cleanInput(
+            if (prefs.graylogToken.isNullOrBlank()) "Optional Graylog bearer token" else "Graylog token saved · paste to replace",
+            "", secret = true
+        )
+        integrationsCard.addView(rowLabel("CENTRAL LOGGING"), lp(bottom = 5))
+        integrationsCard.addView(mutedText("Only minimal task status is sent. Commands, transcripts and API keys are excluded."), lp(bottom = 6))
+        integrationsCard.addView(graylogUrl, lp(bottom = 6))
+        integrationsCard.addView(graylogToken, lp(bottom = 8))
+
+        integrationsCard.addView(switchRow(
+            "Send task completion/failure alerts", prefs.notificationsEnabled,
+            "Uses configured push/webhook destinations; disabled until you opt in."
+        ) { prefs.notificationsEnabled = it })
+        integrationsCard.addView(switchRow(
+            "Automatic encrypted LAN backup after verified tasks", prefs.autoLanBackupEnabled,
+            "Runs only after task completion is verified."
+        ) { prefs.autoLanBackupEnabled = it })
+        integrationsCard.addView(switchRow(
+            "Send minimal operational events to Graylog", prefs.remoteLoggingEnabled,
+            "Opt-in remote logging; local log files remain on this phone."
+        ) { prefs.remoteLoggingEnabled = it })
+
+        integrationsCard.addView(pillButton("Save integrations", accentBlue) {
+            prefs.homeAssistantUrl = haUrl.text.toString()
+            prefs.notificationWebhookUrl = webhookUrl.text.toString()
+            prefs.lanBackupUrl = backupUrl.text.toString()
+            prefs.graylogGelfUrl = graylogUrl.text.toString()
+            prefs.twilioFrom = twilioFrom.text.toString()
+            prefs.twilioTo = twilioTo.text.toString()
+            haToken.text.toString().trim().takeIf { it.isNotEmpty() }?.let { prefs.homeAssistantToken = it }
+            pushbullet.text.toString().trim().takeIf { it.isNotEmpty() }?.let { prefs.pushbulletToken = it }
+            pushoverApp.text.toString().trim().takeIf { it.isNotEmpty() }?.let { prefs.pushoverAppToken = it }
+            pushoverUser.text.toString().trim().takeIf { it.isNotEmpty() }?.let { prefs.pushoverUserKey = it }
+            webhookSecret.text.toString().trim().takeIf { it.isNotEmpty() }?.let { prefs.notificationWebhookSecret = it }
+            twilioSid.text.toString().trim().takeIf { it.isNotEmpty() }?.let { prefs.twilioAccountSid = it }
+            twilioAuth.text.toString().trim().takeIf { it.isNotEmpty() }?.let { prefs.twilioAuthToken = it }
+            backupToken.text.toString().trim().takeIf { it.isNotEmpty() }?.let { prefs.lanBackupToken = it }
+            graylogToken.text.toString().trim().takeIf { it.isNotEmpty() }?.let { prefs.graylogToken = it }
+            AgentService.instance?.applySettings()
+            Toast.makeText(this, "Integration settings saved", Toast.LENGTH_SHORT).show()
+        }, lp(bottom = 6))
+        integrationsCard.addView(pillButton("Test Home Assistant", accentGreen) {
+            scope.launch {
+                Toast.makeText(this@MainActivity, JARVISIntegrations.testHomeAssistant(prefs), Toast.LENGTH_LONG).show()
+            }
+        }, lp(bottom = 6))
+        integrationsCard.addView(pillButton("Send test notification", accentBlue) {
+            scope.launch {
+                Toast.makeText(this@MainActivity, JARVISIntegrations.sendTestNotification(prefs), Toast.LENGTH_LONG).show()
+            }
+        }, lp(bottom = 6))
+        integrationsCard.addView(pillButton("Backup now", accentBlue) {
+            scope.launch {
+                Toast.makeText(this@MainActivity, JARVISIntegrations.backupNow(prefs), Toast.LENGTH_LONG).show()
+            }
+        }, lp(bottom = 6))
+        integrationsCard.addView(pillButton("Restore latest backup", accentGreen) {
+            AlertDialog.Builder(this@MainActivity)
+                .setTitle("Restore JARVIS memory?")
+                .setMessage("This replaces current JARVIS memory, notes, conversation history and task snapshot with the latest LAN backup.")
+                .setNegativeButton(getString(R.string.btn_cancel), null)
+                .setPositiveButton("Restore") { _, _ ->
+                    scope.launch {
+                        Toast.makeText(this@MainActivity, JARVISIntegrations.restoreLatestBackup(prefs), Toast.LENGTH_LONG).show()
+                    }
+                }.show()
+        }, lp(bottom = 6))
+        integrationsCard.addView(pillButton("Test Graylog", accentBlue) {
+            scope.launch {
+                Toast.makeText(this@MainActivity, JARVISIntegrations.sendGraylogTest(prefs), Toast.LENGTH_LONG).show()
+            }
+        })
+// Rootless local-network controls: routes only the synthetic DNS endpoint into VpnService.
+        val networkCard = card()
+        networkCard.addView(rowLabel("LOCAL NETWORK GATEWAY"), lp(bottom = 6))
+        networkCard.addView(mutedText("Optional DNS firewall using Android's user-approved Local VPN. Only DNS requests sent to the local resolver are filtered; other app traffic keeps the normal Android route."), lp(bottom = 8))
+        val gatewayDns = cleanInput("Upstream DNS IPv4 (default 1.1.1.1)", prefs.localGatewayDns)
+        val gatewayRules = cleanInput("Blocked domains — one per line (example.com)", prefs.localGatewayBlockedDomains)
+        gatewayRules.setSingleLine(false)
+        gatewayRules.minLines = 3
+        gatewayRules.maxLines = 5
+        gatewayRules.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+        networkCard.addView(rowLabel("DNS UPSTREAM + DOMAIN FIREWALL"), lp(bottom = 5))
+        networkCard.addView(gatewayDns, lp(bottom = 6))
+        networkCard.addView(gatewayRules, lp(bottom = 8))
+        val gatewayStatus = TextView(this).apply {
+            text = LocalNetworkDiagnostics.snapshot(this@MainActivity)
+            textSize = 11.5f
+            setTextColor(textMuted)
+            setPadding(dp(2f), dp(4f), dp(2f), dp(8f))
+        }
+        networkCard.addView(gatewayStatus, lp(bottom = 4))
+        networkCard.addView(switchRow(
+            "Enable feedback-based policy learning", prefs.localNetworkLearningEnabled,
+            "Opt-in tabular Q-learning from your Correct/Wrong feedback. It suggests policy preferences only; it never changes firewall rules automatically."
+        ) { prefs.localNetworkLearningEnabled = it }, lp(bottom = 6))
+        networkCard.addView(pillButton("Save DNS firewall rules", accentBlue) {
+            prefs.localGatewayDns = gatewayDns.text.toString().trim()
+            prefs.localGatewayBlockedDomains = gatewayRules.text.toString()
+            Toast.makeText(this@MainActivity, "DNS rules saved. Restart the VPN to apply them.", Toast.LENGTH_LONG).show()
+        }, lp(bottom = 6))
+        networkCard.addView(pillButton("Enable local DNS firewall", accentGreen) {
+            prefs.localGatewayDns = gatewayDns.text.toString().trim()
+            prefs.localGatewayBlockedDomains = gatewayRules.text.toString()
+            requestLocalGatewayVpn()
+        }, lp(bottom = 6))
+        networkCard.addView(pillButton("Disable local DNS firewall", accentBlue) {
+            stopLocalGatewayVpn()
+        }, lp(bottom = 6))
+        networkCard.addView(pillButton("Refresh route table + VPN stats", accentBlue) {
+            gatewayStatus.text = LocalNetworkDiagnostics.snapshot(this@MainActivity)
+        }, lp(bottom = 6))
+        networkCard.addView(pillButton("Last DNS decision was correct", accentGreen) {
+            Toast.makeText(this@MainActivity, NetworkPolicyLearner.recordFeedback(this@MainActivity, true), Toast.LENGTH_LONG).show()
+            gatewayStatus.text = LocalNetworkDiagnostics.snapshot(this@MainActivity)
+        }, lp(bottom = 6))
+        networkCard.addView(pillButton("Last DNS decision was wrong", accentRed) {
+            Toast.makeText(this@MainActivity, NetworkPolicyLearner.recordFeedback(this@MainActivity, false), Toast.LENGTH_LONG).show()
+            gatewayStatus.text = LocalNetworkDiagnostics.snapshot(this@MainActivity)
+        }, lp(bottom = 6))
+        networkCard.addView(mutedText("Limits: this is DNS-only (not a full-device packet tunnel). HTTPS payloads are not decrypted; Private DNS / DoH may bypass DNS filtering. Android's physical default gateway is read-only here. eBPF/XDP and container runtimes need kernel/system privileges unavailable to a normal APK."), lp(top = 4))
+        advancedBody.addView(networkCard, lp(bottom = 14))
+
+        // Android's background activity-launch gate. This is optional while JARVIS is visible.
+        val appLaunchCard = card()
+        appLaunchCard.addView(rowLabel("OPEN OTHER APPS BY VOICE"), lp(bottom = 6))
+        val appLaunchHint = mutedText("")
+        appLaunchPermissionHint = appLaunchHint
+        appLaunchCard.addView(appLaunchHint, lp(bottom = 8))
+        appLaunchCard.addView(pillButton("Enable background app launching", accentBlue) {
+            requestAppLaunchPermission()
+        }, lp(bottom = 6))
+        appLaunchCard.addView(mutedText("Android requires a one-time user approval for this special access. JARVIS does not create a floating window with it; it is used to let spoken 'open WhatsApp / YouTube / Chrome' requests switch apps while JARVIS is minimized."), lp(top = 2))
+        advancedBody.addView(appLaunchCard, lp(bottom = 14))
+
+        // Automatic public-web discovery plus optional user-authorized API credentials. Kept inside Advanced Settings.
+        val automationCard = card()
+        automationCard.addView(rowLabel("NETWORK RESEARCH & AUTOMATION"), lp(bottom = 6))
+        automationCard.addView(mutedText("No URL required: ask JARVIS a knowledge question and it searches public web sources, opens up to two independent pages, extracts available evidence and reports what it could not verify. Optional API credentials are sent only to hosts you approve. Retrieved page text is treated as untrusted data."), lp(bottom = 8))
+        val apiHosts = cleanInput("Approved API hosts — one hostname per line", prefs.networkApiHosts)
+        val apiToken = cleanInput(
+            if (prefs.networkApiBearerToken.isNullOrBlank()) "Optional API bearer token" else "Saved API token · paste a replacement or leave blank to clear",
+            "", secret = true
+        )
+        val proxyEndpoints = cleanInput("Authorized HTTP proxies — http://host:port, one per line", prefs.networkProxyEndpoints)
+        proxyEndpoints.setSingleLine(false)
+        proxyEndpoints.minLines = 2
+        proxyEndpoints.maxLines = 4
+        proxyEndpoints.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+        automationCard.addView(rowLabel("API AUTHORIZATION"), lp(bottom = 5))
+        automationCard.addView(apiHosts, lp(bottom = 6))
+        automationCard.addView(apiToken, lp(bottom = 8))
+        automationCard.addView(rowLabel("OPTIONAL PROXY FAILOVER"), lp(bottom = 5))
+        automationCard.addView(proxyEndpoints, lp(bottom = 8))
+        automationCard.addView(switchRow(
+            "Keep temporary API cookies in memory", prefs.networkSessionEnabled,
+            "Session cookies stay in this app process only and disappear when the process ends or you clear them. No passwords are captured."
+        ) { prefs.networkSessionEnabled = it }, lp(bottom = 8))
+        automationCard.addView(pillButton("Save network automation settings", accentBlue) {
+            prefs.networkApiHosts = apiHosts.text.toString().lines().map { it.trim().lowercase(Locale.ROOT) }.filter { it.isNotBlank() }.distinct().joinToString("\n")
+            prefs.networkApiBearerToken = apiToken.text.toString().trim().takeIf { it.isNotBlank() }
+            prefs.networkProxyEndpoints = proxyEndpoints.text.toString().lines().map { it.trim() }.filter { it.isNotBlank() }.distinct().joinToString("\n")
+            Toast.makeText(this@MainActivity, "Network automation settings saved securely.", Toast.LENGTH_LONG).show()
+        }, lp(bottom = 6))
+        automationCard.addView(pillButton("Clear temporary API sessions", accentRed) {
+            NetworkAutomation.clearSessions()
+            Toast.makeText(this@MainActivity, "Temporary network sessions cleared.", Toast.LENGTH_SHORT).show()
+        }, lp(bottom = 8))
+        automationCard.addView(mutedText("Safety: GET-only collection; public hosts only; local/private IPs are blocked. Proxy failover is used only after connection errors, never after HTTP 403/429. No CAPTCHA, login, paywall, or anti-bot bypass. The browser fallback is an off-screen Android WebView, not a full desktop Chrome/Playwright runtime."), lp(top = 4))
+        advancedBody.addView(automationCard, lp(bottom = 14))
+
+        advancedBody.addView(integrationsCard, lp(bottom = 14))
 
         // Teach-by-Showing card
         val routineCard = card()
@@ -745,7 +1017,45 @@ class MainActivity : Activity() {
             addView(frame, FrameLayout.LayoutParams(-1, -1))
         }
         setContentView(shell)
+        // Screens are rebuilt in code, so re-apply the chosen font whenever the layout changes.
+        shell.viewTreeObserver.addOnGlobalLayoutListener { applyFont(shell) }
         setSettingsVisible(showingSettings, sync = false)
+        } catch (failure: Exception) {
+            showStartupRecovery(failure)
+        }
+    }
+
+    /**
+     * Keep the launcher activity visible when a device/OEM-specific startup exception occurs.
+     * The diagnostic class is shown without exposing preferences, tokens, or message contents.
+     */
+    private fun showStartupRecovery(failure: Throwable) {
+        android.util.Log.e("SadhikJarvisStartup", "Main screen startup failed", failure)
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(28f), dp(32f), dp(28f), dp(32f))
+            setBackgroundColor(Color.WHITE)
+        }
+        panel.addView(TextView(this).apply {
+            text = "JARVIS could not finish opening"
+            textSize = 22f
+            setTextColor(Color.BLACK)
+            setTypeface(typeface, Typeface.BOLD)
+            gravity = Gravity.CENTER
+        }, LinearLayout.LayoutParams(-1, -2))
+        panel.addView(TextView(this).apply {
+            text = "Startup error: ${failure.javaClass.simpleName}. Your saved settings have not been cleared. Tap Try Again to reopen."
+            textSize = 15f
+            setTextColor(Color.DKGRAY)
+            gravity = Gravity.CENTER
+            setPadding(0, dp(14f), 0, dp(18f))
+        }, LinearLayout.LayoutParams(-1, -2))
+        panel.addView(Button(this).apply {
+            text = "Try Again"
+            setOnClickListener { recreate() }
+        }, LinearLayout.LayoutParams(-1, -2))
+        setContentView(panel)
     }
 
     private fun setSettingsVisible(show: Boolean, sync: Boolean = true) {
@@ -844,17 +1154,21 @@ class MainActivity : Activity() {
             return
         }
         if (!prefs.hasActiveCredentials) {
+            Toast.makeText(this, R.string.toast_connect_ai_first, Toast.LENGTH_LONG).show()
             refresh()
             return
         }
-        val wantVoice = prefs.micMode != "type"
+        // Activate is a voice conversation action. Never let a saved Type/Dictation setting
+        // silently start an idle session or divert speech away from Gemini Live.
+        prefs.micMode = "live"
+        prefs.dictationModeEnabled = false
         val hasMic = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-        if (wantVoice && !hasMic) {
+        if (!hasMic) {
             pendingStartAfterMicGrant = true
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQ_MIC_AND_START)
             return
         }
-        launchSessionWithOptionalProjection(svc, wantVoice)
+        launchSessionWithOptionalProjection(svc, true)
     }
 
     private fun submitRequest(svc: AgentService, text: String) {
@@ -883,24 +1197,52 @@ class MainActivity : Activity() {
             mgr.createScreenCaptureIntent()
         }
 
-    private fun launchSessionWithOptionalProjection(svc: AgentService, wantVoice: Boolean) {
-        val wantProjection = ((prefs.provider == "skydive" && prefs.skydiveSignedIn) || prefs.fastScreenCapture) &&
-            !svc.projectionStream.isActive && svc.pendingProjectionIntent == null
-        if (wantProjection) {
-            val mgr = getSystemService(android.media.projection.MediaProjectionManager::class.java)
-            val request = pendingRequest
-            pendingRequest = null
-            if (!shareRequest.begin(prefs.provider, wantVoice, request)) return
-            if (mgr == null || runCatching {
-                    startActivityForResult(wholeScreenRequest(mgr), REQ_MEDIA_PROJECTION)
-                }.isFailure) {
-                shareRequest.finish(prefs.provider, false, false)
-                Toast.makeText(this, R.string.share_failed, Toast.LENGTH_LONG).show()
-            }
+    /** Requests Android's one-time whole-screen capture permission. */
+    private fun requestScreenCast() {
+        val svc = AgentService.instance ?: run {
+            Toast.makeText(this, "Enable JARVIS Accessibility first.", Toast.LENGTH_LONG).show()
+            openAccessibilitySettings()
             return
         }
+        if (!prefs.hasActiveCredentials) {
+            Toast.makeText(this, "Connect an AI provider before Screen Cast.", Toast.LENGTH_LONG).show()
+            setSettingsVisible(true)
+            return
+        }
+        if (prefs.provider == "skydive") {
+            Toast.makeText(this, "Screen Cast currently supports Gemini Live, OpenAI Realtime and turn-based providers.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val manager = getSystemService(android.media.projection.MediaProjectionManager::class.java)
+        if (manager == null) {
+            Toast.makeText(this, "Android Screen Cast is unavailable on this device.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val voiceReady = (prefs.dictationModeEnabled || prefs.micMode != "type") &&
+            checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        if (!shareRequest.begin(
+                prefs.provider,
+                voice = voiceReady,
+                text = "Look at my shared screen. Briefly describe what is visible and help me with it."
+            )
+        ) {
+            Toast.makeText(this, "A Screen Cast permission request is already open.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        try {
+            startActivityForResult(wholeScreenRequest(manager), REQ_MEDIA_PROJECTION)
+        } catch (e: Exception) {
+            shareRequest.finish(prefs.provider, approved = false, hasGrant = false)
+            Toast.makeText(this, "Could not open Android Screen Cast: ${e.message ?: "unknown error"}", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun launchSessionWithOptionalProjection(svc: AgentService, wantVoice: Boolean) {
+        // Normal activation must not trigger Android's screen-recording/casting permission dialog.
+        // Use the AccessibilityService UI tree for screen context. Full-display capture is an
+        // explicit, separate capability and is never started by the ordinary Start button.
         svc.startSession(listenNow = wantVoice)
-        moveTaskToBack(true)
+        // Keep the home screen visible so the voice-flow indicator can animate while Live listens.
         deliverPending(svc)
         refresh()
     }
@@ -908,19 +1250,38 @@ class MainActivity : Activity() {
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQ_LOCAL_VPN) {
+            if (resultCode == RESULT_OK) startLocalGatewayVpn()
+            else Toast.makeText(this, "Local VPN permission was not granted.", Toast.LENGTH_LONG).show()
+            return
+        }
         if (requestCode == REQ_MEDIA_PROJECTION) {
             val request = shareRequest.finish(prefs.provider, resultCode == RESULT_OK, data != null)
             val svc = AgentService.instance
-            if (request == null || data == null || svc == null || svc.sessionOn || !prefs.hasActiveCredentials) {
+            if (request == null || data == null || svc == null || !prefs.hasActiveCredentials) {
                 Toast.makeText(this, R.string.share_cancelled, Toast.LENGTH_LONG).show()
                 return
             }
-            pendingRequest = request.text
-            svc.startSession(listenNow = request.voice && prefs.micMode != "type", projectionIntent = data)
+            svc.attachScreenCast(data, request.voice && (prefs.dictationModeEnabled || prefs.micMode != "type"), request.text.orEmpty())
             moveTaskToBack(true)
-            deliverPending(svc)
             refresh()
         }
+    }
+
+    private fun requestLocalGatewayVpn() {
+        val approval = VpnService.prepare(this)
+        if (approval != null) startActivityForResult(approval, REQ_LOCAL_VPN) else startLocalGatewayVpn()
+    }
+
+    private fun startLocalGatewayVpn() {
+        val intent = Intent(this, LocalGatewayVpnService::class.java).setAction(LocalGatewayVpnService.ACTION_START)
+        if (Build.VERSION.SDK_INT >= 26) startForegroundService(intent) else startService(intent)
+        Toast.makeText(this, "Starting JARVIS DNS firewall…", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun stopLocalGatewayVpn() {
+        startService(Intent(this, LocalGatewayVpnService::class.java).setAction(LocalGatewayVpnService.ACTION_STOP))
+        Toast.makeText(this, "Stopping JARVIS DNS firewall…", Toast.LENGTH_SHORT).show()
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
@@ -946,7 +1307,7 @@ class MainActivity : Activity() {
             if (!granted) { refresh(); return }
             AgentService.instance?.let { svc ->
                 if (startBackground) startBackgroundVoiceSession(svc)
-                else launchSessionWithOptionalProjection(svc, prefs.micMode != "type")
+                else launchSessionWithOptionalProjection(svc, (prefs.dictationModeEnabled || prefs.micMode != "type"))
             }
         }
         if (requestCode == REQ_POST_NOTIFICATIONS) refresh()
@@ -969,6 +1330,24 @@ class MainActivity : Activity() {
             putExtra(":settings:fragment_args_key", entry)
             putExtra(":settings:show_fragment_args", Bundle().apply { putString(":settings:fragment_args_key", entry) })
         })
+    }
+
+    private fun requestAppLaunchPermission() {
+        if (Settings.canDrawOverlays(this)) {
+            Toast.makeText(this, "Background app launching is already enabled.", Toast.LENGTH_SHORT).show()
+            refresh()
+            return
+        }
+        val request = Intent(
+            Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+            Uri.parse("package:$packageName")
+        )
+        runCatching { startActivity(request) }.onFailure {
+            runCatching { startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION)) }
+                .onFailure { error ->
+                    Toast.makeText(this, "Could not open Android special app access settings: ${error.message}", Toast.LENGTH_LONG).show()
+                }
+        }
     }
 
     private fun openAppInfo() {
@@ -996,19 +1375,23 @@ class MainActivity : Activity() {
         val command = intent.getStringExtra(EXTRA_WAKE_COMMAND)?.takeIf { it.isNotBlank() } ?: return
         pendingRequest = command
         AgentService.instance?.let { svc ->
-            if (!svc.sessionOn) svc.startSession(listenNow = prefs.micMode != "type")
+            if (!svc.sessionOn) svc.startSession(listenNow = (prefs.dictationModeEnabled || prefs.micMode != "type"))
             deliverPending(svc)
         }
     }
 
     override fun onResume() {
         super.onResume()
-        activeActivity = this
-        AgentService.onStateChanged = { runOnUiThread { refresh() } }
-        memory.load()
-        continueRestriction()
-        refresh()
-        checkForUpdate()
+        try {
+            activeActivity = this
+            AgentService.onStateChanged = { runOnUiThread { runCatching { refresh() }.onFailure { showStartupRecovery(it) } } }
+            memory.load()
+            continueRestriction()
+            refresh()
+            checkForUpdate()
+        } catch (failure: Exception) {
+            showStartupRecovery(failure)
+        }
     }
 
     override fun onPause() {
@@ -1030,10 +1413,15 @@ class MainActivity : Activity() {
         val access = AgentService.instance != null
         val mic = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         val service = AgentService.instance
+        appLaunchPermissionHint?.text = if (Settings.canDrawOverlays(this)) {
+            "Enabled. JARVIS can launch other apps while minimized, subject to Android and the target app's own restrictions."
+        } else {
+            "Not enabled. Android may block app launches when JARVIS is running in the background. Grant this once to allow voice-controlled app switching."
+        }
         val on = service?.sessionOn == true
         voiceFlowView.visibility = if (prefs.voiceFlowEnabled) View.VISIBLE else View.GONE
         voiceFlowView.setVoiceActivity(
-            isListening = on && service?.voice?.listening == true,
+            isListening = on && (service?.voiceSessionActive == true || service?.voice?.listening == true),
             isSpeaking = on && service?.voice?.tts?.speaking == true
         )
 
@@ -1126,7 +1514,7 @@ class MainActivity : Activity() {
         add(SetupStep.ACCESS to access)
         if (repeatTap) add(SetupStep.TEST to false)
         add(SetupStep.AI to prefs.hasActiveCredentials)
-        if (prefs.micMode != "type") add(SetupStep.MIC to mic)
+        if ((prefs.dictationModeEnabled || prefs.micMode != "type")) add(SetupStep.MIC to mic)
     }
 
     private fun setupRequired(access: Boolean, mic: Boolean) = setupSteps(access, mic).any { !it.second }
@@ -1747,7 +2135,7 @@ class MainActivity : Activity() {
             Triple("openrouter", "OpenRouter", getString(if (prefs.openrouterKey != null) R.string.provider_tag_ready else R.string.provider_tag_100_models)),
             Triple("chatgpt", "ChatGPT", getString(if (prefs.chatGptSignedIn) R.string.provider_tag_connected else R.string.provider_tag_your_plan)),
             Triple("deepseek", "DeepSeek Flash", getString(if (prefs.deepseekKey != null) R.string.provider_tag_ready else R.string.provider_tag_api_key)),
-            Triple("freemodel", "FreeModel", if (prefs.freeModelKey != null) "Connected · free tier" else "1M free tokens / month"),
+            Triple("groq", "Groq Fast", getString(if (prefs.groqKey != null) R.string.provider_tag_ready else R.string.provider_tag_api_key)),
             Triple("gemini_flash", "Gemini 3.8 Flash", getString(R.string.provider_tag_free_api)),
             Triple("claude", "Claude", getString(R.string.provider_tag_local_bridge)),
         )
@@ -1800,6 +2188,7 @@ class MainActivity : Activity() {
                 "chatgpt" -> R.string.about_chatgpt
                 "gemini_flash" -> R.string.about_gemini_flash
                 "deepseek" -> R.string.about_deepseek
+                "groq" -> R.string.about_groq
                 "openrouter" -> R.string.about_openrouter
                 else -> R.string.about_claude
             }
@@ -1932,31 +2321,16 @@ class MainActivity : Activity() {
             }
             "gemini_live", "gemini_flash" -> {
                 if (prefs.provider == "gemini_live") {
-                    val models = listOf("gemini-live-1", "gemini-4-live")
                     val bar = segmentedContainer()
-                    (models + prefs.geminiLiveModel).distinct().forEach { m ->
-                        bar.addView(segmentBtn(m, prefs.geminiLiveModel == m) {
-                            prefs.geminiLiveModel = m
+                    GeminiLiveModels.options.forEach { model ->
+                        bar.addView(segmentBtn(model.label, prefs.geminiLiveModel == model.id) {
+                            prefs.geminiLiveModel = model.id
                             AgentService.instance?.applySettings()
                             refresh()
                         })
                     }
                     providerConfig.addView(bar, lp(bottom = 6))
-                    providerConfig.addView(mutedText(getString(R.string.live_reasoning)))
-                    val reasoning = segmentedContainer()
-                    listOf("MINIMAL" to R.string.live_minimal, "LOW" to R.string.live_low, "MEDIUM" to R.string.live_medium).forEach { (level, label) ->
-                        reasoning.addView(segmentBtn(getString(label), prefs.geminiLiveReasoning == level) {
-                            prefs.geminiLiveReasoning = level
-                            AgentService.instance?.applySettings()
-                            renderProviders()
-                        })
-                    }
-                    providerConfig.addView(reasoning, lp(bottom = 6))
-                    providerConfig.addView(mutedText(getString(when (prefs.geminiLiveModel) {
-                        "gemini-live-1" -> R.string.gemini_live_model_1_desc
-                        "gemini-4-live" -> R.string.gemini_live_model_4_desc
-                        else -> R.string.gemini_live_model_custom_desc
-                    })), lp(bottom = 10))
+                    providerConfig.addView(mutedText(GeminiLiveModels.description(prefs.geminiLiveModel)), lp(bottom = 8))
                 }
                 val key = cleanInput(getString(if (prefs.geminiKey != null) R.string.hint_key_saved_update else R.string.hint_gemini_key), "", secret = true)
                 providerConfig.addView(keySaveRow(key, getString(R.string.btn_save)) {
@@ -1967,35 +2341,6 @@ class MainActivity : Activity() {
                 })
                 if (prefs.provider == "gemini_flash") addThinkingPicker()
             }
-            "freemodel" -> {
-                providerConfig.addView(mutedText("FreeModel API · OpenAI-compatible. Free plan: 1M tokens per 30 days across six models. One-time Telegram verification is required before creating an API key. Usage and model availability are controlled by FreeModel."), lp(bottom = 10))
-                val savedKey = prefs.freeModelKey
-                val hint = if (!savedKey.isNullOrBlank()) "Saved key •••• ${savedKey.takeLast(4)}" else "Paste FreeModel API key (fm_…)"
-                val keyField = cleanInput(hint, "", secret = true)
-                val modelField = cleanInput("Model ID", prefs.freeModelModel)
-                providerConfig.addView(keyField, lp(bottom = 6))
-                providerConfig.addView(modelField, lp(bottom = 6))
-                providerConfig.addView(keySaveRow(keyField, getString(R.string.btn_save)) {
-                    keyField.text.toString().trim().takeIf { it.isNotEmpty() }?.let {
-                        prefs.freeModelKey = it
-                        prefs.freeModelModel = modelField.text.toString().trim().ifEmpty { "deepseek-v4.1-flash-1017" }
-                        keyField.setText("")
-                        AgentService.instance?.applySettings()
-                        Toast.makeText(this, "FreeModel key saved securely", Toast.LENGTH_SHORT).show()
-                        renderProviders()
-                    }
-                }, lp(bottom = 6))
-                val link = TextView(this).apply {
-                    text = "Create free API key · FreeModel dashboard"
-                    textSize = 12.5f
-                    setTypeface(typeface, Typeface.BOLD)
-                    setTextColor(accentBlueDeep)
-                    setPadding(0, dp(6f), 0, dp(6f))
-                    setOnClickListener { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://freemodel.in/dashboard"))) }
-                }
-                providerConfig.addView(link)
-                addThinkingPicker()
-            }
             "deepseek" -> {
                 val key = cleanInput(getString(if (prefs.deepseekKey != null) R.string.hint_key_saved_update else R.string.hint_deepseek_key), "", secret = true)
                 providerConfig.addView(keySaveRow(key, getString(R.string.btn_save)) {
@@ -2004,6 +2349,34 @@ class MainActivity : Activity() {
                         Toast.makeText(this, getString(R.string.toast_deepseek_key_saved), Toast.LENGTH_SHORT).show()
                     }
                 })
+                addThinkingPicker()
+            }
+            "groq" -> {
+                val savedKey = prefs.groqKey
+                val keyField = cleanInput(
+                    if (!savedKey.isNullOrBlank()) "Groq key saved · paste to replace" else getString(R.string.hint_groq_key),
+                    "", secret = true
+                )
+                val modelField = cleanInput(getString(R.string.hint_groq_model), prefs.groqModel)
+                providerConfig.addView(keySaveRow(keyField, getString(R.string.btn_save)) {
+                    keyField.text.toString().trim().takeIf { it.isNotEmpty() }?.let {
+                        prefs.groqKey = it
+                        keyField.setText("")
+                        AgentService.instance?.applySettings()
+                        Toast.makeText(this, "Groq API key saved securely", Toast.LENGTH_SHORT).show()
+                    }
+                }, lp(bottom = 6))
+                providerConfig.addView(keySaveRow(modelField, getString(R.string.btn_save)) {
+                    val modelId = modelField.text.toString().trim()
+                    if (modelId.isNotBlank() && modelId.contains('/')) {
+                        prefs.groqModel = modelId
+                        AgentService.instance?.applySettings()
+                        Toast.makeText(this, getString(R.string.toast_saved), Toast.LENGTH_SHORT).show()
+                    } else {
+                        Toast.makeText(this, "Enter a Groq model ID such as openai/gpt-oss-120b", Toast.LENGTH_LONG).show()
+                    }
+                }, lp(bottom = 8))
+                providerConfig.addView(mutedText("Groq provides fast text reasoning. It does not replace Gemini Live voice or camera vision."))
                 addThinkingPicker()
             }
             "claude" -> {
@@ -2067,7 +2440,7 @@ class MainActivity : Activity() {
         })
 
         voiceSpeedBar.removeAllViews()
-        val speedChoices = listOf(0.9f, 1.0f, 1.1f, 1.2f, 1.3f)
+        val speedChoices = listOf(0.9f, 1.0f, 1.1f, 1.2f, 1.3f, 1.4f, 1.5f)
         speedChoices.forEach { speed ->
             voiceSpeedBar.addView(segmentBtn(
                 String.format(Locale.US, "%.1fx", speed),
@@ -2081,22 +2454,13 @@ class MainActivity : Activity() {
         voiceSpeedHint.text = getString(R.string.hint_voice_speed)
 
         micBar.removeAllViews()
-        listOf(
-            "smart" to getString(R.string.mic_smart),
-            "live" to getString(R.string.mic_live),
-            "type" to getString(R.string.mic_type),
-        ).forEach { (id, label) ->
-            micBar.addView(segmentBtn(label, prefs.micMode == id) {
-                prefs.micMode = id
-                AgentService.instance?.applySettings()
-                refresh()
-            })
-        }
-        micHint.text = getString(when (prefs.micMode) {
-            "live" -> R.string.mic_hint_live
-            "type" -> R.string.mic_hint_type
-            else -> R.string.mic_hint_smart
+        micBar.addView(segmentBtn(getString(R.string.mic_live), true) {
+            prefs.micMode = "live"
+            prefs.dictationModeEnabled = false
+            AgentService.instance?.applySettings()
+            refresh()
         })
+        micHint.text = getString(if (prefs.micMode == "live") R.string.mic_hint_live else R.string.mic_hint_smart)
 
         busyBar.removeAllViews()
         listOf("steer" to getString(R.string.busy_steer), "queue" to getString(R.string.busy_queue)).forEach { (id, label) ->
@@ -2143,7 +2507,7 @@ class MainActivity : Activity() {
         }
 
         pauseBar.removeAllViews()
-        val pauses = listOf(250, 300, 400, 500, 600, 800, 1200, 1800, 2500)
+        val pauses = listOf(200, 300, 350, 450, 600, 800, 1200, 1800, 2500)
         (pauses + prefs.pauseMs).distinct().sorted().forEach { ms ->
             pauseBar.addView(segmentBtn(getString(R.string.pause_seconds_fmt, ms / 1000f), prefs.pauseMs == ms) {
                 prefs.pauseMs = ms
@@ -2157,22 +2521,52 @@ class MainActivity : Activity() {
         })
 
         ttsBar.removeAllViews()
-        listOf(
-            "off" to getString(R.string.tts_off),
-            "gemini_tts" to getString(R.string.tts_gemini),
-            "system" to getString(R.string.tts_system),
-        ).forEach { (id, label) ->
+        buildList {
+            add("off" to getString(R.string.tts_off))
+            add("gemini_tts" to getString(R.string.tts_gemini))
+            add("elevenlabs_tts" to "ElevenLabs · Natural Voice")
+            // Do not offer Android's offline/system voice while Gemini Live is selected.
+            if (prefs.provider != "gemini_live") add("system" to getString(R.string.tts_system))
+        }.forEach { (id, label) ->
             ttsBar.addView(segmentBtn(label, prefs.ttsMode == id) {
                 prefs.ttsMode = id
                 renderVoiceControls()
             })
         }
-        ttsHint.text = getString(when (prefs.ttsMode) {
-            "gemini_tts" -> R.string.hint_tts_gemini
-            "system" -> R.string.hint_tts_system
-            else -> R.string.hint_tts_off
-        })
+        ttsHint.text = when (prefs.ttsMode) {
+            "elevenlabs_tts" -> "ElevenLabs custom voice. Free API only; the app checks your Free-tier quota before each audio chunk."
+            else -> getString(when (prefs.ttsMode) {
+                "gemini_tts" -> R.string.hint_tts_gemini
+                "system" -> R.string.hint_tts_system
+                else -> R.string.hint_tts_off
+            })
+        }
         ttsExtra.removeAllViews()
+        if (prefs.ttsMode == "elevenlabs_tts") {
+            ttsExtra.addView(rowLabel("ElevenLabs Free setup"), lp(bottom = 6))
+            ttsExtra.addView(mutedText("Use a voice you created with Voice Design in your own ElevenLabs account. Community Voice Library voices are not available through the Free API. Free-plan TTS requires attribution and is for personal, non-commercial use."), lp(bottom = 8))
+            ttsExtra.addView(
+                pillButton(if (prefs.elevenLabsKey.isNullOrBlank()) "Add ElevenLabs API key" else "Update ElevenLabs API key", accentBlue) {
+                    showElevenLabsKeyDialog()
+                },
+                lp(bottom = 6)
+            )
+            ttsExtra.addView(
+                pillButton(if (prefs.elevenLabsVoiceId.isBlank()) "Add custom Voice ID" else "Update custom Voice ID", accentBlue) {
+                    showElevenLabsVoiceIdDialog()
+                },
+                lp(bottom = 6)
+            )
+            ttsExtra.addView(
+                pillButton("Preview ElevenLabs voice", accentGreen) {
+                    val started = AgentService.instance?.voice?.tts?.previewElevenLabsVoice { ok ->
+                        if (!ok) Toast.makeText(this@MainActivity, "ElevenLabs preview failed. Check your Free quota, API key and Voice ID.", Toast.LENGTH_LONG).show()
+                    } ?: false
+                    if (!started) Toast.makeText(this@MainActivity, "Add your ElevenLabs API key and saved custom Voice ID first.", Toast.LENGTH_LONG).show()
+                },
+                lp(bottom = 8)
+            )
+        }
         if (prefs.provider == "gemini_live" || prefs.ttsMode == "gemini_tts") {
             val voices = GeminiVoiceCatalog.all
             ttsExtra.addView(rowLabel(getString(R.string.label_assistant_voice)), lp(bottom = 6))
@@ -2240,6 +2634,56 @@ class MainActivity : Activity() {
                 }
             })
         }
+    }
+
+    private fun showElevenLabsKeyDialog() {
+        val input = EditText(this).apply {
+            hint = "Paste API key here"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            setSingleLine(true)
+        }
+        AlertDialog.Builder(this, dialogTheme)
+            .setTitle("ElevenLabs API key")
+            .setMessage("The key is stored encrypted with Android Keystore. Never share it in chat.")
+            .setView(input)
+            .setPositiveButton("Save") { _, _ ->
+                val value = input.text.toString().trim()
+                if (value.isNotBlank()) {
+                    prefs.elevenLabsKey = value
+                    Toast.makeText(this, "ElevenLabs key saved securely on this device.", Toast.LENGTH_SHORT).show()
+                    renderVoiceControls()
+                }
+            }
+            .setNeutralButton("Remove saved key") { _, _ ->
+                prefs.elevenLabsKey = null
+                renderVoiceControls()
+            }
+            .setNegativeButton(R.string.btn_cancel, null)
+            .show()
+    }
+
+    private fun showElevenLabsVoiceIdDialog() {
+        val input = EditText(this).apply {
+            hint = "Your saved Voice Design ID"
+            inputType = InputType.TYPE_CLASS_TEXT
+            setSingleLine(true)
+            setText(prefs.elevenLabsVoiceId)
+        }
+        AlertDialog.Builder(this, dialogTheme)
+            .setTitle("ElevenLabs custom Voice ID")
+            .setMessage("Save the Voice Design voice in ElevenLabs first, then paste its Voice ID here. Free API does not accept Community Voice Library IDs.")
+            .setView(input)
+            .setPositiveButton("Save") { _, _ ->
+                val value = input.text.toString().trim()
+                if (value.isBlank() || value.matches(Regex("[A-Za-z0-9_-]{10,80}"))) {
+                    prefs.elevenLabsVoiceId = value
+                    renderVoiceControls()
+                } else {
+                    Toast.makeText(this, "That Voice ID format is not valid.", Toast.LENGTH_LONG).show()
+                }
+            }
+            .setNegativeButton(R.string.btn_cancel, null)
+            .show()
     }
 
     // ---- Compact Permission Rows ----
@@ -2389,7 +2833,7 @@ class MainActivity : Activity() {
 
     private fun card() = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        setPadding(dp(16f), dp(14f), dp(16f), dp(14f))
+        setPadding(space(16f), space(14f), space(16f), space(14f))
         background = diveCardDrawable(d, 24f)
         applySkyElevation(4f)
     }
@@ -3027,12 +3471,59 @@ class MainActivity : Activity() {
     }
 
     private fun lp(top: Int = 0, bottom: Int = 0) =
-        LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(top.toFloat()); bottomMargin = dp(bottom.toFloat()) }
+        LinearLayout.LayoutParams(-1, -2).apply { topMargin = space(top.toFloat()); bottomMargin = space(bottom.toFloat()) }
+
+    private fun applyAccent(index: Int) {
+        val (main, start, deep) = listOf(
+            Triple(0xFF5B4DF5, 0xFF4F6BFF, 0xFF5B34D6),
+            Triple(0xFF1D6FE0, 0xFF2684FF, 0xFF1552B5),
+            Triple(0xFF0B8457, 0xFF12A36D, 0xFF086B45),
+            Triple(0xFFC2560C, 0xFFE06A14, 0xFF9E4308),
+            Triple(0xFFC02670, 0xFFE0388A, 0xFF99185A),
+        )[index]
+        DivePalette.SKY_BLUE = main.toInt()
+        DivePalette.SKY_START = start.toInt()
+        DivePalette.SKY_DEEP = deep.toInt()
+    }
+
+    private fun space(v: Float) = dp(v * prefs.uiSpacing / 100f)
+
+    private fun applyFont(view: View) {
+        val family = prefs.uiFont
+        if (family.isEmpty()) return
+        if (view is TextView) {
+            val style = view.typeface?.style ?: Typeface.NORMAL
+            val wanted = Typeface.create(Typeface.create(family, Typeface.NORMAL), style)
+            if (view.typeface != wanted) view.typeface = wanted
+        } else if (view is android.view.ViewGroup) {
+            for (i in 0 until view.childCount) applyFont(view.getChildAt(i))
+        }
+    }
 
     private val shareRequest = ShareRequest()
 
     companion object {
         @Volatile private var activeActivity: MainActivity? = null
+
+        /**
+         * Launches an app from the resumed JARVIS Activity when it is visible. Android allows
+         * this foreground Activity launch without relying on background-start exemptions.
+         */
+        fun launchAppFromForeground(component: ComponentName): Boolean {
+            val activity = activeActivity ?: return false
+            if (activity.isFinishing || activity.isDestroyed) return false
+            return runCatching {
+                val intent = Intent(Intent.ACTION_MAIN)
+                    .addCategory(Intent.CATEGORY_LAUNCHER)
+                    .setComponent(component)
+                    .addFlags(Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+                activity.startActivity(intent)
+                true
+            }.getOrElse { error ->
+                L.w("Apps", "foreground launch failed for ${component.flattenToShortString()}: ${error.message ?: error.javaClass.simpleName}")
+                false
+            }
+        }
 
         fun updateVoiceLevel(level: Float) {
             val activity = activeActivity ?: return
@@ -3064,6 +3555,7 @@ class MainActivity : Activity() {
         const val REQ_MIC_AND_START = 101
         const val REQ_SETUP_MIC = 102
         const val REQ_MEDIA_PROJECTION = 103
+        const val REQ_LOCAL_VPN = 106
         const val REQ_CAMERA = 104
         const val REQ_POST_NOTIFICATIONS = 105
         const val STATE_SHOWING_SETTINGS = "showing_settings"

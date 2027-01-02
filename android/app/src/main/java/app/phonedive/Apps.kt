@@ -1,11 +1,15 @@
 package app.phonedive
 
+import android.app.ActivityOptions
+import android.app.PendingIntent
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.os.SystemClock
+import android.provider.Settings
 
-/** Finds an installed app by the name the user or the model says, in English or Arabic. */
+/** Finds an installed app by the name the user or the model says, in English, Tamil/Tanglish or Arabic. */
 class Apps(private val context: Context) {
     @Volatile private var cache: List<Triple<String, String, ComponentName>> = emptyList() // (normLabel, rawLabel, component)
     @Volatile private var labelCache: List<String> = emptyList()
@@ -19,6 +23,12 @@ class Apps(private val context: Context) {
         "انستا" to "instagram", "الانستا" to "instagram", "كروم" to "chrome", "جوجل كروم" to "chrome",
         "جوجل" to "google", "قوقل" to "google", "الخرائط" to "maps", "خرائط" to "maps", "خرائط جوجل" to "maps",
         "الكاميرا" to "camera", "كاميرا" to "camera", "الاعدادات" to "settings", "اعدادات" to "settings",
+        "வாட்ஸ்அப்" to "whatsapp", "வாட்ஸ்ஆப்" to "whatsapp", "வாட்ஸப்" to "whatsapp",
+        "யூடியூப்" to "youtube", "யூ டியூப்" to "youtube",
+        "குரோம்" to "chrome", "கூகுள் குரோம்" to "chrome",
+        "இன்ஸ்டாகிராம்" to "instagram", "ஜிமெயில்" to "gmail",
+        "டெலிகிராம்" to "telegram", "பேஸ்புக்" to "facebook",
+        "கேமரா" to "camera", "அமைப்புகள்" to "settings", "செட்டிங்ஸ்" to "settings",
         "الرسائل" to "messages", "رسائل" to "messages", "تيليجرام" to "telegram", "تلجرام" to "telegram",
         "تيلجرام" to "telegram", "فيسبوك" to "facebook", "الفيس" to "facebook", "تيك توك" to "tiktok",
         "تيكتوك" to "tiktok", "سبوتيفاي" to "spotify", "جيميل" to "gmail", "الجيميل" to "gmail",
@@ -165,10 +175,56 @@ class Apps(private val context: Context) {
         else "No direct match for \"$query\". All installed apps (${all.size}): ${all.joinToString(", ")}. Pick the right app and call `open \"ExactName\"`."
     }
 
-    fun launch(component: ComponentName): Boolean = runCatching {
-        context.startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setComponent(component)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED))
-    }.isSuccess
+    /** Android permits background activity launches when the user grants this special app access. */
+    fun hasBackgroundLaunchAccess(): Boolean = Settings.canDrawOverlays(context)
+
+    /** Dispatches an explicit launcher intent; Executor verifies that the target actually reached foreground. */
+    fun launch(component: ComponentName): Boolean {
+        // A visible JARVIS Activity is already foreground-eligible. Launch from it instead of
+        // asking the AccessibilityService to start another Activity from the background.
+        if (MainActivity.launchAppFromForeground(component)) return true
+
+        val intent = Intent(Intent.ACTION_MAIN)
+            .addCategory(Intent.CATEGORY_LAUNCHER)
+            .setComponent(component)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && !hasBackgroundLaunchAccess()) {
+            L.w("Apps", "background app launch blocked by Android; open JARVIS first or grant Display over other apps")
+            return false
+        }
+        return runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && hasBackgroundLaunchAccess()) {
+                // This is used only for an explicit user voice command and only after the user grants
+                // SYSTEM_ALERT_WINDOW. Android 15+ also requires the PendingIntent creator to opt in.
+                val requestCode = component.flattenToShortString().hashCode() and 0x7fffffff
+                val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                val pending = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+                    // Android 15+ requires the PendingIntent creator to opt in as well.
+                    val creatorOptions = ActivityOptions.makeBasic().apply {
+                        setPendingIntentCreatorBackgroundActivityStartMode(
+                            ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
+                        )
+                    }
+                    PendingIntent.getActivity(context, requestCode, intent, flags, creatorOptions.toBundle())
+                } else {
+                    // Android 14 has the sender-side opt-in, but not the Android 15 creator API.
+                    PendingIntent.getActivity(context, requestCode, intent, flags)
+                }
+                val senderOptions = ActivityOptions.makeBasic().apply {
+                    setPendingIntentBackgroundActivityStartMode(
+                        ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
+                    )
+                }
+                pending.send(null, 0, null, null, null, null, senderOptions.toBundle())
+            } else {
+                context.startActivity(intent)
+            }
+            true
+        }.getOrElse { error ->
+            L.w("Apps", "launch failed for ${component.flattenToShortString()}: ${error.message ?: error.javaClass.simpleName}")
+            false
+        }
+    }
 }
 
 /** Commands that need no model: they run in a few milliseconds. */
@@ -198,6 +254,7 @@ object Instant {
     }
     private val repeat = setOf("again", "more", "a little more", "keep going", "كمان", "كمان مره", "زيد", "كمان شوي", "بعد")
     private val openPrefix = Regex("^(?:open|launch|start|افتح|افتحلي|افتح لي|شغل|شغللي|فوت على|روح على|ادخل على)\\s+(.+)$")
+    private val openSuffix = Regex("^(.+?)\\s+(?:open pannu|open pannidu|open pannunga|thira|thirakka|thirandhu vidu)$")
 
     private val leading = Regex("^(?:open|launch|go to|افتح|افتحلي|شغل|فوت على|روح على|ادخل على)\\s+(.+?)\\s+(?:and then|and|then|و بعدين|وبعدين|بعدين|و)\\s+.+$")
     private val leadingWa = Regex("^(?:افتح|افتحلي|شغل|فوت على|روح على|ادخل على)\\s+(\\S+(?:\\s\\S+)??)\\s+و\\S+.*$")
@@ -216,10 +273,14 @@ object Instant {
     /** Returns command lines, or null when the request needs the model. */
     fun match(text: String, lastScroll: String?, apps: Apps): List<String>? {
         val t = Words.norm(text)
+            .replace(Regex("^(hey\\s+)?(jarvis\\s+)?"), "")
+            .removePrefix("please ")
         phrases[t]?.let { return listOf(it) }
         if (t in repeat && lastScroll != null) return listOf(lastScroll)
-        openPrefix.matchEntire(t)?.let { m ->
-            val name = BilingualAppMatch.stripWrappers(m.groupValues[1])
+        val appName = openPrefix.matchEntire(t)?.groupValues?.get(1)
+            ?: openSuffix.matchEntire(t)?.groupValues?.get(1)
+        if (appName != null) {
+            val name = BilingualAppMatch.stripWrappers(appName)
             if (name.split(' ').size <= 4 && apps.find(name) != null) return listOf("open ${Observation.quote(name)}")
         }
         return null

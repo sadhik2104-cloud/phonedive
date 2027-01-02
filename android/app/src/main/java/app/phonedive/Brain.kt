@@ -55,8 +55,27 @@ class ChatGptPlanner(
 ) : Planner {
     override val name = "chatgpt:$model:$effort"
 
+    private class NativeWebSearchUnavailable(message: String) : Exception(message)
+
     override suspend fun stream(turn: Turn, onText: (String) -> Unit) {
         val token = auth.bearerToken()
+        // Give the selected ChatGPT model its native web-search tool on research turns.
+        // JARVIS still performs its own source retrieval; this is an independent fallback/source path.
+        val useNativeWebSearch = WebResearch.shouldSearch(turn.text)
+        try {
+            streamRequest(token, turn, useNativeWebSearch, onText)
+        } catch (e: NativeWebSearchUnavailable) {
+            L.w("ChatGPT", "native web search unavailable; retrying with app-managed research only")
+            streamRequest(token, turn, false, onText)
+        }
+    }
+
+    private suspend fun streamRequest(
+        token: String,
+        turn: Turn,
+        includeWebSearch: Boolean,
+        onText: (String) -> Unit,
+    ) {
         val content = JSONArray().put(JSONObject().put("type", "input_text").put("text", turn.text))
         turn.image?.let {
             content.put(JSONObject().put("type", "input_image").put("image_url", "data:image/jpeg;base64,$it"))
@@ -72,13 +91,21 @@ class ChatGptPlanner(
             .put("model", model)
             .put("store", false)
             .put("stream", true)
-            .put("instructions", turn.system)
+            .put(
+                "instructions",
+                if (includeWebSearch) {
+                    turn.system + "\n\nFor research or current-information requests, use the native web_search tool when it is available to verify or extend the supplied evidence. Do not invent search results or citations."
+                } else turn.system
+            )
             .put("input", JSONArray().put(JSONObject().put("role", "user").put("content", content)))
             // Reasoning tokens count against max_output_tokens, so a deeper level needs a larger cap.
             .put("max_output_tokens", if (turn.thinking) maxOf(baseCap, 2400) else baseCap)
             .apply {
                 if (model.startsWith("gpt-5") || model.startsWith("gpt-6") || model.startsWith("o")) {
                     put("reasoning", JSONObject().put("effort", turnEffort))
+                }
+                if (includeWebSearch) {
+                    put("tools", JSONArray().put(JSONObject().put("type", "web_search")))
                 }
             }
             .toString()
@@ -92,7 +119,12 @@ class ChatGptPlanner(
 
         executeCancellable(Http.cloud.newCall(req)) { res ->
             if (!res.isSuccessful) {
-                val err = res.body?.string()?.take(300).orEmpty()
+                val err = res.body?.string()?.take(500).orEmpty()
+                val lower = err.lowercase()
+                val toolRejected = includeWebSearch &&
+                    (lower.contains("web_search") || lower.contains("unsupported tool") ||
+                        (lower.contains("tool") && res.code in 400..422))
+                if (toolRejected) throw NativeWebSearchUnavailable("HTTP ${res.code}: $err")
                 throw PlannerError("ChatGPT HTTP ${res.code} $err".trim())
             }
             val reader = res.body?.charStream()?.buffered() ?: return@executeCancellable
@@ -350,6 +382,79 @@ class BridgePlanner(private val base: String, private val model: String, private
             val json = JSONObject().put("task", task)
             val req = Request.Builder().url(base.trimEnd('/') + "/end").post(json.toString().toRequestBody(JSON_MEDIA)).build()
             Http.local.newCall(req).execute().close()
+        }
+    }
+}
+
+
+/**
+ * Builds a Groq Chat Completions request using model-specific reasoning options.
+ * Groq's OpenAI-compatible API accepts the standard messages/stream/max token fields.
+ */
+internal fun buildGroqChatCompletionRequest(apiKey: String, model: String, turn: Turn): Request {
+    val key = apiKey.trim()
+    val selectedModel = model.trim()
+    if (key.isBlank()) throw PlannerError("Groq API key is empty. Save a valid key in provider settings.")
+    if (!GroqModelCatalog.isValidModelId(selectedModel)) {
+        throw PlannerError("The selected Groq model ID is invalid. Refresh the Groq model list and select a model.")
+    }
+    val userText = if (turn.image != null) {
+        turn.text + "\n[An image was attached, but this Groq model is text-only. Do not infer visual details from it.]"
+    } else turn.text
+    val body = JSONObject()
+        .put("model", selectedModel)
+        .put("stream", true)
+        .put("max_completion_tokens", 1200)
+        .put("messages", JSONArray()
+            .put(JSONObject().put("role", "system").put("content", turn.system))
+            .put(JSONObject().put("role", "user").put("content", userText)))
+    if (GroqModelCatalog.supportsReasoningEffort(selectedModel)) {
+        body.put("reasoning_effort", "low")
+            .put("include_reasoning", false)
+    }
+    return Request.Builder()
+        .url(GroqModelCatalog.CHAT_COMPLETIONS_ENDPOINT)
+        .header("Authorization", "Bearer $key")
+        .header("Accept", "text/event-stream")
+        .post(body.toString().toRequestBody(JSON_MEDIA))
+        .build()
+}
+
+/**
+ * Groq Chat Completions planner. Fast text reasoning only; Gemini Live remains the voice-first default.
+ */
+class GroqPlanner(private val key: String, private val model: String) : Planner {
+    override val name = "groq:$model"
+
+    override suspend fun stream(turn: Turn, onText: (String) -> Unit) {
+        val request = buildGroqChatCompletionRequest(key, model, turn)
+        var emittedText = false
+        executeCancellable(Http.cloud.newCall(request)) { response ->
+            if (!response.isSuccessful) {
+                val raw = response.body?.string().orEmpty()
+                val detail = runCatching {
+                    JSONObject(raw).optJSONObject("error")?.optString("message")
+                }.getOrNull().orEmpty().ifBlank { raw.take(260) }
+                throw PlannerError("Groq HTTP ${response.code}: ${detail.take(260)}")
+            }
+            val reader = response.body?.charStream()?.buffered()
+                ?: throw PlannerError("Groq returned an empty response body.")
+            while (true) {
+                coroutineContext.ensureActive()
+                val line = reader.readLine() ?: break
+                if (!line.startsWith("data:")) continue
+                val data = line.substringAfter("data:").trim()
+                if (data.isEmpty()) continue
+                if (data == "[DONE]") break
+                val delta = extractChatDeltaContent(data)
+                if (!delta.isNullOrEmpty()) {
+                    emittedText = true
+                    onText(delta)
+                }
+            }
+            if (!emittedText) {
+                throw PlannerError("Groq completed the stream without returning assistant text. Check the selected model and try again.")
+            }
         }
     }
 }

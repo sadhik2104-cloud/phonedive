@@ -24,8 +24,8 @@ android {
         applicationId = "app.phonedive"
         minSdk = 30
         targetSdk = 36
-        versionCode = 50
-        versionName = "1.9.27"
+        versionCode = 92
+        versionName = "1.9.69"
         // Phones only. The x86 libraries are for emulators and added more than 110 MB.
         ndk { abiFilters += listOf("arm64-v8a") }
         buildConfigField("String", "SEED_GEMINI_KEY", "\"${localStr("phonedive.gemini.key")}\"")
@@ -70,6 +70,7 @@ dependencies {
     implementation("ai.spatialreal:android:1.0.0-beta13")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
     implementation("com.squareup.okhttp3:okhttp:5.5.1")
+    implementation("org.jsoup:jsoup:1.24.1")
     implementation("androidx.core:core-ktx:1.20.0")
     implementation("androidx.browser:browser:1.10.0")
     implementation("androidx.activity:activity-ktx:1.10.1")
@@ -83,6 +84,9 @@ dependencies {
     // Optional on-device Qwen3 0.6B INT4 inference (model downloads separately, not bundled in APK).
     implementation("com.google.ai.edge.litertlm:litertlm-android:0.17.1")
     implementation("io.getstream:stream-webrtc-android:1.3.10")
+    implementation("androidx.media3:media3-transformer:1.5.1")
+    implementation("androidx.media3:media3-effect:1.5.1")
+    implementation("androidx.media3:media3-common:1.5.1")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
 }

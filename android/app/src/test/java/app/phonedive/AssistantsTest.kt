@@ -15,5 +15,11 @@ class AssistantsTest {
 
     @Test fun everyProviderHasItsOwnId() {
         assertEquals(9, Assistants.all.map { it.id }.toSet().size)
+        assertEquals("groq", Assistants.all.first { it.title == "Groq Fast" }.id)
+    }
+
+    @Test fun retiredFreeModelSelectionMigratesToGeminiLive() {
+        assertEquals("gemini_live", Assistants.normalizeProviderId("freemodel"))
+        assertEquals(false, Assistants.all.any { it.id == "freemodel" })
     }
 }

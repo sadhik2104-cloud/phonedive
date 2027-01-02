@@ -4,6 +4,8 @@ import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
+import android.media.PlaybackParams
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -33,6 +35,7 @@ class TtsEngine(private val context: Context, private val prefs: Prefs) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val main = Handler(Looper.getMainLooper())
     private val generation = AtomicLong(0L)
+    private val songAccompaniment = SongAccompaniment()
     private var sysTts: TextToSpeech? = null
     @Volatile private var sysReady = false
     private var activeEnginePkg: String = ""
@@ -56,7 +59,6 @@ class TtsEngine(private val context: Context, private val prefs: Prefs) {
         val fallbackText: String? = null,
     )
 
-    init { initSystemTts() }
 
     fun initSystemTts() {
         val pkg = prefs.ttsEnginePkg.trim()
@@ -151,8 +153,21 @@ class TtsEngine(private val context: Context, private val prefs: Prefs) {
         runCatching { sysTts?.engines?.map { it.name to it.label }.orEmpty() }.getOrDefault(emptyList())
 
     fun speakCue(text: String, after: (() -> Unit)? = null) {
+        SongRequestPolicy.extractMarked(text)?.let { lyrics -> speakSong(lyrics, after); return }
         if (text.isBlank()) {
             after?.invoke()
+            return
+        }
+        if (prefs.ttsMode == "elevenlabs_tts") {
+            speakElevenLabsOnly(text, after)
+            return
+        }
+        if (prefs.provider == "gemini_live") {
+            if (prefs.ttsMode == "off" || prefs.geminiKey.isNullOrBlank()) {
+                main.post { after?.invoke() }
+            } else {
+                speakGeminiOnly(text, after)
+            }
             return
         }
         main.post {
@@ -164,35 +179,75 @@ class TtsEngine(private val context: Context, private val prefs: Prefs) {
         }
     }
 
+    /** Gemini Live sessions must never fall back to the phone's offline/system voice. */
+    private fun speakGeminiOnly(text: String, after: (() -> Unit)? = null) {
+        if (text.isBlank() || prefs.geminiKey.isNullOrBlank()) {
+            main.post { after?.invoke() }
+            return
+        }
+        main.post {
+            stop()
+            val token = generation.incrementAndGet()
+            speaking = true
+            onDone = after
+            playJob = scope.launch {
+                val outcome = speakGemini(text, token, prefs.geminiVoice)
+                if (!isCurrent(token)) return@launch
+                if (!outcome.completed) {
+                    L.w(TAG, "Gemini neural speech unavailable; offline voice fallback is disabled for Gemini Live")
+                }
+                finish(token)
+            }
+        }
+    }
+
     fun speak(text: String, force: Boolean = false, after: (() -> Unit)? = null) {
         val mode = prefs.ttsMode
+        SongRequestPolicy.extractMarked(text)?.let { lyrics ->
+            if (force || mode != "off") speakSong(lyrics, after) else after?.invoke()
+            return
+        }
         if ((!force && mode == "off") || text.isBlank()) {
             after?.invoke()
+            return
+        }
+        if (mode == "elevenlabs_tts") {
+            speakElevenLabsOnly(text, after)
             return
         }
         stop()
         val token = generation.incrementAndGet()
         speaking = true
         onDone = after
-        val useGemini = (mode == "gemini_tts" || (force && prefs.geminiKey != null)) &&
-            !prefs.geminiKey.isNullOrBlank()
+        val geminiLive = prefs.provider == "gemini_live"
+        val useGemini = !prefs.geminiKey.isNullOrBlank() &&
+            (geminiLive || mode == "gemini_tts" || force)
         if (useGemini) {
             playJob = scope.launch {
                 val outcome = speakGemini(text, token, prefs.geminiVoice)
                 if (!isCurrent(token)) return@launch
                 val fallback = outcome.fallbackText
                 if (fallback != null) {
-                    main.post { if (isCurrent(token)) speakSystem(fallback, token) }
+                    if (geminiLive) {
+                        L.w(TAG, "Gemini speech failed; offline Android TTS fallback is disabled for Gemini Live")
+                        finish(token)
+                    } else {
+                        main.post { if (isCurrent(token)) speakSystem(fallback, token) }
+                    }
                 } else if (outcome.completed) {
                     finish(token)
                 }
             }
+        } else if (geminiLive) {
+            // No Gemini key means no cloud voice; never silently switch to an offline speaker.
+            main.post { if (isCurrent(token)) finish(token) }
         } else {
             main.post { if (isCurrent(token)) speakSystem(text, token) }
         }
     }
 
     fun stop() {
+        songAccompaniment.stop()
         // Invalidate first: delayed TTS callbacks and PCM loops must see the stop immediately.
         generation.incrementAndGet()
         activeSystemUtteranceId = null
@@ -222,6 +277,7 @@ class TtsEngine(private val context: Context, private val prefs: Prefs) {
     private fun finish(token: Long) {
         main.post {
             if (!isCurrent(token)) return@post
+            songAccompaniment.stop()
             speaking = false
             activeSystemUtteranceId = null
             activeSystemToken = -1L
@@ -269,9 +325,25 @@ class TtsEngine(private val context: Context, private val prefs: Prefs) {
         activeSystemToken = token
         activeSystemUtteranceId = utteranceId
         val status = runCatching {
-            engine.language = Locale.forLanguageTag(
+            val requested = Locale.forLanguageTag(
                 VoiceLanguages.ttsLocaleForText(prefs.languageMode, chunk)
             )
+            // Some Android phones do not have the requested Tamil/Arabic voice data installed.
+            // Select the requested locale when available; otherwise prefer a supported Indian
+            // English voice, then the system default instead of silently dropping speech.
+            val candidates = listOf(
+                requested,
+                Locale.forLanguageTag(requested.language),
+                Locale.forLanguageTag("en-IN"),
+                Locale.US,
+                Locale.getDefault(),
+                engine.defaultLanguage ?: Locale.US,
+            ).distinct()
+            val selected = candidates.firstOrNull { locale ->
+                runCatching { engine.isLanguageAvailable(locale) >= TextToSpeech.LANG_AVAILABLE }
+                    .getOrDefault(false)
+            } ?: (engine.defaultLanguage ?: Locale.getDefault())
+            engine.language = selected
             engine.setSpeechRate(prefs.voiceSpeed)
             engine.speak(chunk, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
         }.getOrDefault(TextToSpeech.ERROR)
@@ -282,13 +354,195 @@ class TtsEngine(private val context: Context, private val prefs: Prefs) {
             finish(token)
         }
     }
-    private fun speakGemini(text: String, token: Long, voiceName: String): GeminiSpeechOutcome {
+    /** Plays a short sample through the selected user-owned ElevenLabs voice. */
+    fun previewElevenLabsVoice(onResult: ((Boolean) -> Unit)? = null): Boolean {
+        if (prefs.elevenLabsKey.isNullOrBlank() || !validElevenLabsVoiceId(prefs.elevenLabsVoiceId)) return false
+        speakElevenLabsOnly(
+            "வணக்கம்! I'm your assistant. I can help you naturally in Tamil and English.",
+            after = { onResult?.invoke(true) },
+        )
+        return true
+    }
+
+    private fun validElevenLabsVoiceId(id: String): Boolean =
+        id.matches(Regex("[A-Za-z0-9_-]{10,80}"))
+
+    private fun speakElevenLabsOnly(text: String, after: (() -> Unit)? = null) {
+        val key = prefs.elevenLabsKey?.takeIf { it.isNotBlank() }
+        val voiceId = prefs.elevenLabsVoiceId.trim()
+        if (key == null || !validElevenLabsVoiceId(voiceId)) {
+            // Keep the app audible while credentials / a custom voice are being configured.
+            main.post {
+                stop()
+                val token = generation.incrementAndGet()
+                speaking = true
+                onDone = after
+                speakSystem(text, token)
+            }
+            return
+        }
+        main.post {
+            stop()
+            val token = generation.incrementAndGet()
+            speaking = true
+            onDone = after
+            playJob = scope.launch {
+                val outcome = speakElevenLabs(text, token, key, voiceId)
+                if (!isCurrent(token)) return@launch
+                val fallback = outcome.fallbackText
+                if (fallback != null) {
+                    L.w(TAG, "ElevenLabs Free TTS unavailable; using local voice fallback")
+                    main.post { if (isCurrent(token)) speakSystem(fallback, token) }
+                } else if (outcome.completed) {
+                    finish(token)
+                } else {
+                    finish(token)
+                }
+            }
+        }
+    }
+
+    private data class ElevenLabsSpeechOutcome(
+        val completed: Boolean,
+        val fallbackText: String? = null,
+    )
+
+    private fun speakElevenLabs(
+        text: String,
+        token: Long,
+        key: String,
+        voiceId: String,
+    ): ElevenLabsSpeechOutcome {
+        val chunks = SpeechTextChunks.split(text, maxChars = 220)
+        if (chunks.isEmpty()) return ElevenLabsSpeechOutcome(true)
+        for (index in chunks.indices) {
+            if (!isCurrent(token)) return ElevenLabsSpeechOutcome(false)
+            val pcm = requestElevenLabsPcm(chunks[index], key, voiceId) ?: run {
+                if (!isCurrent(token)) return ElevenLabsSpeechOutcome(false)
+                return ElevenLabsSpeechOutcome(false, chunks.drop(index).joinToString(" "))
+            }
+            if (!playPcm24k(pcm, token)) {
+                if (!isCurrent(token)) return ElevenLabsSpeechOutcome(false)
+                return ElevenLabsSpeechOutcome(false, chunks.drop(index).joinToString(" "))
+            }
+        }
+        return ElevenLabsSpeechOutcome(true)
+    }
+
+    /**
+     * Strict Free-tier guard: read the account subscription before every chunk and never extend
+     * quota, buy credits, or send requests on a paid tier. Free API cannot use Community Library IDs.
+     */
+    private fun requestElevenLabsPcm(text: String, key: String, voiceId: String): ByteArray? {
+        if (!validElevenLabsVoiceId(voiceId)) return null
+        return runCatching {
+            val usageRequest = Request.Builder()
+                .url("https://api.elevenlabs.io/v1/user/subscription")
+                .header("xi-api-key", key)
+                .get()
+                .build()
+            val remaining = Http.cloud.newCall(usageRequest).execute().use { response ->
+                if (!response.isSuccessful) return null
+                val usage = JSONObject(response.body?.string() ?: return null)
+                val tier = usage.optString("tier")
+                val used = usage.optInt("character_count", -1)
+                val limit = usage.optInt("character_limit", -1)
+                val requested = text.codePointCount(0, text.length)
+                if (!ElevenLabsFreePolicy.canSynthesize(tier, used, limit, requested)) {
+                    L.i(TAG, "ElevenLabs request blocked: Free tier or monthly character allowance unavailable")
+                    return null
+                }
+                limit - used
+            }
+            if (remaining < text.codePointCount(0, text.length)) return null
+
+            val profile = ExpressiveSpeech.profile(
+                text = text,
+                responseStyle = prefs.responseStyle,
+                adaptive = prefs.affectiveAdaptationEnabled,
+                voiceSpeed = prefs.voiceSpeed,
+            )
+            // Keep the same text-conditioned emotional/prosody policy across Gemini and ElevenLabs.
+            val stability = when (profile.emotion) {
+                "serious and alert" -> 0.62
+                "gentle and empathetic" -> 0.52
+                "calm, reassuring and warm" -> 0.48
+                "positive and warmly confident" -> 0.38
+                "curious and attentive" -> 0.42
+                else -> 0.45
+            }
+            val style = when (profile.emotion) {
+                "serious and alert" -> 0.22
+                "gentle and empathetic" -> 0.38
+                "calm, reassuring and warm" -> 0.40
+                "positive and warmly confident" -> 0.58
+                "curious and attentive" -> 0.48
+                else -> 0.35
+            }
+            val body = JSONObject()
+                .put("text", text)
+                .put("model_id", prefs.elevenLabsModel)
+                .put("voice_settings", JSONObject()
+                    .put("stability", stability)
+                    .put("similarity_boost", 0.78)
+                    .put("style", style)
+                    .put("use_speaker_boost", true))
+            if (text.any { it.code in 0x0B80..0x0BFF }) body.put("language_code", "ta")
+            else if (text.any { it.isLetter() }) body.put("language_code", "en")
+
+            val request = Request.Builder()
+                .url("https://api.elevenlabs.io/v1/text-to-speech/$voiceId/stream?output_format=pcm_24000")
+                .header("xi-api-key", key)
+                .header("Accept", "application/octet-stream")
+                .post(body.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+                .build()
+            Http.cloud.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) {
+                    L.w(TAG, "ElevenLabs TTS HTTP ${response.code}; falling back without paid retry")
+                    return null
+                }
+                response.body?.bytes()?.takeIf { it.size >= 2 }
+            }
+        }.getOrNull()
+    }
+
+    private fun speakSong(text: String, after: (() -> Unit)? = null) {
+        if (text.isBlank()) { after?.invoke(); return }
+        main.post {
+            stop()
+            val token = generation.incrementAndGet()
+            speaking = true
+            onDone = after
+            songAccompaniment.start(text)
+            if (prefs.geminiKey.isNullOrBlank()) {
+                L.w(TAG, "No Gemini neural voice key; using local speech over the free local backing track")
+                speakSystem(text, token)
+                return@post
+            }
+            playJob = scope.launch {
+                val outcome = speakGemini(text, token, prefs.geminiVoice, singing = true)
+                if (!isCurrent(token)) return@launch
+                val fallback = outcome.fallbackText
+                if (fallback != null) {
+                    songAccompaniment.stop()
+                    main.post { if (isCurrent(token)) speakSystem(fallback, token) }
+                } else finish(token)
+            }
+        }
+    }
+
+    private fun speakGemini(
+        text: String,
+        token: Long,
+        voiceName: String,
+        singing: Boolean = false,
+    ): GeminiSpeechOutcome {
         val key = prefs.geminiKey ?: return GeminiSpeechOutcome(false, text)
         val chunks = SpeechTextChunks.split(text, maxChars = 220)
         if (chunks.isEmpty()) return GeminiSpeechOutcome(true)
         for (index in chunks.indices) {
             if (!isCurrent(token)) return GeminiSpeechOutcome(false)
-            val pcm = requestGeminiPcm(chunks[index], key, voiceName) ?: run {
+            val pcm = requestGeminiPcm(chunks[index], key, voiceName, singing) ?: run {
                 if (!isCurrent(token)) return GeminiSpeechOutcome(false)
                 return GeminiSpeechOutcome(false, chunks.drop(index).joinToString(" "))
             }
@@ -300,19 +554,47 @@ class TtsEngine(private val context: Context, private val prefs: Prefs) {
         return GeminiSpeechOutcome(true)
     }
 
-    private fun requestGeminiPcm(text: String, key: String, voiceName: String): ByteArray? {
+    private fun requestGeminiPcm(
+        text: String,
+        key: String,
+        voiceName: String,
+        singing: Boolean = false,
+    ): ByteArray? {
         val model = prefs.geminiTtsModel
-        val url = "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$key"
+        val style = ExpressiveSpeech.metadataStyle(
+            text = text,
+            responseStyle = prefs.responseStyle,
+            adaptive = prefs.affectiveAdaptationEnabled,
+            voiceSpeed = prefs.voiceSpeed,
+            singing = singing,
+        )
+        val contentPart = JSONObject()
+            .put("type", "text")
+            .put("text", text)
+            .put("annotations", JSONArray().put(
+                JSONObject()
+                    .put("type", "speech_metadata")
+                    .put("style", style)
+            ))
         val body = JSONObject()
-            .put("contents", JSONArray().put(JSONObject().put("parts", JSONArray().put(JSONObject().put("text", "Read the exact text naturally and conversationally. Pronounce every word clearly with smooth connected speech, natural rhythm, gentle intonation and short pauses at punctuation. Do not add, omit, translate or paraphrase any words. Text: $text")))))
-            .put("generationConfig", JSONObject()
-                .put("responseModalities", JSONArray().put("AUDIO"))
-                .put("speechConfig", JSONObject()
-                    .put("voiceConfig", JSONObject()
-                        .put("prebuiltVoiceConfig", JSONObject().put("voiceName", voiceName)))))
+            .put("model", model)
+            .put("input", JSONArray().put(
+                JSONObject()
+                    .put("type", "user_input")
+                    .put("content", JSONArray().put(contentPart))
+            ))
+            .put("response_format", JSONObject()
+                .put("type", "audio")
+                .put("mime_type", "audio/l16")
+                .put("sample_rate", 24000))
+            .put("generation_config", JSONObject().put(
+                "speech_config",
+                JSONArray().put(JSONObject().put("voice", voiceName))
+            ))
             .toString()
         val request = Request.Builder()
-            .url(url)
+            .url("https://generativelanguage.googleapis.com/v1beta/interactions")
+            .header("x-goog-api-key", key)
             .post(body.toRequestBody("application/json; charset=utf-8".toMediaType()))
             .build()
 
@@ -320,19 +602,43 @@ class TtsEngine(private val context: Context, private val prefs: Prefs) {
             Http.cloud.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) return null
                 val raw = response.body?.string() ?: return null
-                val parts = JSONObject(raw).getJSONArray("candidates").getJSONObject(0)
-                    .getJSONObject("content").getJSONArray("parts")
-                var encoded: String? = null
-                for (i in 0 until parts.length()) {
-                    val inline = parts.optJSONObject(i)?.optJSONObject("inlineData")
-                    if (inline != null && inline.has("data")) {
-                        encoded = inline.optString("data")
-                        if (!encoded.isNullOrBlank()) break
-                    }
-                }
-                if (encoded.isNullOrBlank()) null else Base64.decode(encoded, Base64.DEFAULT)
+                extractGeminiAudio(JSONObject(raw))
             }
         }.getOrNull()
+    }
+
+    /** Handles the Gemini Interactions API audio block and older generateContent replies. */
+    private fun extractGeminiAudio(root: JSONObject): ByteArray? {
+        fun decode(obj: JSONObject?): ByteArray? {
+            val encoded = obj?.optString("data")?.takeIf { it.isNotBlank() } ?: return null
+            return runCatching { Base64.decode(encoded, Base64.DEFAULT) }.getOrNull()
+        }
+
+        decode(root.optJSONObject("output_audio"))?.let { return it }
+
+        for (arrayName in listOf("steps", "outputs")) {
+            val items = root.optJSONArray(arrayName) ?: continue
+            for (i in 0 until items.length()) {
+                val item = items.optJSONObject(i) ?: continue
+                val content = item.optJSONArray("content") ?: continue
+                for (j in 0 until content.length()) {
+                    val part = content.optJSONObject(j) ?: continue
+                    if (part.optString("type") == "audio" || part.has("data")) {
+                        decode(part)?.let { return it }
+                    }
+                }
+            }
+        }
+
+        val candidates = root.optJSONArray("candidates")
+        val parts = candidates?.optJSONObject(0)?.optJSONObject("content")?.optJSONArray("parts")
+        if (parts != null) {
+            for (i in 0 until parts.length()) {
+                val inline = parts.optJSONObject(i)?.optJSONObject("inlineData")
+                decode(inline)?.let { return it }
+            }
+        }
+        return null
     }
 
     private fun playPcm24k(pcm: ByteArray, token: Long): Boolean {
@@ -370,6 +676,15 @@ class TtsEngine(private val context: Context, private val prefs: Prefs) {
                 written += count
             }
             if (!isCurrent(token)) return false
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                runCatching {
+                    track.playbackParams = PlaybackParams()
+                        .setSpeed(VoiceSpeedPolicy.normalize(prefs.voiceSpeed))
+                        .setPitch(1.0f)
+                }.onFailure {
+                    L.w(TAG, "PCM playback speed control unavailable: ${it.message}")
+                }
+            }
             track.play()
             val totalFrames = length / 2L
             val expectedMs = (totalFrames * 1000L / sampleRate).coerceAtLeast(1L)
@@ -403,6 +718,10 @@ class TtsEngine(private val context: Context, private val prefs: Prefs) {
             if (activeTrack === track) activeTrack = null
             runCatching { if (track.playState == AudioTrack.PLAYSTATE_PLAYING) track.stop(); track.release() }
         }
+    }
+
+    companion object {
+        private const val TAG = "PhoneDiveTts"
     }
 }
 

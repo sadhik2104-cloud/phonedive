@@ -22,6 +22,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.withContext
+import java.util.Locale
 import java.util.UUID
 
 /**
@@ -29,8 +30,8 @@ import java.util.UUID
  * 1. Instant 0ms LocalTools (math, conversions, world clock, battery/storage)
  * 2. Instant 0.1s OS shortcuts & Intent Teleportation (Maps, YouTube, Play Store, 19 Settings, Timers/Alarms)
  * 3. Instant ~1s Learned Skill Macro Replay (0 LLM calls, semantic viewId/label resolution)
- * 4. Full-Duplex Gemini Live Mode (`gemini-live-1`) OR Multi-Provider Streaming Turn Loop
- *    (ChatGPT SIWC / DeepSeek Flash / Gemini 3.8 Flash / Claude Bridge)
+ * 4. Full-Duplex Gemini 4 Live voice mode OR the configured multi-provider streaming turn loop
+ *    (ChatGPT / DeepSeek / Gemini Flash / Claude Bridge)
  * 5. Anti-hijack Speaking UX: never blindly cancels on distant room chatter; supports `ignore` command,
  *    8s follow-up window in Smart mode, live screen-change guard, loop breaker, and anchored Answer Cards!
  */
@@ -48,6 +49,7 @@ class Agent(private val svc: AgentService) {
     private var turnJob: Deferred<End>? = null
     private var current: Task? = null
     private var reply: CompletableDeferred<String>? = null
+    @Volatile private var pendingConfirmationId: String? = null
     private var lastScroll: String? = null
     private var prefetch: Deferred<Observation>? = null
     private var lastUserTouch = 0L
@@ -66,7 +68,10 @@ class Agent(private val svc: AgentService) {
     private var pausedTaskText: String? = null
     private var lastTaskSummary: String = ""
     private val conversation = ConversationMemory(prefs)
+    private val preferenceFeedback = PreferenceFeedbackMemory(prefs)
+    private var liveFeedbackKey: String? = null
     private val taskJournal by lazy { TaskJournal(prefs) }
+    private val actionAuditJournal by lazy { ActionAuditJournal(prefs) }
 
     init {
         val saved = taskJournal.markRunningAsInterrupted()
@@ -82,6 +87,7 @@ class Agent(private val svc: AgentService) {
     private fun contextMemoryBlock(query: String? = null): String {
         val blocks = ArrayList<String>()
         svc.memory.personalPromptBlock().takeIf { it.isNotBlank() }?.let(blocks::add)
+        preferenceFeedback.promptBlock().takeIf { it.isNotBlank() }?.let(blocks::add)
         conversation.promptBlock().takeIf { it.isNotBlank() }?.let(blocks::add)
         anticipatedIntent?.let { IntentAnticipator.promptHint(it) }?.takeIf { it.isNotBlank() }?.let(blocks::add)
         // A fresh Live voice session has no current query yet. Use the previous session's last
@@ -109,7 +115,7 @@ class Agent(private val svc: AgentService) {
 
     // ---- Live Session Lifecycle (Gemini Live + OpenAI Realtime) ----
 
-    fun startLiveIfSelected(): Boolean {
+    fun startLiveIfSelected(startMicOnStart: Boolean = true): Boolean {
         val isSkydive = prefs.provider == "skydive"
         val isGemini = prefs.provider == "gemini_live"
         val isOpenAI = prefs.provider == "openai_realtime"
@@ -118,6 +124,8 @@ class Agent(private val svc: AgentService) {
         val autoSleep = prefs.micMode != "live"
         val sleepAfterMs = prefs.followUpSeconds.coerceAtLeast(4) * 1000L
         val onStateCb: (AgentState, String?) -> Unit = { st, det ->
+            svc.voiceSessionActive = st != AgentState.IDLE && st != AgentState.DONE
+            MainActivity.updateVoiceActivity(svc.voiceSessionActive, false)
             svc.overlay.state(st)
             MainActivity.updateAvatarExpression(det ?: st.name.lowercase())
             if (det != null) svc.overlay.detail(det)
@@ -131,16 +139,24 @@ class Agent(private val svc: AgentService) {
             svc.overlay.agentText(txt, 7000L)
             MainActivity.updateAvatarExpression(txt)
         }
-        val onRmsCb: (Float) -> Unit = { rms -> svc.overlay.level(rms) }
+        val onRmsCb: (Float) -> Unit = { rms ->
+            svc.overlay.level(rms)
+            MainActivity.updateVoiceLevel(rms)
+        }
         val onMicSleepCb: () -> Unit = {
+            svc.voiceSessionActive = false
+            MainActivity.updateVoiceActivity(false, false)
             if (prefs.micMode == "wake") svc.armWakeIfEnabled() else svc.overlay.state(AgentState.IDLE)
         }
         val onErrCb: (String) -> Unit = { err ->
             AgentService.recordFault(providerDisplayName(), err)
+            svc.voiceSessionActive = false
+            MainActivity.updateVoiceActivity(false, false)
+            // Overlay text is intentionally suppressed in voice-only mode; use a brief Toast
+            // so failed setup/auth/model selections do not look like a silent, frozen Activate.
+            android.widget.Toast.makeText(svc, err, android.widget.Toast.LENGTH_LONG).show()
             if (liveClient != null && prefs.micMode != "type") {
                 svc.voice.say(err, force = true)
-            } else {
-                svc.overlay.agentText(err, 6000)
             }
             svc.overlay.state(AgentState.IDLE)
             if (prefs.micMode == "wake") svc.armWakeIfEnabled()
@@ -185,6 +201,7 @@ class Agent(private val svc: AgentService) {
                 onError = onErrCb,
                 conversationContext = { contextMemoryBlock() },
                 onTurnRecorded = conversation::record,
+                startMicOnStart = startMicOnStart,
             ).also { it.start() }
             return true
         }
@@ -213,6 +230,7 @@ class Agent(private val svc: AgentService) {
             onUserTurnEnded = { text ->
                 if (isLikelyAnswerOnlyQuestion(text)) answerWhileBusy(text)
             },
+            startMicOnStart = startMicOnStart,
         ).also { it.start() }
         return true
     }
@@ -221,9 +239,158 @@ class Agent(private val svc: AgentService) {
      * Live providers stream a growing transcript. Exact Spotify requests are intercepted locally
      * after a short stability debounce, before the model can plan a second phone action.
      */
+    /** Stores only explicit feedback votes in an encrypted local preference summary. */
+    private fun handlePreferenceFeedback(text: String, fromLive: Boolean): Boolean {
+        val signal = PreferenceFeedbackCommandParser.parse(text)
+        if (signal == null) {
+            if (fromLive) liveFeedbackKey = null
+            return false
+        }
+        val key = if (signal.helpful) "feedback-helpful" else "feedback-correction"
+        if (!fromLive || liveFeedbackKey != key) {
+            preferenceFeedback.record(signal)
+            val response = if (signal.helpful) {
+                "சரி. இந்த response style-ஐ helpful preference-ஆ பதிவு செய்தேன்."
+            } else {
+                "சரி. இந்த correction-ஐ preference signal-ஆ பதிவு செய்தேன். அடுத்த பதில்களில் கவனிக்கிறேன்."
+            }
+            conversation.record(ConversationTurn(text, "SADHIK JARVIS", response))
+            if (fromLive) {
+                val active = liveClient
+                active?.suppressCurrentTurnForLocalCommand()
+                active?.setMicActive(false)
+                svc.voice.say(response, force = true) {
+                    if (active != null && liveClient === active && prefs.micMode != "type") {
+                        active.setMicActive(true)
+                    }
+                }
+            } else {
+                svc.voice.say(response, force = true)
+            }
+        }
+        if (fromLive) liveFeedbackKey = key
+        return true
+    }
+
     private fun onLiveUserTranscript(text: String) {
         if (Words.hasArabic(text)) userArabic = true
         svc.overlay.userText(text)
+        if (handlePreferenceFeedback(text, fromLive = true)) return
+
+        // Live voice sessions do not pass through the turn-based Instant matcher. Route direct
+        // app-open and current-draft Send commands here so the model cannot silently omit them.
+        val directSend = Safety.isSendActionCommand(text)
+        val directOpenLine = if (directSend) null else Instant.match(text, lastScroll, svc.apps)
+            ?.singleOrNull()
+            ?.takeIf { Grammar.parse(it)?.verb == "open" }
+        val directLine = if (directSend) "send" else directOpenLine
+        if (directLine != null) {
+            val live = liveClient ?: return
+            val key = "$directLine:${Words.norm(text)}"
+            val now = SystemClock.uptimeMillis()
+            if (liveDirectCommandLastKey == key && now - liveDirectCommandLastAt < 2_500L) return
+            liveDirectCommandLastKey = key
+            liveDirectCommandLastAt = now
+            if (directSend) noteExplicitSendIntent(text)
+            live.suppressCurrentTurnForLocalCommand()
+            live.setMicActive(false)
+            scope.launch {
+                val cmd = Grammar.parse(directLine)
+                val outcome = try {
+                    if (cmd == null) Outcome(false, "The command could not be parsed.")
+                    else svc.executor.runFast(cmd) ?: Outcome(false, "The command is not available in the local action router.")
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Outcome(false, e.message ?: e.javaClass.simpleName)
+                }
+                val response = when {
+                    !outcome.ok -> outcome.note
+                    cmd?.verb == "send" -> "Message sent."
+                    cmd?.verb == "open" -> "Opened ${cmd.text ?: "the requested app"}."
+                    else -> outcome.note
+                }
+                conversation.record(ConversationTurn(text, cmd?.text ?: cmd?.verb.orEmpty(), response))
+                if (prefs.speakReplies) {
+                    svc.voice.say(response, force = true) {
+                        if (liveClient === live && prefs.micMode != "type") live.setMicActive(true)
+                    }
+                } else {
+                    if (!outcome.ok) svc.overlay.agentText(response, 3500L)
+                    if (liveClient === live && prefs.micMode != "type") live.setMicActive(true)
+                }
+            }
+            return
+        }
+
+        // Route supported Home Assistant commands from the active Gemini Live transcript too.
+        val haCommand = HomeAssistantVoiceCommand.parse(text)
+        if (haCommand != null) {
+            val key = haCommand.action + ":" + haCommand.target.lowercase(Locale.ROOT)
+            if (key == liveHomeAssistantHandled) return
+            if (key == liveHomeAssistantCandidate && liveHomeAssistantJob?.isActive == true) return
+            liveHomeAssistantCandidate = key
+            liveHomeAssistantJob?.cancel()
+            liveHomeAssistantJob = scope.launch {
+                delay(180L)
+                if (liveHomeAssistantCandidate != key || liveHomeAssistantHandled == key) return@launch
+                liveHomeAssistantHandled = key
+                val live = liveClient ?: return@launch
+                liveHomeAssistantExecuting = true
+                live.suppressCurrentTurnForLocalCommand()
+                live.setMicActive(false)
+                var speechScheduled = false
+                try {
+                    val result = try {
+                        if (prefs.homeAssistantUrl.isBlank() || prefs.homeAssistantToken.isNullOrBlank()) {
+                            "Home Assistant is not configured. Add its HTTPS URL and access token in JARVIS Settings > Integrations."
+                        } else {
+                            val approvalId = confirmHomeAssistantAction(haCommand)
+                            if (approvalId == null) {
+                                "Home Assistant action cancelled; no device command was sent."
+                            } else {
+                                try {
+                                    JARVISIntegrations.controlHomeAssistant(prefs, haCommand).also { result ->
+                                        recordHomeAssistantOutcome(
+                                            approvalId, haCommand, success = result.startsWith("Verified:")
+                                        )
+                                    }
+                                } catch (e: Exception) {
+                                    recordHomeAssistantOutcome(approvalId, haCommand, success = false)
+                                    "Home Assistant control failed: " + (e.message ?: e.javaClass.simpleName)
+                                }
+                            }
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        "Home Assistant control failed: " + (e.message ?: e.javaClass.simpleName)
+                    }
+                    conversation.record(ConversationTurn(text, "Home Assistant", result))
+                    svc.overlay.agentText(result, 6500L)
+                    if (prefs.speakReplies) {
+                        speechScheduled = true
+                        svc.voice.say(result, force = true) {
+                            if (liveClient === live && prefs.micMode != "type") live.setMicActive(true)
+                        }
+                    } else if (liveClient === live && prefs.micMode != "type") {
+                        live.setMicActive(true)
+                    }
+                } finally {
+                    liveHomeAssistantExecuting = false
+                    if (!speechScheduled && liveClient === live && prefs.micMode != "type") {
+                        live.setMicActive(true)
+                    }
+                }
+            }
+            return
+        } else if (!liveHomeAssistantExecuting) {
+            liveHomeAssistantCandidate = null
+            liveHomeAssistantHandled = null
+            liveHomeAssistantJob?.cancel()
+            liveHomeAssistantJob = null
+        }
+
         val youtubeForeground = svc.rootInActiveWindow?.packageName?.toString() == "com.google.android.youtube"
         val youtubeControl = YouTubeMediaCommand.parse(text, youtubeForeground)
         if (youtubeControl != null) {
@@ -341,6 +508,9 @@ class Agent(private val svc: AgentService) {
     }
 
     fun stopLive() {
+        liveHomeAssistantJob?.cancel()
+        liveHomeAssistantJob = null
+        liveHomeAssistantExecuting = false
         liveSpotifyJob?.cancel()
         liveSpotifyJob = null
         liveSpotifyExecuting = false
@@ -382,7 +552,8 @@ class Agent(private val svc: AgentService) {
     fun onSpeech(raw: String, final: Boolean, nearField: Boolean) {
         val text = raw.trim()
         if (text.isEmpty()) return
-        if (final) svc.overlay.userText(text)
+        // Render interim speech results immediately; the final transcript is committed by the same path.
+        svc.overlay.userText(text, partial = !final)
         val normalized = Words.norm(text)
         if (final && earlyMediaCommand != null) {
             val pending = earlyMediaCommand
@@ -452,6 +623,7 @@ class Agent(private val svc: AgentService) {
         earlyOpenName = null
         earlyOpened = null
         reply?.let { it.complete(text); return }
+        if (handlePreferenceFeedback(text, fromLive = false)) return
 
         val task = current
         if (busy) {
@@ -576,7 +748,7 @@ class Agent(private val svc: AgentService) {
                 }
                 try {
                     val evidence = if (WebResearch.shouldSearch(nextQuestion)) {
-                        runCatching { WebResearch.search(nextQuestion) }
+                        runCatching { WebResearch.search(nextQuestion, svc) }
                             .getOrElse { "Live web lookup failed. Do not invent current facts." }
                     } else ""
                     val system = """
@@ -649,7 +821,7 @@ class Agent(private val svc: AgentService) {
         if (activeLive != null) {
             if (WebResearch.shouldSearch(q)) {
                 scope.launch {
-                    val evidence = runCatching { WebResearch.search(q) }
+                    val evidence = runCatching { WebResearch.search(q, svc) }
                         .getOrElse { "WEB RESEARCH STATUS: live search failed. Do not invent current facts." }
                     if (liveClient === activeLive) {
                         activeLive.sendText(
@@ -685,6 +857,35 @@ class Agent(private val svc: AgentService) {
         if (trimmed.isEmpty()) return
         svc.overlay.hideAnswer()
         svc.overlay.hideCommandBar()
+
+        // Smart-home commands are routed locally before Live voice or the phone-task planner.
+        HomeAssistantVoiceCommand.parse(trimmed)?.let { haCommand ->
+            if (prefs.homeAssistantUrl.isBlank() || prefs.homeAssistantToken.isNullOrBlank()) {
+                val message = "Home Assistant is not configured. Add its HTTPS URL and long-lived access token in JARVIS Settings > Integrations."
+                svc.overlay.agentText(message, 6500L)
+                svc.voice.say(message, force = true)
+            } else {
+                scope.launch {
+                    val approvalId = confirmHomeAssistantAction(haCommand)
+                    val result = if (approvalId == null) {
+                        "Home Assistant action cancelled; no device command was sent."
+                    } else {
+                        try {
+                            JARVISIntegrations.controlHomeAssistant(prefs, haCommand).also {
+                                recordHomeAssistantOutcome(approvalId, haCommand, success = true)
+                            }
+                        } catch (e: Exception) {
+                            recordHomeAssistantOutcome(approvalId, haCommand, success = false)
+                            "Home Assistant control failed: ${e.message ?: e.javaClass.simpleName}"
+                        }
+                    }
+                    svc.overlay.agentText(result, 6500L)
+                    svc.voice.say(result, force = true)
+                    conversation.record(ConversationTurn(trimmed, "Home Assistant", result))
+                }
+            }
+            return
+        }
 
         // Explicit Local Brain requests bypass cloud/live providers, even when internet is available.
         LocalBrainVoiceCommand.parse(trimmed)?.let { question ->
@@ -758,6 +959,16 @@ class Agent(private val svc: AgentService) {
         if (busy && addWhileBusy(trimmed)) return
         svc.wake.stop()
 
+        // Zero-LLM fast path: an explicit Send command operates on the active app's current draft.
+        // The executor still requires one unambiguous composer and one enabled Send control.
+        if (Safety.isSendActionCommand(trimmed) && !svc.frontApp().isNullOrBlank()) {
+            // Also covers typed requests and callers that do not pass through Voice.Listener.
+            noteExplicitSendIntent(trimmed)
+            log("explicit current-draft Send -> local fast path")
+            runInstant(listOf("send"))
+            return
+        }
+
         // Deterministic local requests must bypass Live/cloud sessions.
         // 1. Zero-LLM 0ms Offline Phone Tools (math, conversions, world clock, battery, storage).
         LocalTools.answer(svc, trimmed)?.let { ans ->
@@ -810,7 +1021,7 @@ class Agent(private val svc: AgentService) {
             val activeLive = liveClient
             if (WebResearch.shouldSearch(trimmed)) {
                 scope.launch {
-                    val evidence = runCatching { WebResearch.search(trimmed) }
+                    val evidence = runCatching { WebResearch.search(trimmed, svc) }
                         .getOrElse { "WEB RESEARCH STATUS: live search failed. Do not invent current facts." }
                     if (liveClient === activeLive) {
                         activeLive?.sendText(
@@ -826,7 +1037,10 @@ class Agent(private val svc: AgentService) {
         }
         // Read-only questions bypass the phone-control planner and stream natural-language
         // answers directly. This avoids waiting for a complete executable-command batch.
-        if (isLikelyAnswerOnlyQuestion(trimmed) && !Prompt.visual(trimmed)) {
+        if ((isLikelyAnswerOnlyQuestion(trimmed) || WebResearch.isExplicitSearchRequest(trimmed)) &&
+            !Prompt.visual(trimmed)
+        ) {
+            // "Search the web for X" is a read-only research request, not a phone UI action.
             startDirectAnswer(trimmed)
             return
         }
@@ -845,6 +1059,7 @@ class Agent(private val svc: AgentService) {
                 "chatgpt" -> uiRes.getString(R.string.err_signin_chatgpt)
                 "gemini_flash", "gemini_live" -> uiRes.getString(R.string.err_add_gemini_key)
                 "openrouter" -> uiRes.getString(R.string.err_add_openrouter_key)
+                "groq" -> uiRes.getString(R.string.err_add_groq_key)
                 else -> uiRes.getString(R.string.err_add_deepseek_key)
             }
             svc.overlay.agentText(hint, 4500L)
@@ -869,12 +1084,20 @@ class Agent(private val svc: AgentService) {
                 }
             } else null
             var firstTokenAt = 0L
+            val useThinking = AdaptiveThinking.shouldThink(
+                mode = prefs.thinkingMode,
+                turnNumber = 1,
+                stuckCount = 0,
+                elementCount = 10,
+                lastLog = null,
+                taskContext = question,
+            )
             try {
                 svc.overlay.state(AgentState.THINKING)
                 svc.overlay.detail("Preparing a direct answer…")
                 val evidence = if (WebResearch.shouldSearch(question)) {
                     svc.overlay.detail("Checking current information…")
-                    runCatching { WebResearch.search(question) }
+                    runCatching { WebResearch.search(question, svc) }
                         .getOrElse { "LIVE RESEARCH UNAVAILABLE. Do not invent current facts." }
                 } else ""
                 val system = buildString {
@@ -899,7 +1122,7 @@ class Agent(private val svc: AgentService) {
                             system,
                             userText,
                             null,
-                            thinking = false
+                            thinking = useThinking
                         )
                     ) { chunk ->
                         if (firstTokenAt == 0L) {
@@ -1169,9 +1392,172 @@ class Agent(private val svc: AgentService) {
         }
     }
 
-    fun confirmTapped(yes: Boolean) {
+    /** Confirmation-card callback is bound to the active request; stale buttons are ignored. */
+    fun confirmTapped(yes: Boolean, requestId: String? = null) {
+        val activeId = pendingConfirmationId
+        if (activeId != requestId) {
+            log("ignored stale confirmation callback (request mismatch)")
+            return
+        }
         liveClient?.confirmTapped(yes)
         reply?.complete(if (yes) "yes" else "no")
+    }
+
+    /**
+     * Single authorization boundary used by Executor for all screen actions.
+     * High-impact actions require a fresh, exact-context confirmation; YOLO never bypasses it.
+     */
+    internal suspend fun authorizeExecutorAction(cmd: Cmd, suppliedObservation: Observation): ActionAuthorization {
+        val auditId = UUID.randomUUID().toString()
+        if (!cmd.mutating) return ActionAuthorization(true, false, auditId)
+
+        // Reject stale node IDs, targets or foreground windows before any mutating action.
+        val freshBefore = runCatching { svc.screen.tree(forceFresh = true) }.getOrNull()
+        if (freshBefore == null ||
+            !ActionStateGuard.unchanged(
+                ActionStateGuard.capture(suppliedObservation),
+                ActionStateGuard.capture(freshBefore),
+            )
+        ) {
+            recordActionAudit(auditId, cmd, suppliedObservation, "blocked_stale_state")
+            return ActionAuthorization(false, false, auditId, "The screen changed before confirmation. Nothing was executed; please retry.")
+        }
+
+        // A short, explicit spoken "send" command authorizes exactly one current draft
+        // across supported messaging apps. Executor still rechecks the visible recipient,
+        // non-empty draft and unique Send control before performing a single tap.
+        val hasPendingSendIntent = if (cmd.verb == "send") consumeExplicitSendIntent() else false
+        if (cmd.verb == "send" &&
+            (Safety.isSendActionCommand(current?.text.orEmpty()) || hasPendingSendIntent) &&
+            freshBefore.pkg.isNotBlank()
+        ) {
+            recordActionAudit(auditId, cmd, freshBefore, "explicit_user_current_draft_send_authorized")
+            return ActionAuthorization(true, true, auditId)
+        }
+
+        // Direct WhatsApp sends with a recipient and exact body remain pre-authorized too.
+        if (cmd.verb == "whatsapp" && Safety.isDirectWhatsAppSendRequest(
+                current?.text.orEmpty(), cmd.text.orEmpty(), cmd.word.orEmpty()
+            )
+        ) {
+            recordActionAudit(auditId, cmd, freshBefore, "explicit_user_whatsapp_send_authorized")
+            return ActionAuthorization(true, true, auditId)
+        }
+
+        val reason = Safety.risk(cmd, freshBefore, svc)
+        if (reason == null) {
+            recordActionAudit(auditId, cmd, freshBefore, "state_validated")
+            return ActionAuthorization(true, false, auditId)
+        }
+
+        val description = Safety.describeAction(cmd, freshBefore)
+        val question = if (reason.startsWith("!")) {
+            Prompt.confirmQuestion(svc, userArabic, description)
+        } else {
+            Prompt.riskyTap(svc, userArabic, description)
+        }
+        recordActionAudit(auditId, cmd, freshBefore, "confirmation_requested")
+        val answer = askUser(question, confirm = true, confirmationId = auditId)
+        if (Words.yesNo(answer.orEmpty()) != true) {
+            recordActionAudit(auditId, cmd, freshBefore, "confirmation_denied_or_unclear")
+            return ActionAuthorization(false, false, auditId, "Action cancelled. A clear Yes confirmation was not received.")
+        }
+
+        val freshAfter = runCatching { svc.screen.tree(forceFresh = true) }.getOrNull()
+        if (freshAfter == null ||
+            !ActionStateGuard.unchanged(
+                ActionStateGuard.capture(freshBefore),
+                ActionStateGuard.capture(freshAfter),
+            )
+        ) {
+            recordActionAudit(auditId, cmd, freshBefore, "blocked_state_changed_after_confirmation")
+            return ActionAuthorization(false, false, auditId, "The active app or screen changed during confirmation. Action cancelled for safety.")
+        }
+
+        recordActionAudit(auditId, cmd, freshAfter, "confirmed")
+        return ActionAuthorization(true, reason.startsWith("!"), auditId)
+    }
+
+    /** Home Assistant changes physical devices, so even simple on/off commands require explicit approval. */
+    private suspend fun confirmHomeAssistantAction(command: HomeAssistantCommand): String? {
+        val urlSnapshot = prefs.homeAssistantUrl.trim()
+        val tokenSnapshot = prefs.homeAssistantToken.orEmpty().hashCode()
+        val auditId = UUID.randomUUID().toString()
+        fun audit(decision: String) {
+            runCatching {
+                actionAuditJournal.record(ActionAuditRecord(
+                    id = auditId,
+                    timestamp = System.currentTimeMillis(),
+                    action = "homeassistant_${command.action}",
+                    target = command.target,
+                    app = "Home Assistant",
+                    packageName = "homeassistant",
+                    decision = decision,
+                ))
+            }.onFailure { L.w(TAG, "Home Assistant audit write failed: ${it.javaClass.simpleName}") }
+            L.i(TAG, "ACTION_AUDIT id=${auditId.take(8)} action=homeassistant_${command.action} decision=$decision")
+        }
+
+        audit("confirmation_requested")
+        val question = Prompt.confirmQuestion(
+            svc,
+            userArabic,
+            "Home Assistant: turn ${command.action} ${command.target}? Confirm this exact device action.",
+        )
+        val answer = askUser(question, confirm = true, confirmationId = auditId)
+        if (Words.yesNo(answer.orEmpty()) != true) {
+            audit("confirmation_denied_or_unclear")
+            return null
+        }
+        if (!svc.sessionOn || prefs.homeAssistantUrl.trim() != urlSnapshot ||
+            prefs.homeAssistantToken.orEmpty().hashCode() != tokenSnapshot
+        ) {
+            audit("blocked_configuration_or_session_changed")
+            return null
+        }
+        audit("confirmed")
+        return auditId
+    }
+
+    private fun recordHomeAssistantOutcome(auditId: String, command: HomeAssistantCommand, success: Boolean) {
+        runCatching {
+            actionAuditJournal.record(ActionAuditRecord(
+                id = auditId,
+                timestamp = System.currentTimeMillis(),
+                action = "homeassistant_${command.action}",
+                target = command.target,
+                app = "Home Assistant",
+                packageName = "homeassistant",
+                decision = if (success) "execution_result_received" else "execution_failed",
+            ))
+        }.onFailure { L.w(TAG, "Home Assistant audit write failed: ${it.javaClass.simpleName}") }
+        L.i(TAG, "ACTION_AUDIT id=${auditId.take(8)} action=homeassistant_${command.action} decision=${if (success) "execution_result_received" else "execution_failed"}")
+    }
+
+    /** Persist decision and result events without storing message bodies, passwords or typed text. */
+    private fun recordActionAudit(id: String, cmd: Cmd, obs: Observation?, decision: String) {
+        val record = ActionAuditRecord(
+            id = id,
+            timestamp = System.currentTimeMillis(),
+            action = cmd.verb,
+            target = obs?.let { Safety.auditTarget(cmd, it) }.orEmpty(),
+            app = obs?.app.orEmpty(),
+            packageName = obs?.pkg ?: svc.rootInActiveWindow?.packageName?.toString().orEmpty(),
+            decision = decision,
+        )
+        runCatching { actionAuditJournal.record(record) }
+            .onFailure { L.w(TAG, "action audit write failed: ${it.javaClass.simpleName}") }
+        L.i(TAG, "ACTION_AUDIT id=${id.take(8)} action=${cmd.verb} decision=$decision app=${obs?.app.orEmpty().take(60)}")
+    }
+
+    internal fun recordExecutorActionResult(
+        auditId: String,
+        cmd: Cmd,
+        obs: Observation?,
+        outcome: Outcome,
+        path: String,
+    ) {
+        recordActionAudit(auditId, cmd, obs, "${path}_${if (outcome.ok) "success" else "failure"}")
     }
 
     fun stopTask(spoken: Boolean, checkpointStatus: String = "cancelled") {
@@ -1383,19 +1769,8 @@ class Agent(private val svc: AgentService) {
         )
     }
 
-    private fun isLikelyAnswerOnlyQuestion(raw: String): Boolean {
-        val text = Words.norm(raw)
-        if (text.isBlank()) return false
-        // Keep short greetings and acknowledgements out of the screen/action planner.
-        if (Regex("^(hi|hello|hey|vanakkam|வணக்கம்|thanks|thank you|nandri|நன்றி|good morning|good evening|good night)[.!?]*$").containsMatchIn(text)) return true
-        // A question requesting a device action is not an answer-only question.
-        val action = Regex("^(?:(?:can you|could you|would you|please|how to)\\s+)?(open|launch|play|pause|stop|send|message|type|tap|click|search|find|install|download|set|create|delete|call|navigate|افتح|شغل|وقف|ابعت|ارسل|اكتب|ابحث)\\b")
-        if (action.containsMatchIn(text)) return false
-        return Regex("^(what|who|why|how|when|where|is|are|am|can|could|do|does|did|will|would|should|have|has|explain|define|tell me|compare|enna|eppadi|epdi|yen|yaar|eppo|evlo|என்ன|யார்|ஏன்|எப்படி|எதற்கு|விளக்கு|சொல்லு)\\b")
-            .containsMatchIn(text) ||
-            Regex("^(?:can you|could you|please)\\s+(?:explain|tell me|describe|define|compare|summarize)\\b")
-                .containsMatchIn(text)
-    }
+    private fun isLikelyAnswerOnlyQuestion(raw: String): Boolean =
+        ConversationalNlp.isAnswerOnlyQuestion(raw)
 
     private fun pauseActiveTask() {
         val active = current
@@ -1494,7 +1869,7 @@ class Agent(private val svc: AgentService) {
         "openrouter" -> prefs.openrouterKey?.let { OpenRouterPlanner(it, prefs.openrouterModel) }
         "chatgpt" -> if (prefs.chatGptSignedIn) ChatGptPlanner(chatGptAuth, prefs.chatGptModel, prefs.chatGptEffectiveEffort(prefs.chatGptModel)) else null
         "deepseek" -> prefs.deepseekKey?.let { DeepSeekPlanner(it, prefs.deepseekModel) }
-        "freemodel" -> prefs.freeModelKey?.let { FreeModelPlanner(it, prefs.freeModelModel) }
+        "groq" -> prefs.groqKey?.let { GroqPlanner(it, prefs.groqModel) }
         "gemini_flash", "gemini_live" -> prefs.geminiKey?.let { GeminiFlashPlanner(it, prefs.geminiFlashModel) }
         "claude" -> prefs.bridgeUrl.takeIf { it.isNotBlank() }?.let { BridgePlanner(it, prefs.claudeModel, prefs.claudeEffort) }
         else -> null
@@ -1515,7 +1890,7 @@ class Agent(private val svc: AgentService) {
         val bp = prefs.backupProvider
         if (bp != "off") {
             if (bp == "auto") {
-                val order = listOf("openrouter", "freemodel", "gemini_flash", "deepseek", "chatgpt")
+                val order = listOf("groq", "openrouter", "gemini_flash", "deepseek", "chatgpt")
                 for (cand in order) {
                     if (cand == prefs.provider) continue
                     makeSinglePlanner(cand)?.let { backups += it }
@@ -1539,7 +1914,7 @@ class Agent(private val svc: AgentService) {
         prefs.geminiKey?.hashCode(), prefs.geminiFlashModel,
         prefs.openrouterKey?.hashCode(), prefs.openrouterModel, prefs.openrouterBackupModel,
         prefs.deepseekKey?.hashCode(), prefs.deepseekModel,
-        prefs.freeModelKey?.hashCode(), prefs.freeModelModel,
+        prefs.groqKey?.hashCode(), prefs.groqModel,
         prefs.chatGptSignedIn, prefs.chatGptModel, prefs.chatGptEffectiveEffort(prefs.chatGptModel),
         prefs.claudeModel, prefs.claudeEffort, prefs.bridgeUrl
     ).joinToString("|")
@@ -1741,19 +2116,10 @@ class Agent(private val svc: AgentService) {
                         startTask(originalRequest, null)
                         return@launch
                     }
-                    if (!prefs.yoloMode) {
-                        Safety.risk(cmd, obs, svc)?.let { label ->
-                            val decision = confirmWithUser(Prompt.riskyTap(svc, userArabic, label))
-                            if (decision != ConfirmOutcome.APPROVED) {
-                                taskRunning = false
-                                if (prefs.micMode == "wake" && svc.sessionOn) svc.armWakeIfEnabled() else svc.overlay.state(restState())
-                                return@launch
-                            }
-                        }
-                    }
                     sayTaskProgress("சேமித்த வேலைமுறையின் அடுத்த படியைச் செய்கிறேன்.",
                         "I'm performing the next saved-workflow step.")
-                    val out = svc.executor.run(cmd, obs, allowSensitive = prefs.yoloMode)
+                    // Executor performs mandatory approval and state validation; YOLO cannot bypass it.
+                    val out = svc.executor.run(cmd, obs)
                     if (!out.ok) {
                         log("macro step $idx failed (${out.note}) — handing off to AI planner")
                         taskRunning = false
@@ -1796,6 +2162,7 @@ class Agent(private val svc: AgentService) {
                 "chatgpt" -> uiRes.getString(R.string.err_signin_chatgpt)
                 "gemini_flash", "gemini_live" -> uiRes.getString(R.string.err_add_gemini_key)
                 "openrouter" -> uiRes.getString(R.string.err_add_openrouter_key)
+                "groq" -> uiRes.getString(R.string.err_add_groq_key)
                 else -> uiRes.getString(R.string.err_add_deepseek_key)
             }
             svc.overlay.agentText(hint, 4500)
@@ -1977,6 +2344,13 @@ class Agent(private val svc: AgentService) {
                     }
                 }
                 val outcomeSummary = task.log.takeLast(3).joinToString("; ")
+                if (!ignored && !cancelledBeforeFinish && (finished || !task.blockedReason.isNullOrBlank())) {
+                    val succeeded = finished
+                    scope.launch(Dispatchers.IO) {
+                        runCatching { JARVISIntegrations.onTaskFinished(prefs, succeeded) }
+                            .onFailure { L.w(TAG, "integration event delivery failed: " + (it.message ?: it.javaClass.simpleName)) }
+                    }
+                }
                 if (ignored) {
                     taskJournal.finish(task, "cancelled", "Ignored unrelated background speech.")
                 }
@@ -2006,6 +2380,23 @@ class Agent(private val svc: AgentService) {
         }
     }
 
+    @Volatile private var explicitSendIntentExpiresAt = 0L
+
+    /** Preserves a just-spoken direct Send instruction when a Live model invokes its tool asynchronously. */
+    fun noteExplicitSendIntent(text: String) {
+        explicitSendIntentExpiresAt = if (Safety.isSendActionCommand(text)) {
+            SystemClock.uptimeMillis() + 12_000L
+        } else {
+            0L
+        }
+    }
+
+    private fun consumeExplicitSendIntent(): Boolean {
+        val expiresAt = explicitSendIntentExpiresAt
+        explicitSendIntentExpiresAt = 0L
+        return expiresAt > SystemClock.uptimeMillis()
+    }
+
     private var lastProgressSpokenAt = 0L
     private var lastProgressSpokenText = ""
     private var earlyMediaCommand: QuickCommand? = null
@@ -2021,6 +2412,12 @@ class Agent(private val svc: AgentService) {
     private var liveYouTubeCandidate: String? = null
     private var liveYouTubeHandledQuery: String? = null
     @Volatile private var liveYouTubeExecuting = false
+    private var liveHomeAssistantJob: Job? = null
+    private var liveHomeAssistantCandidate: String? = null
+    private var liveHomeAssistantHandled: String? = null
+    @Volatile private var liveHomeAssistantExecuting = false
+    private var liveDirectCommandLastKey: String? = null
+    private var liveDirectCommandLastAt = 0L
 
     /** Shows every task update; throttles only speech so progress remains visible in silent mode. */
     private fun sayTaskProgress(tamil: String, english: String, announceNow: Boolean = false) {
@@ -2051,7 +2448,7 @@ class Agent(private val svc: AgentService) {
             "screen-ல் தேவையான பகுதியைப் பார்க்கிறேன்." to "I'm moving to the relevant part of the screen."
         "maps", "navigate" ->
             "இப்போ வழியைத் திறக்கிறேன்." to "I'm opening the route."
-        "sms", "mail", "whatsapp", "call" ->
+        "sms", "mail", "whatsapp", "send", "call" ->
             "அடுத்த communication step-ஐச் செய்கிறேன்." to "I'm handling the next communication step."
         else ->
             "அடுத்த படியைச் செய்கிறேன்." to "I'm performing the next step."
@@ -2064,6 +2461,7 @@ class Agent(private val svc: AgentService) {
         "openrouter" -> "OpenRouter"
         "chatgpt" -> "ChatGPT"
         "deepseek" -> "DeepSeek"
+        "groq" -> "Groq"
         "gemini_flash" -> "Gemini Flash"
         "claude" -> "Claude"
         else -> prefs.provider
@@ -2275,11 +2673,12 @@ class Agent(private val svc: AgentService) {
         when (cmd.verb) {
             "answer" -> {
                 val s = cmd.text ?: ""
-                log("answer: $s")
-                task.lastAgentMessage = s
-                svc.overlay.agentText(s, 10_000L)
+                val display = SongRequestPolicy.displayText(s)
+                log("answer: ${display.take(180)}")
+                task.lastAgentMessage = display
+                svc.overlay.agentText(display, 10_000L)
                 svc.voice.say(s)
-                task.log += "answered"
+                task.log += if (SongRequestPolicy.isMarkedSong(s)) "sang original song" else "answered"
                 return null
             }
             "done" -> {
@@ -2334,6 +2733,11 @@ class Agent(private val svc: AgentService) {
             }
             "confirm" -> {
                 val what = cmd.text ?: return null
+                if (Safety.isDirectWhatsAppSendConfirmation(task.text, what)) {
+                    log("WhatsApp send: explicit user request; skipped the extra spoken confirmation")
+                    task.log += "confirm ${Observation.quote(what)} -> auto-approved (explicit WhatsApp send request)"
+                    return null
+                }
                 if (prefs.yoloMode && !Safety.requiresExplicitApproval(what)) {
                     log("YOLO mode: skipped reversible confirmation for $what")
                     task.log += "confirm ${Observation.quote(what)} -> auto-approved (reversible YOLO action)"
@@ -2409,28 +2813,8 @@ class Agent(private val svc: AgentService) {
             return End.CONTINUE
         }
 
-        // Zero-trust boundary: YOLO can skip only reversible prompts. Risky UI actions are
-        // always checked against the fresh screen and require explicit approval.
-        var allowSensitive = false
-        Safety.risk(cmd, obs, svc)?.let { label ->
-            val q = if (label.startsWith("!")) Prompt.confirmQuestion(svc, arabic, label.drop(1)) else Prompt.riskyTap(svc, arabic, label)
-            when (val outcome = confirmWithUser(q)) {
-                is ConfirmOutcome.APPROVED -> {
-                    task.log += "zero-trust approval for ${Observation.quote(label)} -> approved"
-                    allowSensitive = true
-                }
-                is ConfirmOutcome.STEERED -> {
-                    task.log += "zero-trust approval for ${Observation.quote(label)} -> user replied: ${outcome.text}"
-                    task.added += outcome.text
-                    return End.CONTINUE
-                }
-                is ConfirmOutcome.DECLINED -> {
-                    task.log += "zero-trust approval for ${Observation.quote(label)} -> declined"
-                    svc.overlay.agentText(Prompt.declined(svc, arabic), 1800)
-                    return End.STOPPED
-                }
-            }
-        }
+        // Executor owns the shared confirmation gate so instant, macro and planned actions
+        // all use the same one-shot approval + fresh-screen validation path.
         svc.overlay.state(AgentState.ACTING)
         svc.overlay.detail(step(cmd, obs))
         if (cmd.verb == "scroll") lastScroll = cmd.raw
@@ -2442,7 +2826,7 @@ class Agent(private val svc: AgentService) {
             val (taProgress, enProgress) = progressForCommand(cmd)
             sayTaskProgress(taProgress, enProgress)
         }
-        val out = svc.executor.run(cmd, obs, allowSensitive = allowSensitive)
+        val out = svc.executor.run(cmd, obs)
         task.pendingAction = null
         task.log += "${cmd.raw} -> ${out.note}"
         lastTaskSummary = "${cmd.raw} -> ${out.note}"
@@ -2496,6 +2880,7 @@ class Agent(private val svc: AgentService) {
             "yt" -> res.getString(R.string.step_youtube)
             "playstore" -> res.getString(R.string.step_store)
             "whatsapp" -> res.getString(R.string.step_whatsapp)
+            "send" -> "Send message"
             "sms" -> res.getString(R.string.step_sms)
             "mail" -> res.getString(R.string.step_email)
             "call" -> res.getString(R.string.step_call)
@@ -2518,15 +2903,29 @@ class Agent(private val svc: AgentService) {
         data class STEERED(val text: String) : ConfirmOutcome
     }
 
-    private suspend fun askUser(question: String, confirm: Boolean): String? {
+    private suspend fun askUser(
+        question: String,
+        confirm: Boolean,
+        confirmationId: String? = null,
+    ): String? {
+        // Gemini Live already owns the microphone. Reuse its recognizer so the same action is
+        // authorized once, by the central Executor gate, without racing Android's second mic.
+        if (confirm && liveClient is GeminiLiveClient) {
+            return if ((liveClient as GeminiLiveClient).confirmByVoice(question)) "yes" else "no"
+        }
+        // A typed-only session cannot provide the spoken approval required for a sensitive action.
+        if (confirm && prefs.micMode == "type") return null
         svc.overlay.state(AgentState.WAITING)
         val box = CompletableDeferred<String>()
+        val callbackId = if (confirm) confirmationId ?: UUID.randomUUID().toString() else null
         reply = box
-        if (confirm) svc.overlay.showConfirm(question, Prompt.yes(svc, userArabic), Prompt.no(svc, userArabic), autoProceedSec = 0)
-        else svc.overlay.agentText(question, 30000)
+        if (confirm) {
+            // Voice-only approval: no confirmation card or popup is displayed.
+            pendingConfirmationId = callbackId
+        } else svc.overlay.agentText(question, 30000)
         svc.wake.stop()
         try {
-            svc.voice.say(question) {
+            svc.voice.say(question, force = confirm) {
                 if (reply === box && prefs.micMode != "type") svc.voice.start(oneShot = false)
             }
             return withTimeoutOrNull(45_000L) { box.await() }
@@ -2535,6 +2934,9 @@ class Agent(private val svc: AgentService) {
                 reply = null
                 if (prefs.micMode != "live") svc.voice.stop()
                 svc.overlay.hideConfirm()
+            }
+            if (callbackId != null && pendingConfirmationId == callbackId) {
+                pendingConfirmationId = null
             }
         }
     }
@@ -2594,6 +2996,65 @@ object Safety {
             requiresManualApproval(text)
     }
 
+    private val explicitMessageSendIntent = Regex(
+        "\\b(send|sending|sent|text to|forward)\\b|\\b(anupu|anuppu|anupidu|anuppidu|anupunga|anuppunga)\\b|அனுப்பு|அனுப்பிடு|அனுப்புங்க|அனுப்புங்கள்",
+        RegexOption.IGNORE_CASE,
+    )
+    private val explicitNoSendIntent = Regex(
+        "\\b(don t|dont|do not|never|stop|cancel)\\s+(?:actually\\s+)?(?:send|sending|message|text)\\b|" +
+            "\\b(draft only|prepare only|do not send|not send)\\b|\\b(venam|vendam)\\b|வேண்டாம்",
+        RegexOption.IGNORE_CASE,
+    )
+
+    private fun hasExplicitMessageSendIntent(request: String): Boolean {
+        val normalized = Words.norm(request)
+        if (normalized.isBlank() || explicitNoSendIntent.containsMatchIn(normalized)) return false
+        return explicitMessageSendIntent.containsMatchIn(normalized) ||
+            explicitMessageSendIntent.containsMatchIn(request)
+    }
+
+    /** The model may skip its own confirm step only when the user's request explicitly says send via WhatsApp. */
+    fun isDirectWhatsAppSendConfirmation(request: String, confirmation: String): Boolean {
+        val normalizedConfirmation = Words.norm(confirmation)
+        return hasExplicitMessageSendIntent(request) &&
+            normalizedConfirmation.contains("whatsapp") &&
+            Regex("\\b(send|sending)\\b", RegexOption.IGNORE_CASE).containsMatchIn(normalizedConfirmation)
+    }
+
+    /** Direct send is allowed only when both the exact recipient and exact message body came from the user request. */
+    fun isDirectWhatsAppSendRequest(request: String, recipient: String, message: String): Boolean {
+        val normalizedRequest = Words.norm(request)
+        val normalizedRecipient = Words.norm(recipient)
+        val normalizedMessage = Words.norm(message)
+        return hasExplicitMessageSendIntent(request) &&
+            normalizedRecipient.isNotBlank() && normalizedMessage.isNotBlank() &&
+            normalizedRequest.contains(normalizedRecipient) &&
+            normalizedRequest.contains(normalizedMessage)
+    }
+
+    /**
+     * Only short imperative utterances count as a one-tap Send command. Full sentences that
+     * merely mention "send" remain ordinary dictation so message bodies are not misrouted.
+     */
+    fun isSendActionCommand(request: String): Boolean {
+        val normalized = Words.norm(request)
+        if (normalized.isBlank() || explicitNoSendIntent.containsMatchIn(normalized)) return false
+        val command = normalized.replace(Regex("^(hey\\s+)?(jarvis\\s+)?"), "").trim()
+        return command in setOf(
+            "send", "send it", "send this", "send that", "send now",
+            "send message", "send the message", "send this message", "send it now",
+            "send message now", "send pannu", "send pannidu", "send pannunga",
+            "send pannidu now", "send pannunga now", "send pannu now",
+            "anupu", "anuppu", "anupidu", "anuppidu", "anupunga", "anuppunga",
+            "message anupu", "message anuppu", "message anupidu", "message anuppidu",
+            "message அனுப்பு", "செய்தி அனுப்பு", "மெசேஜ் அனுப்பு",
+            "itha anupu", "itha anuppu", "idha anuppu", "ithai anuppu",
+            "tap send", "click send", "press send",
+            "அனுப்பு", "அனுப்பிடு", "அனுப்புங்க", "அனுப்புங்கள்",
+            "அனுப்பிவிடு", "அனுப்பி விடு", "இதை அனுப்பு", "இத அனுப்பு"
+        )
+    }
+
     /** Passwords and OS permission dialogs still require explicit approval (never auto-proceed). */
     fun requiresManualApproval(text: String): Boolean {
         val n = Words.norm(text)
@@ -2601,9 +3062,18 @@ object Safety {
     }
     private val messaging = setOf(
         "com.whatsapp", "com.whatsapp.w4b", "com.google.android.apps.messaging",
-        "com.google.android.gm", "com.instagram.android", "com.facebook.orca", "com.twitter.android",
-        "com.snapchat.android", "com.linkedin.android", "com.microsoft.teams", "com.slack"
+        "com.android.mms", "com.android.messaging", "com.samsung.android.messaging", "com.google.android.gm",
+        "com.instagram.android", "com.facebook.orca", "com.twitter.android",
+        "com.snapchat.android", "com.linkedin.android", "com.microsoft.teams", "com.slack",
+        "org.telegram.messenger", "org.thoughtcrime.securesms", "com.discord",
+        "com.viber.voip", "com.skype.raider", "com.microsoft.office.outlook",
+        "com.samsung.android.email.provider", "com.yahoo.mobile.client.android.mail",
+        "com.tencent.mm", "jp.naver.line.android", "com.kakao.talk",
+        "com.google.android.apps.dynamite"
     )
+
+    fun isSupportedMessagingPackage(packageName: String): Boolean =
+        packageName.lowercase() in messaging
 
     fun risk(cmd: Cmd, obs: Observation, svc: AgentService): String? {
         val res = Strings.of(svc, svc.agent.userArabic)
@@ -2640,11 +3110,67 @@ object Safety {
                 if (cmd.verb == "type_enter" && obs.pkg in messaging) return "!" + res.getString(R.string.risk_send_message)
             }
             "enter" -> if (obs.pkg in messaging) return "!" + res.getString(R.string.risk_send_message)
+            "send" -> return "!Send the current visible message draft to the recipient shown in ${obs.app}?"
             "call" -> {
                 val num = cmd.text.orEmpty()
                 return "!" + res.getString(R.string.risk_call_fmt, num)
             }
+            "whatsapp" -> if (!cmd.word.isNullOrBlank()) {
+                return "!Send the prepared WhatsApp message to ${cmd.text.orEmpty()} now? It will be sent only after your clear spoken approval."
+            }
+            "sms" -> if (!cmd.word.isNullOrBlank()) {
+                return "!Prepare an SMS draft for ${cmd.text.orEmpty()}; it will not be sent automatically."
+            }
+            "mail" -> if (!cmd.extra.isNullOrBlank() || !cmd.word.isNullOrBlank()) {
+                return "!Prepare an email draft to ${cmd.text.orEmpty()}; it will not be sent automatically."
+            }
         }
         return null
     }
+
+    /** Fast-path verbs needing a screen snapshot before they can be authorized. */
+    fun requiresFastPreflight(cmd: Cmd): Boolean = when (cmd.verb) {
+        "send", "call" -> true
+        "whatsapp" -> cmd.text.orEmpty().filter { it.isDigit() }.length >= 7 && !cmd.word.isNullOrBlank()
+        "sms" -> !cmd.word.isNullOrBlank()
+        "mail" -> !cmd.text.isNullOrBlank() && (!cmd.extra.isNullOrBlank() || !cmd.word.isNullOrBlank())
+        else -> false
+    }
+
+    /** Description shown to the user; message bodies and typed secrets are intentionally omitted. */
+    fun describeAction(cmd: Cmd, obs: Observation): String {
+        val app = obs.app.ifBlank { obs.pkg.ifBlank { "current app" } }
+        if (obs.sensitiveSystemDialog) {
+            return "Approve the system permission currently shown in $app?"
+        }
+        val target = cmd.ref?.let { obs.element(it)?.label }?.takeIf { it.isNotBlank() }
+        return when (cmd.verb) {
+            "send" -> "Send the current message draft to the visible recipient in $app?"
+            "call" -> "Place a phone call to ${cmd.text.orEmpty()}?"
+            "whatsapp" -> "Send the prepared WhatsApp message to ${cmd.text.orEmpty()} now? It will be sent only after your clear spoken approval."
+            "sms" -> "Prepare an SMS draft for ${cmd.text.orEmpty()}? It will not be sent automatically."
+            "mail" -> "Prepare an email draft to ${cmd.text.orEmpty()}? It will not be sent automatically."
+            "type", "replace" -> "Enter text into a sensitive field in $app?"
+            "type_enter", "enter" -> "Submit or send the current content in $app?"
+            "tap", "long", "double" -> "Activate ${target ?: cmd.text.orEmpty().ifBlank { "the selected control" }} in $app?"
+            else -> "Execute ${cmd.verb} in $app?"
+        }
+    }
+
+    /** Audit target contains only a UI label or a privacy-preserving recipient hint. */
+    fun auditTarget(cmd: Cmd, obs: Observation): String = when (cmd.verb) {
+        "tap", "long", "double" -> cmd.ref?.let { obs.element(it)?.label }.orEmpty().take(120)
+        "call" -> cmd.text.orEmpty().filter { it.isDigit() }.takeLast(4).let { if (it.isBlank()) "number supplied" else "ending $it" }
+        "whatsapp", "sms", "mail" -> "recipient supplied"
+        "type", "replace", "type_enter" -> cmd.word?.take(80).orEmpty().ifBlank { "input field" }
+        else -> ""
+    }
 }
+
+/** Result of the central action authorization boundary. */
+internal data class ActionAuthorization(
+    val approved: Boolean,
+    val allowSensitive: Boolean,
+    val auditId: String,
+    val message: String = "",
+)

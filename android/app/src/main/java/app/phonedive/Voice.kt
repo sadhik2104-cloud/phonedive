@@ -84,7 +84,7 @@ class Voice(private val context: Context, private val prefs: Prefs, private val 
     /** Starts listening. In SMART/WAKE mode [oneShot]=true closes the mic automatically once the utterance completes. */
     fun start(oneShot: Boolean = prefs.micMode == "smart" || prefs.micMode == "wake", followUpMs: Long = 0L) {
         onMain {
-            if (prefs.micMode == "type" && !oneShot && followUpMs <= 0L) { stop(); return@onMain }
+            if (prefs.micMode == "type" && !oneShot && followUpMs <= 0L && !prefs.dictationModeEnabled) { stop(); return@onMain }
             main.removeCallbacks(sleepTimer)
             cancelPendingRestart()
             wanted = true
@@ -242,6 +242,9 @@ class Voice(private val context: Context, private val prefs: Prefs, private val 
         putExtra(RecognizerIntent.EXTRA_LANGUAGE, primaryLang)
         putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
         putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+        // Match the selected sentence-end pause on Android recognizers as well as Gemini STT.
+        putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, prefs.pauseMs)
+        putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, prefs.pauseMs)
         putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, onDevice)
         putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.packageName)
         // Support code-switched speech, especially Tamil + English app and technology names.

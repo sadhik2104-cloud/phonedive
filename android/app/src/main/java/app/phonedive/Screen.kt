@@ -352,7 +352,7 @@ class Screen(private val svc: AgentService) {
             if (Build.VERSION.SDK_INT < 31) delay((lastShotAt + 1050 - SystemClock.uptimeMillis()).coerceAtLeast(0))
             bmp = svc.overlay.hiddenWhile {
                 withTimeoutOrNull(timeoutMs) { shot() }
-                    ?: if (retryOnNull) { delay(340); withTimeoutOrNull(timeoutMs) { shot() } } else null
+                    ?: if (retryOnNull) { delay(180); withTimeoutOrNull(timeoutMs) { shot() } } else null
             }
         }
         return bmp
@@ -373,7 +373,7 @@ class Screen(private val svc: AgentService) {
             return cachedImageBase64
         }
         val isSplit = somFor?.splitPanes?.size?.let { it >= 2 } == true
-        val bmp = captureRawBitmap(allowSplit = isSplit, timeoutMs = 1500, retryOnNull = true) ?: return null
+        val bmp = captureRawBitmap(allowSplit = isSplit, timeoutMs = 1000, retryOnNull = true) ?: return null
         val encoded = withContext(Dispatchers.Default) { encode(bmp, maxDim, quality, somFor) }
         if (rev > 0) {
             cachedImageRevision = rev
@@ -388,7 +388,7 @@ class Screen(private val svc: AgentService) {
      * When [targetWidth] and [targetHeight] are provided, scales directly to that exact size in one pass.
      */
     suspend fun captureBitmapClean(maxDim: Int = 1536, targetWidth: Int = 0, targetHeight: Int = 0): Bitmap? {
-        val bmp = captureRawBitmap(allowSplit = false, timeoutMs = 1200, retryOnNull = false) ?: return null
+        val bmp = captureRawBitmap(allowSplit = false, timeoutMs = 1000, retryOnNull = false) ?: return null
         val (tw, th) = if (targetWidth > 0 && targetHeight > 0) {
             if (bmp.width == targetWidth && bmp.height == targetHeight) return bmp
             targetWidth to targetHeight

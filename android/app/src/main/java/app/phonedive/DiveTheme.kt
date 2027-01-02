@@ -34,29 +34,29 @@ import kotlin.math.sin
  */
 object DivePalette {
     // Typography & surfaces
-    const val INK = 0xFFF5F1FF.toInt()
-    const val DETAIL = 0xFFC9BDEB.toInt()
-    const val MUTED = 0xFF9F94C2.toInt()
-    const val HAIRLINE = 0x447E68FF
+    const val INK = 0xFF101828.toInt()
+    const val DETAIL = 0xFF475467.toInt()
+    const val MUTED = 0xFF667085.toInt()
+    const val HAIRLINE = 0x24344084
 
     // Sky canvas
-    const val SKY_TOP = 0xFF080516.toInt()
-    const val SKY_CALM_TOP = 0xFF100A24.toInt()
-    const val SKY_SHEET = 0xFF080516.toInt()
-    const val CARD_FILL = 0xD91A1234.toInt()
-    const val FIELD_FILL = 0xCC130D29.toInt()
+    const val SKY_TOP = 0xFFF7F9FF.toInt()
+    const val SKY_CALM_TOP = 0xFFFBFCFF.toInt()
+    const val SKY_SHEET = 0xFFFFFFFF.toInt()
+    const val CARD_FILL = 0xF7FFFFFF.toInt()
+    const val FIELD_FILL = 0xFFF2F4FA.toInt()
 
     // App icon brand accents
-    const val SKY_BLUE = 0xFF9B6CFF.toInt()
-    const val SKY_START = 0xFF8B5CF6.toInt()
-    const val SKY_DEEP = 0xFF5B21B6.toInt()
+    var SKY_BLUE = 0xFF5B4DF5.toInt()
+    var SKY_START = 0xFF4F6BFF.toInt()
+    var SKY_DEEP = 0xFF5B34D6.toInt()
     const val SKY_CYAN = 0xFF55D6FF.toInt()
     const val SUN_GOLD = 0xFFC7A6FF.toInt()
     const val SUN_GLOW = 0xFF986AFF.toInt()
     const val CORAL = 0xFFE879F9.toInt()
     const val CORAL_DEEP = 0xFFB33DD1.toInt()
-    const val SEA = 0xFF9B6CFF.toInt()
-    const val SEA_LIGHT = 0xFF55D6FF.toInt()
+    const val SEA = 0xFF0A7C8C.toInt()
+    const val SEA_LIGHT = 0xFF0E8FA8.toInt()
 
     enum class Hue(val start: Int, val end: Int) {
         SKY(0xFFDCCBFF.toInt(), 0xFF9876F4.toInt()),
@@ -158,7 +158,7 @@ class DiveSkyDrawable(var calm: Boolean = false) : Drawable() {
         val topColor = if (calm) DivePalette.SKY_CALM_TOP else DivePalette.SKY_TOP
         baseShader = LinearGradient(
             0f, 0f, 0f, h,
-            intArrayOf(topColor, 0xFF100B1F.toInt(), DivePalette.SKY_SHEET),
+            intArrayOf(topColor, 0xFFFAFBFF.toInt(), DivePalette.SKY_SHEET),
             floatArrayOf(0f, 0.56f, 1f),
             Shader.TileMode.CLAMP,
         )
@@ -168,22 +168,22 @@ class DiveSkyDrawable(var calm: Boolean = false) : Drawable() {
 
         bloomAzure = RadialGradient(
             w * 0.02f, h * (if (calm) 0.02f else 0.14f), r * 0.90f,
-            intArrayOf(alphaColor(0x9B6CFF, 0.34f), 0x009B6CFF),
+            intArrayOf(alphaColor(0x9B6CFF, 0.07f), 0x009B6CFF),
             null, Shader.TileMode.CLAMP,
         )
         bloomSun = RadialGradient(
             w * 0.58f, h * (if (calm) -0.02f else 0.04f), r * 0.68f,
-            intArrayOf(alphaColor(DivePalette.SUN_GLOW, 0.34f), 0x00986AFF),
+            intArrayOf(alphaColor(DivePalette.SUN_GLOW, 0.07f), 0x00986AFF),
             null, Shader.TileMode.CLAMP,
         )
         bloomCyan = RadialGradient(
             w * 0.08f, h * (if (calm) 0.32f else 0.46f), r * 0.76f,
-            intArrayOf(alphaColor(0x9B6CFF, 0.22f), 0x009B6CFF),
+            intArrayOf(alphaColor(0x9B6CFF, 0.07f), 0x009B6CFF),
             null, Shader.TileMode.CLAMP,
         )
         bloomCoral = RadialGradient(
             w * 0.96f, h * (if (calm) 0.24f else 0.38f), r * 0.66f,
-            intArrayOf(alphaColor(0x55D6FF, 0.16f), 0x0055D6FF),
+            intArrayOf(alphaColor(0x55D6FF, 0.07f), 0x0055D6FF),
             null, Shader.TileMode.CLAMP,
         )
         lastW = bounds.width()
@@ -406,7 +406,7 @@ class DiveCloudView(context: Context) : View(context) {
     private fun startMotionIfVisible() {
         if (!animatorsEnabled() || visibility != VISIBLE || animator != null) return
         animator = ValueAnimator.ofFloat(0f, (Math.PI * 2.0).toFloat()).apply {
-            duration = 3000L
+            duration = 1200L
             repeatCount = ValueAnimator.INFINITE
             interpolator = LinearInterpolator()
             addUpdateListener {

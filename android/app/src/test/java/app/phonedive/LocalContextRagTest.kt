@@ -28,4 +28,46 @@ class LocalContextRagTest {
         assertTrue(DynamicPersonalityAdapter.guidance("urgent, fix now", true).contains("immediate next action"))
         assertTrue(DynamicPersonalityAdapter.guidance("Still not working", false).isEmpty())
     }
+    @Test fun simulatedMoodCanBecomePlayfulOnInvitation() {
+        SimulatedEmotionEngine.resetForTests()
+        val guidance = SimulatedEmotionEngine.observe("Roast me and tease me", nowMs = 1_000L, localHour = 14)
+        assertTrue(guidance.contains("PLAYFUL"))
+        assertTrue(guidance.contains("Never insult"))
+        assertTrue(guidance.contains("not literal consciousness"))
+    }
+
+    @Test fun repeatedFailuresMakeJarvisIrritatedAtTheBugNotTheUser() {
+        SimulatedEmotionEngine.resetForTests()
+        SimulatedEmotionEngine.observe("Still not working", nowMs = 1_000L, localHour = 14)
+        val guidance = SimulatedEmotionEngine.observe("Again, black screen", nowMs = 2_000L, localHour = 14)
+        assertTrue(guidance.contains("MILDLY_ANNOYED_AT_THE_BUG"))
+        assertTrue(guidance.contains("never at the user"))
+    }
+
+    @Test fun virtualSleepyAndHungryModesAreDeterministicAndNonBiological() {
+        SimulatedEmotionEngine.resetForTests()
+        var guidance = ""
+        for (i in 1..4) {
+            guidance = SimulatedEmotionEngine.observe("Continue", nowMs = i * 1_000L, localHour = 2)
+        }
+        assertTrue(guidance.contains("VIRTUAL_SLEEPY"))
+
+        SimulatedEmotionEngine.resetForTests()
+        for (i in 1..10) {
+            guidance = SimulatedEmotionEngine.observe("Continue", nowMs = i * 1_000L, localHour = 14)
+        }
+        assertTrue(guidance.contains("VIRTUAL_SNACK_HUNGRY"))
+        assertTrue(guidance.contains("not literal consciousness"))
+    }
+
+    @Test fun simulatedMoodResetsAfterLongIdlePeriod() {
+        SimulatedEmotionEngine.resetForTests()
+        SimulatedEmotionEngine.observe("Still not working", nowMs = 1_000L, localHour = 14)
+        SimulatedEmotionEngine.observe("Still not working", nowMs = 2_000L, localHour = 14)
+        val guidance = SimulatedEmotionEngine.observe(
+            "Hello", nowMs = 2_000L + 91 * 60_000L, localHour = 14
+        )
+        assertTrue(guidance.contains("CALM_AND_COMPOSED"))
+    }
+
 }
