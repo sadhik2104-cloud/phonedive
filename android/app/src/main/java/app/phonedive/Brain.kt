@@ -388,45 +388,72 @@ class BridgePlanner(private val base: String, private val model: String, private
 
 
 /**
+ * Builds a Groq Chat Completions request using model-specific reasoning options.
+ * Groq's OpenAI-compatible API accepts the standard messages/stream/max token fields.
+ */
+internal fun buildGroqChatCompletionRequest(apiKey: String, model: String, turn: Turn): Request {
+    val key = apiKey.trim()
+    val selectedModel = model.trim()
+    if (key.isBlank()) throw PlannerError("Groq API key is empty. Save a valid key in provider settings.")
+    if (!GroqModelCatalog.isValidModelId(selectedModel)) {
+        throw PlannerError("The selected Groq model ID is invalid. Refresh the Groq model list and select a model.")
+    }
+    val userText = if (turn.image != null) {
+        turn.text + "\n[An image was attached, but this Groq model is text-only. Do not infer visual details from it.]"
+    } else turn.text
+    val body = JSONObject()
+        .put("model", selectedModel)
+        .put("stream", true)
+        .put("max_completion_tokens", 1200)
+        .put("messages", JSONArray()
+            .put(JSONObject().put("role", "system").put("content", turn.system))
+            .put(JSONObject().put("role", "user").put("content", userText)))
+    if (GroqModelCatalog.supportsReasoningEffort(selectedModel)) {
+        body.put("reasoning_effort", "low")
+            .put("include_reasoning", false)
+    }
+    return Request.Builder()
+        .url(GroqModelCatalog.CHAT_COMPLETIONS_ENDPOINT)
+        .header("Authorization", "Bearer $key")
+        .header("Accept", "text/event-stream")
+        .post(body.toString().toRequestBody(JSON_MEDIA))
+        .build()
+}
+
+/**
  * Groq Chat Completions planner. Fast text reasoning only; Gemini Live remains the voice-first default.
  */
 class GroqPlanner(private val key: String, private val model: String) : Planner {
-    override val name = "groq:" + model
+    override val name = "groq:$model"
 
     override suspend fun stream(turn: Turn, onText: (String) -> Unit) {
-        val userText = if (turn.image != null) {
-            turn.text + "\n[An image was attached, but this Groq model is text-only. Do not infer visual details from it.]"
-        } else turn.text
-        val body = JSONObject()
-            .put("model", model)
-            .put("stream", true)
-            .put("max_completion_tokens", 1200)
-            .put("reasoning_effort", "low")
-            .put("include_reasoning", false)
-            .put("messages", JSONArray()
-                .put(JSONObject().put("role", "system").put("content", turn.system))
-                .put(JSONObject().put("role", "user").put("content", userText)))
-            .toString()
-        val req = Request.Builder()
-            .url("https://api.groq.com/openai/v1/chat/completions")
-            .header("Authorization", "Bearer " + key)
-            .header("Accept", "text/event-stream")
-            .post(body.toRequestBody(JSON_MEDIA))
-            .build()
-        executeCancellable(Http.cloud.newCall(req)) { res ->
-            if (!res.isSuccessful) {
-                val err = res.body?.string()?.take(300).orEmpty()
-                throw PlannerError("Groq HTTP " + res.code + " " + err)
+        val request = buildGroqChatCompletionRequest(key, model, turn)
+        var emittedText = false
+        executeCancellable(Http.cloud.newCall(request)) { response ->
+            if (!response.isSuccessful) {
+                val raw = response.body?.string().orEmpty()
+                val detail = runCatching {
+                    JSONObject(raw).optJSONObject("error")?.optString("message")
+                }.getOrNull().orEmpty().ifBlank { raw.take(260) }
+                throw PlannerError("Groq HTTP ${response.code}: ${detail.take(260)}")
             }
-            val reader = res.body?.charStream()?.buffered() ?: return@executeCancellable
+            val reader = response.body?.charStream()?.buffered()
+                ?: throw PlannerError("Groq returned an empty response body.")
             while (true) {
                 coroutineContext.ensureActive()
                 val line = reader.readLine() ?: break
                 if (!line.startsWith("data:")) continue
-                val data = line.substring(5).trim()
+                val data = line.substringAfter("data:").trim()
+                if (data.isEmpty()) continue
                 if (data == "[DONE]") break
                 val delta = extractChatDeltaContent(data)
-                if (!delta.isNullOrEmpty()) onText(delta)
+                if (!delta.isNullOrEmpty()) {
+                    emittedText = true
+                    onText(delta)
+                }
+            }
+            if (!emittedText) {
+                throw PlannerError("Groq completed the stream without returning assistant text. Check the selected model and try again.")
             }
         }
     }
