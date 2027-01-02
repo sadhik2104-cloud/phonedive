@@ -32,7 +32,7 @@ class LocalContextRagTest {
         SimulatedEmotionEngine.resetForTests()
         val guidance = SimulatedEmotionEngine.observe("Roast me and tease me", nowMs = 1_000L, localHour = 14)
         assertTrue(guidance.contains("PLAYFUL"))
-        assertTrue(guidance.contains("never insult"))
+        assertTrue(guidance.contains("Never insult"))
         assertTrue(guidance.contains("not literal consciousness"))
     }
 

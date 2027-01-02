@@ -60,4 +60,13 @@ class JarvisPersonaTest {
         assertTrue(rules.contains("SECURITY SENTINEL"))
         assertTrue(rules.contains("CONNECTOR STEWARD"))
     }
+    @Test
+    fun personaSupportsExpressiveCharacterAndTransparentResearch() {
+        val rules = JarvisPersona.systemRules("en")
+        assertTrue(rules.contains("playful teasing when invited"))
+        assertTrue(rules.contains("Sleepy and snack-hungry"))
+        assertTrue(rules.contains("Checking on this now"))
+        assertTrue(rules.contains("instead of opening a phone browser"))
+    }
+
 }
