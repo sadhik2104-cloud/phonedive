@@ -180,7 +180,7 @@ class ModelPromptsTest {
     }
 
     @Test
-    fun explicitlyRequestedWhatsAppSendsDoNotAskForAnExtraConfirmation() {
+    fun explicitCurrentDraftSendsDoNotAskForAnExtraConfirmationAcrossMessagingApps() {
         for (profile in ModelPromptProfile.entries) {
             val normal = ModelPrompts.systemPrompt(
                 profile, languageMode = "en", quietAfterActions = true, yoloMode = false
@@ -188,10 +188,12 @@ class ModelPromptsTest {
             val yolo = ModelPrompts.systemPrompt(
                 profile, languageMode = "en", quietAfterActions = true, yoloMode = true
             )
-            assertTrue(normal.contains("supplies both the recipient and exact message body"))
-            assertTrue(normal.contains("without confirm or a second permission question"))
-            assertTrue(normal.contains("Messages through apps other than WhatsApp still require their normal confirmation boundary."))
-            assertTrue(yolo.contains("a WhatsApp send is already authorized"))
+            assertTrue(normal.contains("dedicated `send` command"))
+            assertTrue(normal.contains("do not ask for a second confirmation"))
+            assertTrue(normal.contains("the `whatsapp` command remains available"))
+            assertFalse(normal.contains("Messages through apps other than WhatsApp still require their normal confirmation boundary."))
+            assertTrue(yolo.contains("An explicit direct user Send command"))
+            assertTrue(yolo.contains("verified `send` command"))
         }
     }
 
@@ -201,7 +203,7 @@ class ModelPromptsTest {
             val safe = ModelPrompts.systemPrompt(profile, languageMode = "en", quietAfterActions = true, yoloMode = false)
             val yolo = ModelPrompts.systemPrompt(profile, languageMode = "en", quietAfterActions = true, yoloMode = true)
             assertNotEquals(safe, yolo)
-            assertTrue("Expected YOLO mode note in $profile", yolo.contains("YOLO mode is active"))
+            assertTrue("Expected YOLO mode note in $profile", yolo.contains("YOLO mode skips reversible confirmations only"))
         }
         val sdSafe = SkydiveInstructions.build(720, 1280, yoloMode = false)
         val sdYolo = SkydiveInstructions.build(720, 1280, yoloMode = true)
