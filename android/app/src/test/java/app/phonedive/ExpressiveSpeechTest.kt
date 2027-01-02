@@ -23,6 +23,20 @@ class ExpressiveSpeechTest {
     }
 
     @Test
+    fun singingMetadataRequestsAMelodicPerformance() {
+        val style = ExpressiveSpeech.metadataStyle(
+            text = "A new song about the stars.",
+            responseStyle = "expressive",
+            adaptive = true,
+            voiceSpeed = 1.12f,
+            singing = true,
+        ).lowercase()
+        assertTrue(style.contains("genuine melodic sung vocal"))
+        assertTrue(style.contains("not spoken or read aloud"))
+        assertTrue(style.contains("natural close-mic"))
+    }
+
+    @Test
     fun urgentSpeechKeepsFirmProsodyAndAvoidsDecorativeEffects() {
         val style = ExpressiveSpeech.metadataStyle(
             text = "Warning: danger, stop now!",

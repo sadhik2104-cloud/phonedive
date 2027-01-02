@@ -142,6 +142,18 @@ class ModelPromptsTest {
     }
 
     @Test
+    fun liveAndTurnBasedPromptsSupportOriginalSinging() {
+        val live = ModelPrompts.systemPrompt(ModelPromptProfile.GEMINI_LIVE, languageMode = "auto")
+        assertTrue(live.contains("real sung performance"))
+        assertTrue(live.contains("configured native audio output"))
+        assertTrue(live.contains("public-domain lyrics only"))
+        val text = ModelPrompts.systemPrompt(ModelPromptProfile.CHATGPT, languageMode = "auto")
+        assertTrue(text.contains("[JARVIS_SONG]"))
+        assertTrue(text.contains("instrumental backing"))
+        assertTrue(text.contains("Do not reproduce non-user-provided copyrighted lyrics"))
+    }
+
+    @Test
     fun adaptiveThinkingKeepsRoutineTurnsFastAndEscalatesTrickyTurns() {
         // Routine turns 1..7: off for fast TTFT
         assertFalse(AdaptiveThinking.shouldThink("auto", turnNumber = 1, stuckCount = 0, elementCount = 14, lastLog = null))

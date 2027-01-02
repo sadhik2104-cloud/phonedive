@@ -5,8 +5,8 @@ import org.junit.Test
 
 class VoiceSpeedPolicyTest {
     @Test
-    fun requestedDefaultIsOnePointFiveTimes() {
-        assertEquals(1.5f, VoiceSpeedPolicy.normalize(VoiceSpeedPolicy.DEFAULT_PERCENT / 100f), 0.001f)
+    fun requestedDefaultIsNaturalConversationalSpeed() {
+        assertEquals(1.12f, VoiceSpeedPolicy.normalize(VoiceSpeedPolicy.DEFAULT_PERCENT / 100f), 0.001f)
     }
 
     @Test
@@ -17,6 +17,6 @@ class VoiceSpeedPolicyTest {
 
     @Test
     fun invalidSpeedFallsBackToRequestedDefault() {
-        assertEquals(1.5f, VoiceSpeedPolicy.normalize(Float.NaN), 0.001f)
+        assertEquals(1.12f, VoiceSpeedPolicy.normalize(Float.NaN), 0.001f)
     }
 }
