@@ -1370,7 +1370,7 @@ class Agent(private val svc: AgentService) {
         // A short, explicit spoken "send" command authorizes exactly one current draft
         // across supported messaging apps. Executor still rechecks the visible recipient,
         // non-empty draft and unique Send control before performing a single tap.
-        val hasPendingSendIntent = consumeExplicitSendIntent()
+        val hasPendingSendIntent = if (cmd.verb == "send") consumeExplicitSendIntent() else false
         if (cmd.verb == "send" &&
             (Safety.isSendActionCommand(current?.text.orEmpty()) || hasPendingSendIntent) &&
             Safety.isSupportedMessagingPackage(freshBefore.pkg)
