@@ -2988,10 +2988,11 @@ object Safety {
             "send pannidu now", "send pannunga now", "send pannu now",
             "anupu", "anuppu", "anupidu", "anuppidu", "anupunga", "anuppunga",
             "message anupu", "message anuppu", "message anupidu", "message anuppidu",
+            "message அனுப்பு", "செய்தி அனுப்பு", "மெசேஜ் அனுப்பு",
             "itha anupu", "itha anuppu", "idha anuppu", "ithai anuppu",
             "tap send", "click send", "press send",
             "அனுப்பு", "அனுப்பிடு", "அனுப்புங்க", "அனுப்புங்கள்",
-            "அனுப்பிவிடு", "அனுப்பி விடு"
+            "அனுப்பிவிடு", "அனுப்பி விடு", "இதை அனுப்பு", "இத அனுப்பு"
         )
     }
 
@@ -3002,7 +3003,7 @@ object Safety {
     }
     private val messaging = setOf(
         "com.whatsapp", "com.whatsapp.w4b", "com.google.android.apps.messaging",
-        "com.android.mms", "com.samsung.android.messaging", "com.google.android.gm",
+        "com.android.mms", "com.android.messaging", "com.samsung.android.messaging", "com.google.android.gm",
         "com.instagram.android", "com.facebook.orca", "com.twitter.android",
         "com.snapchat.android", "com.linkedin.android", "com.microsoft.teams", "com.slack",
         "org.telegram.messenger", "org.thoughtcrime.securesms", "com.discord",
