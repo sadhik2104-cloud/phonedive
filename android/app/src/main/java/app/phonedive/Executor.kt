@@ -1248,7 +1248,9 @@ class Executor(private val svc: AgentService) {
         }
         if (!svc.isDeviceInteractiveAndUnlocked()) return Outcome(false, "The screen is locked or off.")
 
-        val before = svc.screen.tree(forceFresh = true)
+        // authorizeExecutorAction just captured and validated a fresh tree; reuse its hot cache
+        // unless a window/content event invalidated it, rather than traversing the whole UI twice.
+        val before = svc.screen.tree()
         if (before.pkg != expectedPackage) {
             return Outcome(false, "The active app changed before sending. Nothing was sent.")
         }
