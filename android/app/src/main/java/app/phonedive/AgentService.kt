@@ -892,7 +892,10 @@ class AgentService : AccessibilityService(), Voice.Listener {
         // If the OEM Live PCM capture fails, Android SpeechRecognizer becomes the sole mic owner.
         // Send its completed transcript into the same Live conversation instead of the planner.
         if (liveTextFallbackActive) {
-            if (final && text.isNotBlank()) agent.liveClient?.sendText(text)
+            if (final && text.isNotBlank()) {
+                if (explicitSendCommand) agent.onSpeech(text, final = true, nearField = nearField)
+                else agent.liveClient?.sendText(text)
+            }
             return
         }
         agent.onSpeech(text, final, nearField)
