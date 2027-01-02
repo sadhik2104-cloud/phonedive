@@ -868,10 +868,11 @@ class AgentService : AccessibilityService(), Voice.Listener {
     }
 
     override fun onSpeech(text: String, final: Boolean, nearField: Boolean) {
-        // Dictation is a text-entry mode, not an AI command. It types into the focused editor
-        // and deliberately never presses Enter or sends a message.
-        val focusedEditor = !prefs.dictationModeEnabled && hasSafeFocusedTextEditor()
-        if (prefs.dictationModeEnabled || focusedEditor) {
+        // An explicit, short Send command must reach the phone-action router even while a
+        // composer owns focus. Ordinary speech remains dictation and never submits by itself.
+        val explicitSendCommand = final && Safety.isSendActionCommand(text)
+        val focusedEditor = !explicitSendCommand && !prefs.dictationModeEnabled && hasSafeFocusedTextEditor()
+        if (!explicitSendCommand && (prefs.dictationModeEnabled || focusedEditor)) {
             if (final && text.isNotBlank()) {
                 if (typeDictationText(text)) {
                     L.i(TAG, "dictation: inserted final speech into focused editor")
