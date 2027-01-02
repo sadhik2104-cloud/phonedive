@@ -871,6 +871,7 @@ class AgentService : AccessibilityService(), Voice.Listener {
         // An explicit, short Send command must reach the phone-action router even while a
         // composer owns focus. Ordinary speech remains dictation and never submits by itself.
         val explicitSendCommand = final && Safety.isSendActionCommand(text)
+        if (explicitSendCommand) agent.noteExplicitSendIntent(text)
         val focusedEditor = !explicitSendCommand && !prefs.dictationModeEnabled && hasSafeFocusedTextEditor()
         if (!explicitSendCommand && (prefs.dictationModeEnabled || focusedEditor)) {
             if (final && text.isNotBlank()) {
