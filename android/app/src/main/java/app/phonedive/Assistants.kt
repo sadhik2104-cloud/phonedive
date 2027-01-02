@@ -66,7 +66,7 @@ object Assistants {
             "gemini_live" -> listOf("gemini-4-live", "gemini-live-1")
             "openai_realtime" -> listOf("gpt-realtime-2.1", "gpt-realtime-2.1-mini", "gpt-realtime-2")
             "deepseek" -> listOf("deepseek-flash", "deepseek-chat")
-            "groq" -> listOf("openai/gpt-oss-120b")
+            "groq" -> return GroqModelCatalog.modelsForPicker(prefs.groqModelsJson, current)
             "claude" -> listOf("sonnet", "opus", "haiku")
             "chatgpt" -> return prefs.chatGptModels.map { Model(it.id, it.name, it.description) }.let { list ->
                 if (list.any { it.id == current }) list else listOf(Model(current, displayName(provider, current))) + list
