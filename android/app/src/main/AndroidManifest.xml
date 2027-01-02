@@ -1,5 +1,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES"/>
+    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO"/>
+    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO"/>
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
     <!-- User-granted special access for voice-controlled app launches while JARVIS is minimized. -->
@@ -19,7 +22,8 @@
     <queries>
         <package android:name="com.spotify.music"/>
         <package android:name="com.google.android.youtube"/>
-        <intent><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent>
+        <package android:name="com.whatsapp"/>
+        <intent><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.DEFAULT"/></intent>
         <intent><action android:name="android.speech.RecognitionService"/></intent>
         <intent><action android:name="android.intent.action.TTS_SERVICE"/></intent>
         <intent><action android:name="android.intent.action.VIEW"/><data android:scheme="https"/></intent>
@@ -39,6 +43,13 @@
 
         <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTask"
             android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity>
+
+        <activity android:name=".JarvisHomeActivity" android:exported="true" android:theme="@style/Theme.PhoneDive">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
@@ -124,11 +135,6 @@
         <activity android:name=".CameraVisionActivity" android:exported="false"/>
         <activity android:name=".SyncBundleActivity" android:exported="false"/>
 
-        <activity android:name=".VideoEditActivity" android:exported="true" android:label="JARVIS Video" android:theme="@style/Theme.PhoneDive">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN"/>
-                <category android:name="android.intent.category.LAUNCHER"/>
-            </intent-filter>
-        </activity>
+        <activity android:name=".VideoEditActivity" android:exported="false" android:label="JARVIS Video" android:theme="@style/Theme.PhoneDive"/>
     </application>
 </manifest>
