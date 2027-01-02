@@ -134,7 +134,7 @@ object ModelPrompts {
         - Launch & compound (FASTEST): open "App" | open "App" -> "Tab" | appsearch "App" -> "query" | search "query" | scroll_until "target" [down|up|left|right] | wait_for "target" [ms]
         - Teleports: settings "wifi|bluetooth|display|sound|battery|storage|apps|notifications|location|date_time|language|keyboard|accessibility|nfc|about" | default "camera|browser|calculator|calendar|contacts|email|files|gallery|maps|messaging|music" | maps "query" | navigate "place" | yt "query" | playstore "query" | websearch "query" | whatsapp "phone_or_name" ["msg"] | sms "num" ["body"] | mail "to" ["subj"] ["body"] | call "num" | volume up|down|mute | timer SECONDS ["label"] | alarm HOUR MIN ["label"] | url "https://..."
         - UI, canvas drawing & teach overlays: tap #N|"Label"|X Y | long #N|"Label"|X Y | double #N|"Label"|X Y | drag #A #B|X1 Y1 X2 Y2 | swipe X1 Y1 X2 Y2 [MS] | stroke X1 Y1 X2 Y2 [X3 Y3 ...] | circle CX CY R [RY] | scroll down|up|left|right [#N] | point #N "label" | arrow #A #B "label" | box #N "label" | clear | diagram "{\"title\":\"...\",\"caption\":\"...\",\"objects\":[{\"type\":\"box\",\"x\":0,\"y\":0,\"z\":0,\"w\":2,\"h\":1,\"d\":1,\"label\":\"...\",\"color\":\"#8B5CF6\"}]}" (interactive isometric 3D studio)
-        - Text & keys: type "text" [#N | -> "Field"] | replace "text" [#N | -> "Field"] | type_enter "text" [#N | -> "Field"] | send (send the current verified message draft after an explicit user Send command) | key clear|backspace|delete|select_all|copy|paste|cut|undo|tab|search|go|next|done|enter | enter | send | hide_keyboard | set_clip "text"
+        - Text & keys: type "text" [#N | -> "Field"] | replace "text" [#N | -> "Field"] | type_enter "text" [#N | -> "Field"] | send (send the current verified message draft after an explicit user Send command) | key clear|backspace|delete|select_all|copy|paste|cut|undo|tab|search|go|next|done|enter | enter | hide_keyboard | set_clip "text"
         - System: back | home | recents | notifications | quicksettings | screenshot
     """.trimIndent()
 
@@ -299,7 +299,7 @@ object ModelPrompts {
           circle CX CY R | circle CX CY RX RY    finger-drawn round circle or exact 0-1000 ellipse
           type "text" [#N | -> "Field"] | replace "text" [#N | -> "Field"] | type_enter "text" [#N | -> "Field"] | send
           key clear|backspace|delete|select_all|copy|paste|cut|undo|tab|search|go|next|done|enter
-          enter | send | hide_keyboard | back | home | recents | notifications | quicksettings | screenshot
+          enter | hide_keyboard | back | home | recents | notifications | quicksettings | screenshot
           set_clip "text" | read_clip | read_notifs
           point #N "label" | arrow #A #B "label" | box #N "label" | draw color width x1 y1 x2 y2 ... | clear
         - **Tier 3 — Control & dialogue:**
@@ -363,7 +363,7 @@ object ModelPrompts {
         replace "text" [#N | -> "Field"]       clear field FIRST then type new text
         type_enter "text" [#N | -> "Field"]    type text AND press Search/Enter in 1 step
         key clear|backspace|delete|select_all|copy|paste|cut|undo|tab|search|go|next|done|enter
-        enter | send | hide_keyboard | back | home | recents | notifications | quicksettings | screenshot
+        enter | hide_keyboard | back | home | recents | notifications | quicksettings | screenshot
         settings "wifi|bluetooth|display|sound|battery|storage|apps|notifications|location|date_time|language|keyboard|accessibility|nfc|about"
         default "camera|browser|calculator|calendar|contacts|email|files|gallery|maps|messaging|music"
         maps "query" | navigate "place" | yt "query" | playstore "query" | websearch "query"
@@ -425,7 +425,7 @@ object ModelPrompts {
         UI, TEXT, TEACH & CONTROL:
         tap #N|"Label"|X Y | long #N|"Label"|X Y | double #N|"Label"|X Y | drag #A #B|X1 Y1 X2 Y2 | swipe X1 Y1 X2 Y2 [MS] | stroke X1 Y1 X2 Y2 [X3 Y3 ...] | circle CX CY R [RY] | scroll down|up|left|right [#N]
         type "text" [#N | -> "Field"] | replace "text" [#N | -> "Field"] | type_enter "text" [#N | -> "Field"] | send
-        key clear|backspace|delete|select_all|copy|paste|cut|undo|tab|search|go|next|done|enter | enter | send | hide_keyboard
+        key clear|backspace|delete|select_all|copy|paste|cut|undo|tab|search|go|next|done|enter | enter | hide_keyboard
         back | home | recents | notifications | quicksettings | screenshot | set_clip "text" | read_clip | read_notifs | look | wait MS
         point #N "label" | arrow #A #B "label" | box #N "label" | draw color width x1 y1 x2 y2 ... | clear
         answer "text" [#N] | ask "question" | confirm "what" | ignore | done ["visible evidence"]
