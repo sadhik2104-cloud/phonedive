@@ -3047,7 +3047,7 @@ object Safety {
                 if (cmd.verb == "type_enter" && obs.pkg in messaging) return "!" + res.getString(R.string.risk_send_message)
             }
             "enter" -> if (obs.pkg in messaging) return "!" + res.getString(R.string.risk_send_message)
-            "send" -> return "!Send the current visible message draft to the recipient shown in $app?"
+            "send" -> return "!Send the current visible message draft to the recipient shown in ${obs.app}?"
             "call" -> {
                 val num = cmd.text.orEmpty()
                 return "!" + res.getString(R.string.risk_call_fmt, num)
