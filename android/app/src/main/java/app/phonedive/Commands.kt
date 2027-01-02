@@ -105,7 +105,7 @@ object Grammar {
         "notifs" to "read_notifs", "clipboard" to "read_clip", "noop" to "ignore",
     )
     private val bare = setOf(
-        "enter", "hide_keyboard", "back", "home", "recents", "notifications", "quicksettings", "screenshot",
+        "enter", "send", "hide_keyboard", "back", "home", "recents", "notifications", "quicksettings", "screenshot",
         "yt_home", "yt_pause", "yt_resume", "yt_stop", "yt_fullscreen", "clear", "look", "ignore", "read_notifs", "read_clip", "device_info"
     )
     private val stringVerbs = setOf(
