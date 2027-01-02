@@ -88,6 +88,20 @@ class ModelPromptsTest {
     }
 
     @Test
+    fun geminiLiveDoesNotInventSecurityRefusalsForPermittedPhoneTasks() {
+        val prompt = ModelPrompts.systemPrompt(
+            ModelPromptProfile.GEMINI_LIVE,
+            languageMode = "auto",
+            quietAfterActions = false,
+        )
+        assertTrue(prompt.contains("Never refuse a permitted task merely by saying"))
+        assertTrue(prompt.contains("Do not invent an AI security rule"))
+        assertTrue(prompt.contains("attempt the appropriate available tool"))
+        assertTrue(prompt.contains("never bypass Android permissions"))
+        assertTrue(prompt.contains("Report success only after the screen or tool result verifies it"))
+    }
+
+    @Test
     fun liveVoicePromptsUseExpressiveProsodyAndEmotionalToneWithoutAddedEffects() {
         val requiredCues = listOf(
             "Expressive Prosody & Emotional Voice Synthesis",
