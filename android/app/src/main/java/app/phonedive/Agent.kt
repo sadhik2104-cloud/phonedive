@@ -3017,7 +3017,10 @@ object Safety {
         "com.instagram.android", "com.facebook.orca", "com.twitter.android",
         "com.snapchat.android", "com.linkedin.android", "com.microsoft.teams", "com.slack",
         "org.telegram.messenger", "org.thoughtcrime.securesms", "com.discord",
-        "com.viber.voip", "com.skype.raider"
+        "com.viber.voip", "com.skype.raider", "com.microsoft.office.outlook",
+        "com.samsung.android.email.provider", "com.yahoo.mobile.client.android.mail",
+        "com.tencent.mm", "jp.naver.line.android", "com.kakao.talk",
+        "com.google.android.apps.dynamite"
     )
 
     fun isSupportedMessagingPackage(packageName: String): Boolean =
