@@ -920,7 +920,6 @@ class Agent(private val svc: AgentService) {
         ) {
             log("explicit current-draft Send -> local fast path")
             runInstant(listOf("send"))
-            conversation.record(ConversationTurn(trimmed, "", "current message send requested and verified by executor"))
             return
         }
 
